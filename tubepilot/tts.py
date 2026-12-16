@@ -1,7 +1,9 @@
 """Text to speech with per-word timings (used for captions).
 
 Main engine: edge-tts (free, natural voices, needs internet).
-Fallback: espeak-ng (offline, robotic; only so the pipeline never stops).
+espeak-ng (offline, robotic) is only used in test mode, never mixed into a real video:
+if the natural voice service fails after several tries, VoiceUnavailable is raised and
+the worker tries the video again later.
 """
 from __future__ import annotations
 
@@ -10,6 +12,7 @@ import logging
 import re
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,19 +36,31 @@ class Speech:
     engine: str
 
 
-def synthesize(text: str, out_wav: Path, voice: str, rate: str = "+0%") -> Speech:
+class VoiceUnavailable(RuntimeError):
+    """The natural voice service did not answer properly; try again later (never fall back to a robot voice)."""
+
+
+NATURAL = "edge-tts"
+RETRY_WAITS = (0, 3, 8, 20, 45)  # seconds before each attempt
+
+
+def synthesize(text: str, out_wav: Path, voice: str, rate: str = "+0%", allow_robot: bool = False) -> Speech:
     out_wav.parent.mkdir(parents=True, exist_ok=True)
-    errors = []
-    try:
-        return _edge(text, out_wav, voice, rate)
-    except Exception as e:  # noqa: BLE001
-        errors.append(f"edge-tts: {e}")
-        log.warning("edge-tts failed (%s); trying offline voice", e)
-    try:
-        return _espeak(text, out_wav)
-    except Exception as e:  # noqa: BLE001
-        errors.append(f"espeak-ng: {e}")
-    raise RuntimeError("No voice engine worked:\n" + "\n".join(errors))
+    last = None
+    for wait in (RETRY_WAITS[:2] if allow_robot else RETRY_WAITS):
+        if wait:
+            time.sleep(wait)
+        try:
+            return _edge(text, out_wav, voice, rate)
+        except Exception as e:  # noqa: BLE001
+            last = e
+            log.warning("edge-tts failed (%s); retrying", e)
+    if allow_robot:  # test mode only (no AI keys): keep the engine testable offline
+        try:
+            return _espeak(text, out_wav)
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"No voice engine worked: edge-tts: {last}; espeak-ng: {e}") from e
+    raise VoiceUnavailable(f"The AI voice service did not answer ({last})")
 
 
 def _normalize(src: Path, dst: Path):
@@ -78,9 +93,10 @@ def _edge(text: str, out_wav: Path, voice: str, rate: str) -> Speech:
     _normalize(mp3, out_wav)
     mp3.unlink(missing_ok=True)
     dur = probe_duration(out_wav)
-    if not words:
-        words = estimate_words(text, dur)
-    return Speech(out_wav, dur, _attach_punctuation(text, words), "edge-tts")
+    # Captions need real word timings. Missing or too few means a bad answer: try again.
+    if len(words) < max(1, len(text.split()) * 0.6):
+        raise RuntimeError(f"voice came back without word timings ({len(words)} of {len(text.split())} words)")
+    return Speech(out_wav, dur, _attach_punctuation(text, words), NATURAL)
 
 
 def _espeak(text: str, out_wav: Path) -> Speech:

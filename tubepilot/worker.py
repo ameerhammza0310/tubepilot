@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import publish, store
 from .config import Settings, list_accounts
 from .pipeline import Project, new_project, run_project
+from .tts import VoiceUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -80,8 +81,10 @@ class Worker:
     def is_current(self, aid: str, channel: str, pid: str) -> bool:
         return self.current == (aid, channel, pid)
 
-    def queue(self, aid: str | None = None) -> list[tuple[str, dict]]:
-        q = [(a, p) for a in ([aid] if aid else list_accounts()) for p in store.list_projects(a) if p.get("status") == "queued"]
+    def queue(self, aid: str | None = None, due_only: bool = False) -> list[tuple[str, dict]]:
+        now = time.time()
+        q = [(a, p) for a in ([aid] if aid else list_accounts()) for p in store.list_projects(a)
+             if p.get("status") == "queued" and (not due_only or p.get("not_before", 0) <= now)]
         return sorted(q, key=lambda x: x[1].get("queued_at", x[1].get("created_at", "")))
 
     def _loop(self):
@@ -92,7 +95,7 @@ class Worker:
                     autopilot_tick()
                 except Exception:  # noqa: BLE001
                     log.exception("Autopilot check failed")
-            q = self.queue()
+            q = self.queue(due_only=True)
             if not q:
                 self._wake.wait(timeout=20)
                 self._wake.clear()
@@ -103,6 +106,20 @@ class Worker:
             try:
                 ch = store.get_channel(aid, p["channel"])
                 run_project(Project(d), Settings.load(aid), ch, make_shorts=p.get("make_shorts", True))
+                pr = Project(d)
+                pr.data.pop("voice_retries", None)
+                pr.data.pop("not_before", None)
+                pr.save()
+            except VoiceUnavailable as e:
+                pr = Project(d)
+                tries = pr.data.get("voice_retries", 0) + 1
+                if tries > 6:
+                    pr.status("failed", f"The AI voice service kept failing for hours. Press 'Try again' later. ({e})")
+                else:
+                    wait = 600 * tries  # 10, 20, 30... minutes
+                    pr.data.update(voice_retries=tries, not_before=time.time() + wait)
+                    pr.status("queued", f"The AI voice service is busy; trying again in about {wait // 60} minutes (try {tries}/6)")
+                log.warning("Voice unavailable for %s: %s", self.current, e)
             except Exception as e:  # noqa: BLE001
                 log.exception("Render failed for %s: %s", self.current, e)
                 pr = Project(d)
@@ -118,6 +135,8 @@ def enqueue(d: Path, make_shorts: bool | None = None):
     if make_shorts is not None:
         pr.data["make_shorts"] = make_shorts
     pr.data["queued_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    pr.data.pop("voice_retries", None)
+    pr.data.pop("not_before", None)
     pr.status("queued", "waiting for its turn")
 
 

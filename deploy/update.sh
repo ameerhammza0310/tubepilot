@@ -20,5 +20,6 @@ if [[ "$before" == "$after" ]]; then
   exit 0
 fi
 sudo -u $U "$VENV/bin/pip" install -q -r requirements.txt
+sudo -u $U "$VENV/bin/pip" install -q -U edge-tts  # Microsoft changes the voice service often; newest version keeps working
 systemctl restart tubepilot
 echo "Updated ${before:0:7} -> ${after:0:7} and restarted."

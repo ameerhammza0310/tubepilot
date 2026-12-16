@@ -21,7 +21,7 @@ from . import human_voice
 from .script import VideoScript, write_script
 from .stock import Asset, StockLibrary
 from .thumbnail import make_thumbnail
-from .tts import Speech, Word, synthesize
+from .tts import NATURAL, Speech, VoiceUnavailable, Word, synthesize
 
 log = logging.getLogger(__name__)
 
@@ -103,10 +103,15 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             speeches = human_voice.load(d, script.scenes, work / "voice_human")
         else:
             speeches = []
+            test_mode = not (settings.gemini_api_key or settings.groq_api_key)
             for i, sc in enumerate(script.scenes):
                 project.status("voice", f"scene {i + 1}/{len(script.scenes)}")
-                speeches.append(_cached_speech(sc.narration, work / "voice" / f"scene_{i:03d}.wav", channel))
+                speeches.append(_cached_speech(sc.narration, work / "voice" / f"scene_{i:03d}.wav", channel, allow_robot=test_mode))
+            robotic = [i + 1 for i, sp in enumerate(speeches) if sp.engine != NATURAL]
+            if robotic and not test_mode:  # quality gate: never mix voices in a real video
+                raise RuntimeError(f"Scenes {robotic} do not have the natural voice")
         project.data["voice_engine"] = speeches[0].engine
+        project.data["voice_engines"] = sorted({sp.engine for sp in speeches})
 
         # 3. Footage + long video ----------------------------------------------
         long_scenes = _timeline(script, speeches, StockLibrary(settings, settings.stock_dir, "landscape"), channel, project, "landscape", style)
@@ -151,6 +156,8 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
 
         project.data["render_seconds"] = round(time.time() - t0)
         project.status("ready", "waiting for your review")
+    except VoiceUnavailable:
+        raise  # the worker puts it back in the queue to try later
     except Exception as e:
         project.status("failed", f"{type(e).__name__}: {e}")
         raise
@@ -158,15 +165,18 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
 
 
 # ------------------------------------------------------------------ helpers
-def _cached_speech(text: str, wav: Path, ch: Channel) -> Speech:
+def _cached_speech(text: str, wav: Path, ch: Channel, allow_robot: bool = False) -> Speech:
     meta = wav.with_suffix(".json")
     if wav.exists() and meta.exists():
         m = json.loads(meta.read_text(encoding="utf-8"))
-        if m.get("text") == text:
+        # Reuse only if it is the same text and voice; a robot-voice take is always redone.
+        same = m.get("text") == text and m.get("voice", ch.voice) == ch.voice and m.get("rate", ch.voice_rate) == ch.voice_rate
+        if same and (m["engine"] == NATURAL or allow_robot):
             return Speech(wav, m["duration"], [Word(**w) for w in m["words"]], m["engine"])
-    sp = synthesize(text, wav, ch.voice, ch.voice_rate)
+    sp = synthesize(text, wav, ch.voice, ch.voice_rate, allow_robot=allow_robot)
     meta.write_text(
-        json.dumps({"text": text, "duration": sp.duration, "engine": sp.engine, "words": [w.__dict__ for w in sp.words]}),
+        json.dumps({"text": text, "voice": ch.voice, "rate": ch.voice_rate, "duration": sp.duration, "engine": sp.engine,
+                    "words": [w.__dict__ for w in sp.words]}),
         encoding="utf-8",
     )
     return sp
