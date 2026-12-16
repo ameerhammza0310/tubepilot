@@ -34,6 +34,20 @@ MOTION_DIR = Path(os.environ.get("TUBEPILOT_MOTION_DIR") or ROOT / "motion")
 GAP = 0.4  # empty seconds between moments in the packed timeline
 MERGE = GAP + 0.15  # moments closer than this in the video are rendered as one stretch
 RENDER_TIMEOUT = 60 * 60
+BROWSER_FILE = MOTION_DIR / ".browser-path"   # written by deploy/motion.sh on ARM servers
+
+
+def _browser_env() -> dict:
+    """Point HyperFrames at the browser motion.sh installed (ARM Linux has no Google build)."""
+    if os.environ.get("HYPERFRAMES_BROWSER_PATH"):
+        return {}
+    try:
+        path = BROWSER_FILE.read_text().strip()
+    except OSError:
+        return {}
+    return {"HYPERFRAMES_BROWSER_PATH": path} if path and Path(path).exists() else {}
+
+
 # No telemetry or update checks. Chrome only opens pages TubePilot generated itself (all text escaped), and the
 # systemd hardening blocks its sandbox, so it runs without one.
 QUIET_ENV = {"HYPERFRAMES_NO_TELEMETRY": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_CHROME_SANDBOX": "0"}
@@ -425,7 +439,7 @@ def render_overlay(moments: list[Moment], size: tuple[int, int], accent: str, wo
     spans, starts, total = build_composition(moments, size, accent, gold, comp)
     out = workdir / "motion.webm"
     out.unlink(missing_ok=True)
-    env = {**os.environ, **QUIET_ENV}
+    env = {**os.environ, **QUIET_ENV, **_browser_env()}
     cmd = [str(_bin()), "render", "--format", "webm", "--fps", str(FPS), "--output", str(out.resolve())]
     log.info("Rendering %d motion graphics (%.1fs of animation) with HyperFrames", len(moments), total)
     try:

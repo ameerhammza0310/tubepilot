@@ -8,3 +8,4 @@ music/*
 client_secret*.json
 token*.json
 motion/node_modules/
+motion/.browser-path

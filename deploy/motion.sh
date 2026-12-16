@@ -46,9 +46,33 @@ if [[ "$(cat "$STAMP" 2>/dev/null)" != "$WANT" ]]; then
 fi
 sudo -u $U -H env HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1 DO_NOT_TRACK=1 \
   "$APP/motion/node_modules/.bin/hyperframes" telemetry disable >/dev/null 2>&1 || true
-echo "== Getting the rendering browser"
-sudo -u $U -H env HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1 DO_NOT_TRACK=1 \
-  bash -c "cd '$APP/motion' && ./node_modules/.bin/hyperframes browser ensure" | tail -2
+BROWSERS=/opt/tubepilot/browsers
+BROWSER_FILE="$APP/motion/.browser-path"
+find_shell() { find "$BROWSERS" -type f \( -name chrome-headless-shell -o -name headless_shell \) -perm -u+x 2>/dev/null | head -1; }
+case "$(uname -m)" in
+  aarch64|arm64)
+    # Google does not publish its headless Chrome for ARM Linux, but Playwright does.
+    echo "== Getting the rendering browser (ARM64 build)"
+    bin="$(find_shell)"
+    if [[ -z "$bin" ]]; then
+      install -d -m 755 "$BROWSERS"
+      PLAYWRIGHT_BROWSERS_PATH="$BROWSERS" PLAYWRIGHT_SKIP_BROWSER_GC=1 \
+        npx -y playwright@1.63.0 install --with-deps chromium-headless-shell
+      bin="$(find_shell)"
+    fi
+    [[ -n "$bin" ]] || { echo "Could not install the ARM64 browser"; exit 1; }
+    chmod -R a+rX "$BROWSERS"
+    echo "$bin" > "$BROWSER_FILE"
+    chmod 644 "$BROWSER_FILE"
+    echo "   Browser: $bin"
+    ;;
+  *)
+    rm -f "$BROWSER_FILE"
+    echo "== Getting the rendering browser"
+    sudo -u $U -H env HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1 DO_NOT_TRACK=1 \
+      bash -c "cd '$APP/motion' && ./node_modules/.bin/hyperframes browser ensure" | tail -2
+    ;;
+esac
 
 # 4. Prove it works: render a 2-second test graphic
 echo "== Test render"
