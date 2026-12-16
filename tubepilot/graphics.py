@@ -66,41 +66,52 @@ class AssBuilder:
 
     # ---------------------------------------------------------- captions
     def captions(self, words: list[Word], emphasis: set[str]):
+        """Word-by-word captions: each word appears the moment it is spoken.
+
+        Every event holds the whole line, with the words not spoken yet fully transparent,
+        so the line is laid out once and never shifts while it fills in."""
         st = self.st
         chunks = _chunk(words, st.caption_words)
-        for chunk in chunks:
+        for k, chunk in enumerate(chunks):
+            end = chunk[-1].end + (0.25 if st.captions == "lower" else 0.12)
+            if k + 1 < len(chunks):
+                end = min(end, chunks[k + 1][0].start)  # never two lines on screen at once
             if st.captions == "lower":
-                self._lower_line(chunk, emphasis)
+                self._reveal(chunk, emphasis, "Cap", end, pop=False)
             else:
-                self._center_words(chunk, emphasis)
+                self._reveal(chunk, emphasis, "CapBig", end, pop=True)
 
-    def _fmt(self, word: str, emphasis: set[str], base: str) -> str:
-        text = _esc(word.upper() if self.st.caption_upper else word)
-        if _is_key(word, emphasis):
-            return f"{{\\c{self.acc}}}{text}{{\\c{base}}}"
-        return text
+    def _word(self, w: Word) -> str:
+        return _esc(w.text.upper() if self.st.caption_upper else w.text)
 
-    def _lower_line(self, chunk: list[Word], emphasis):
-        start, end = chunk[0].start, chunk[-1].end + 0.12
-        text = " ".join(self._fmt(w.text, emphasis, WHITE) for w in chunk)
-        self._ev(10, start, end, "Cap", f"{{\\fad(60,60)}}{text}")
-
-    def _center_words(self, chunk: list[Word], emphasis):
-        end_of_chunk = chunk[-1].end + 0.1
+    def _reveal(self, chunk: list[Word], emphasis: set[str], style: str, chunk_end: float, pop: bool):
+        hidden = "{\\alpha&HFF&}"
+        start = chunk[0].start
         for i, w in enumerate(chunk):
-            start = w.start
-            end = chunk[i + 1].start if i + 1 < len(chunk) else end_of_chunk
+            end = chunk[i + 1].start if i + 1 < len(chunk) else chunk_end
+            if end - start < 0.05 and i + 1 < len(chunk):
+                continue  # shorter than a frame or two: the next event starts here instead
             parts = []
-            for j, x in enumerate(chunk):
-                t = _esc(x.text.upper() if self.st.caption_upper else x.text)
-                if j == i:
-                    col = self.gold if _is_key(x.text, emphasis) else self.acc
-                    parts.append(f"{{\\c{col}\\fscx112\\fscy112\\t(0,90,\\fscx100\\fscy100)}}{t}{{\\c{WHITE}}}")
-                elif _is_key(x.text, emphasis):
-                    parts.append(f"{{\\c{self.gold}}}{t}{{\\c{WHITE}}}")
+            for j, x in enumerate(chunk[: i + 1]):
+                key = _is_key(x.text, emphasis)
+                if j < i:  # already spoken
+                    parts.append(f"{{\\c{self.gold if pop else self.acc}}}{self._word(x)}{{\\c{WHITE}}}" if key else self._word(x))
+                    continue
+                # the word being spoken right now
+                if pop:
+                    col = self.gold if key else self.acc
+                    anim = "\\alpha&H60&\\fscy135\\t(0,110,\\alpha&H00&\\fscy100)"
                 else:
-                    parts.append(t)
-            self._ev(10, start, end, "CapBig", " ".join(parts))
+                    col = self.acc if key else WHITE
+                    anim = "\\alpha&HB0&\\blur3\\t(0,140,\\alpha&H00&\\blur0)"
+                parts.append(f"{{\\c{col}{anim}}}{self._word(x)}{{\\c{WHITE}\\alpha&H00&\\fscy100\\blur0}}")
+            text = " ".join(parts)
+            rest = chunk[i + 1:]
+            if rest:
+                text += " " + hidden + " ".join(self._word(x) for x in rest)
+            lead = "{\\fad(80,0)}" if start == chunk[0].start else ""
+            self._ev(10, start, end, style, lead + text)
+            start = end
 
     # ---------------------------------------------------------- cards
     def card(self, c: Card):
