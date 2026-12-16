@@ -1,6 +1,7 @@
 """Writes the video plan: title, scenes (narration + what to show), Shorts picks, metadata."""
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import asdict, dataclass, field
 
@@ -19,6 +20,7 @@ class Scene:
     on_screen: str = ""  # optional big text overlay (a number, a key term)
     chapter: str = ""  # set on the first scene of a new section
     graphic: dict = field(default_factory=dict)  # stat | quote | list | compare (see prompt)
+    beat: str = ""  # which part of the story this scene is (hook, stakes, payoff...)
     emphasis: list[str] = field(default_factory=list)  # words to colour in captions
 
 
@@ -39,6 +41,7 @@ class VideoScript:
     tags: list[str]
     scenes: list[Scene]
     shorts: list[ShortPick] = field(default_factory=list)
+    outline: dict = field(default_factory=dict)  # the story plan the script was written from
 
     def to_dict(self):
         return asdict(self)
@@ -53,6 +56,7 @@ class VideoScript:
             tags=list(d.get("tags", [])),
             scenes=[Scene(**s) for s in d["scenes"]],
             shorts=[ShortPick(**s) for s in d.get("shorts", [])],
+            outline=d.get("outline", {}),
         )
 
     @property
@@ -61,16 +65,65 @@ class VideoScript:
 
 
 SYSTEM = """You are the head writer of a successful, original, faceless YouTube channel.
-You write narration for videos made of stock footage. You write for the ear: short sentences,
-concrete examples, curiosity gaps, and a strong opening hook in the first 10 seconds.
+You write narration for videos made of stock footage and motion graphics. You write for the ear:
+short sentences, concrete examples, real places, people, dates and numbers, and "you" language.
 You never invent statistics, quotes, or events. If unsure about a number, describe it qualitatively.
 You add original insight and a clear point of view; you never produce generic filler."""
 
+# The storytelling framework every video follows, whatever the niche.
+STORY_FRAMEWORK = """STORY FRAMEWORK (follow it exactly, in this order):
+1. HOOK (first 5-10 seconds, scene 1): open with a NEGATIVE, shocking or contrarian statement that creates
+   instant tension - a loss, a danger, a mistake, a lie everyone believes. Examples of the pattern:
+   "Your savings are losing value right now, and it's happening on purpose." / "Everything you were taught about X is wrong."
+   No greeting, no "in this video", no channel name. The first sentence must work even with the sound off as on-screen text.
+2. STAKES (scene 2): why this matters to the viewer personally - what they lose, risk or miss by not knowing.
+3. PROMISE + OPEN LOOP: tell them what they will understand by the end, and tease a reveal you only pay off
+   at the end ("and the real reason is not what you think").
+4. CONTEXT: the backstory, told as a story with a specific moment, place or person - not a textbook summary.
+5. RISING TENSION: each chapter escalates. Link beats with "but" and "so" (cause and effect), never "and then".
+   End EVERY chapter with a mini cliffhanger / re-hook that pulls into the next one ("But that's when it all went wrong.").
+6. TWIST: a turning point or surprising insight that reframes everything.
+7. PAYOFF: close the open loop from step 3 clearly and satisfyingly.
+8. TAKEAWAY + CTA: one memorable line the viewer can repeat, then a short call to subscribe tied to curiosity
+   about the next topic. Keep the CTA under 20 words."""
 
-def _prompt(topic: str, ch: Channel) -> str:
+
+def _outline_prompt(topic: str, ch: Channel) -> str:
+    rules = "\n".join(f"- {r}" for r in ch.rules) or "- (none)"
+    return f"""Plan the story for a YouTube video before it is written.
+
+CHANNEL: {ch.name}
+NICHE: {ch.niche}
+AUDIENCE: {ch.audience}
+CHANNEL RULES:
+{rules}
+
+VIDEO TOPIC: {topic}
+
+{STORY_FRAMEWORK}
+
+Write 5 different hooks following step 1 (negative / shocking / contrarian), score each 1-10 for how strongly it
+stops a scroller AND how honestly the video can pay it off, and choose the best one.
+
+Reply with JSON only:
+{{"hooks": [{{"text": "", "score": 0}}], "best_hook": "",
+  "core_question": "the one question the whole video answers",
+  "stakes": "why the viewer should care",
+  "open_loop": "the tease made early and paid off at the end",
+  "chapters": [{{"title": "2-5 words", "beats": ["what happens in this chapter"], "cliffhanger": "how it ends"}}],
+  "twist": "", "payoff": "", "takeaway": "one memorable line"}}"""
+
+
+def _prompt(topic: str, ch: Channel, outline: dict | None = None) -> str:
     words = int(ch.target_minutes * WORDS_PER_MINUTE)
     n_scenes = max(6, round(words / 55))
     rules = "\n".join(f"- {r}" for r in ch.rules) or "- (none)"
+    plan = ""
+    if outline:
+        plan = "\nSTORY PLAN (follow it; open with the chosen hook):\n" + json.dumps(
+            {k: outline.get(k) for k in ("best_hook", "core_question", "stakes", "open_loop", "chapters", "twist", "payoff", "takeaway")},
+            ensure_ascii=False, indent=1,
+        ) + "\n"
     return f"""Write a complete YouTube video for this channel.
 
 CHANNEL: {ch.name}
@@ -83,14 +136,16 @@ CHANNEL RULES:
 
 VIDEO TOPIC: {topic}
 
+{STORY_FRAMEWORK}
+{plan}
 Requirements:
 - About {words} words of narration in total, split into about {n_scenes} scenes (40-70 words each).
-- Scene 1 is the hook: open with a surprising fact, question or tension. No "welcome back", no "in this video".
-- Build a clear story arc with re-hooks every few scenes; end with a satisfying payoff and a one-line call to subscribe.
+- Scene 1 is the hook (step 1) and must be short: 15-35 words.
+- "beat": which framework step the scene belongs to: hook | stakes | promise | context | tension | twist | payoff | cta.
 - For each scene give 1-3 "visuals": short, literal stock-footage search phrases (2-4 words, things a camera can film,
   e.g. "stock market screen", "old coins close up", "busy city street"). No brand names, no famous people.
-- Group scenes into 4-6 chapters. On the FIRST scene of each chapter set "chapter" to a short chapter title
-  (2-5 words); on all other scenes "chapter" is "". Scene 1 gets chapter "Intro".
+- Group scenes into 4-6 chapters (matching the plan). On the FIRST scene of each chapter set "chapter" to a short
+  chapter title (2-5 words); on all other scenes "chapter" is "". Scene 1 gets chapter "Intro".
 - "graphic": an animated on-screen graphic for this scene, or {{}} for none. Use one in roughly 40% of scenes,
   only where it genuinely helps understanding, and vary the types:
     {{"type": "stat", "value": "$31 TRILLION", "label": "what the US government owes"}}   (value max 14 characters)
@@ -99,24 +154,32 @@ Requirements:
     {{"type": "compare", "left": "Gold standard", "right": "Fiat money"}}
 - "on_screen": if there is no graphic, optional 1-3 word key term to flash on screen, else "".
 - "emphasis": 1-3 important words from this scene's narration to highlight in the captions (exact words used).
-- Pick {ch.shorts_per_video} Shorts: ranges of consecutive scenes whose narration works ALONE as a 25-55 second clip
-  with its own hook and payoff. Give each a punchy title (under 60 characters, may include one #hashtag).
-- title: under 70 characters, curiosity-driven but honest.
-- thumbnail_text: 2-4 words, ALL CAPS, different from the title.
+- Pick {ch.shorts_per_video} Shorts: ranges of consecutive scenes whose narration works ALONE as a 25-55 second clip.
+  A Short's first scene must open with tension (a negative or surprising line) and the range must end on a payoff.
+  "hook": 2-5 word on-screen text for the first seconds of the Short. Title under 60 characters, may include one #hashtag.
+- title: under 70 characters, curiosity-driven but honest; it should echo the hook's tension.
+- thumbnail_text: 2-4 words, ALL CAPS, different from the title, emotional (e.g. "IT'S A TRAP", "NOBODY NOTICED").
 - description: 2 short paragraphs + 3-5 hashtags. Do not include links.
 - tags: 10-15 search tags.
 
 Reply with JSON only, exactly this shape:
 {{"title": "", "thumbnail_text": "", "description": "", "tags": [""],
-  "scenes": [{{"narration": "", "visuals": [""], "chapter": "", "graphic": {{}}, "on_screen": "", "emphasis": [""]}}],
+  "scenes": [{{"beat": "", "narration": "", "visuals": [""], "chapter": "", "graphic": {{}}, "on_screen": "", "emphasis": [""]}}],
   "shorts": [{{"title": "", "start": 0, "end": 2, "hook": ""}}]}}"""
 
 
 def write_script(topic: str, ch: Channel, llm: LLM) -> VideoScript:
     if isinstance(llm, Offline):
         return _offline_script(topic, ch)
-    data = llm.complete_json(_prompt(topic, ch), system=SYSTEM, temperature=0.85)
+    outline = {}
+    try:
+        outline = llm.complete_json(_outline_prompt(topic, ch), system=SYSTEM, temperature=0.9)
+        log.info("Hook chosen: %s", outline.get("best_hook", "")[:120])
+    except Exception as e:  # noqa: BLE001 - the plan helps but is not required
+        log.warning("Story plan failed (%s); writing without it", e)
+    data = llm.complete_json(_prompt(topic, ch, outline), system=SYSTEM, temperature=0.85)
     script = _parse(topic, data)
+    script.outline = outline if isinstance(outline, dict) else {}
     log.info("Script: %d scenes, %d words, %d shorts", len(script.scenes), script.word_count, len(script.shorts))
     return script
 
@@ -138,6 +201,7 @@ def _parse(topic: str, d: dict) -> VideoScript:
                 chapter=str(s.get("chapter", "") or "")[:40],
                 graphic=_clean_graphic(s.get("graphic")),
                 emphasis=[str(w) for w in (s.get("emphasis") or []) if str(w).strip()][:4],
+                beat=str(s.get("beat", "") or "")[:20],
             )
         )
     if not scenes:

@@ -2,7 +2,7 @@
 
 | Phase | What | Status |
 |---|---|---|
-| 1. Core engine | topic → script → voice → footage → edit → thumbnail → Shorts | ✅ done |
+| 1. Core engine | topic → story plan → script → voice (AI or yours) → footage → styled edit → thumbnail → Shorts | ✅ done |
 | 2. Dashboard | web app: Overview, Ideas, Review, Channels, Settings (style: docs/DESIGN.md) | next |
 | 3. Research | YouTube Data API competitor scan, outlier videos, idea scoring | |
 | 4. Publishing | YouTube upload (OAuth, schedule, AI disclosure), Instagram Reels via R2 public URL | |

@@ -75,7 +75,9 @@ class Channel:
     rules: list[str] = field(default_factory=list)
     # Long video
     target_minutes: float = 8.0
-    # Voice (edge-tts voice name). List: `edge-tts --list-voices`
+    # Voice: "ai" (free natural AI voice) or "human" (you record it; see tubepilot/human_voice.py)
+    voice_mode: str = "ai"
+    # AI voice (edge-tts voice name). List: `edge-tts --list-voices`
     voice: str = "en-US-AndrewMultilingualNeural"
     voice_rate: str = "+5%"
     # Look

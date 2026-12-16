@@ -29,8 +29,12 @@ def cmd_make(a):
     else:
         if not a.topic:
             sys.exit("Give a topic, e.g.: python -m tubepilot make \"Why the dollar rules the world\"")
-        p = new_project(s, ch, a.topic)
+        p = new_project(s, ch, a.topic, a.voice)
     run_project(p, s, ch, make_shorts=not a.no_shorts)
+    if p.data.get("status") == "needs_voice":
+        print(f"\nScript ready. Record your voice-over, then resume:\n  teleprompter: {p.dir / 'teleprompter.txt'}"
+              f"\n  put recordings in: {p.dir / 'voice_in'}\n  then run: python -m tubepilot make --resume {p.dir}")
+        return
     print(f"\nDone. Files are in: {p.dir}")
     for k, v in p.data["outputs"].items():
         print(f"  {k}: {v}")
@@ -48,6 +52,9 @@ def cmd_doctor(_a):
     except ImportError:
         print(ok(False), "edge-tts missing (pip install -r requirements.txt)")
     print(ok(shutil.which("espeak-ng")), "espeak-ng offline backup voice (optional)")
+    from .human_voice import whisper_available
+
+    print(ok(whisper_available()), "faster-whisper for your own voice-overs (optional)")
     print(ok(s.gemini_api_key), "GEMINI_API_KEY (free AI writer)")
     print(ok(s.groq_api_key), "GROQ_API_KEY (free backup AI, optional)")
     print(ok(s.pexels_api_key), "PEXELS_API_KEY (free stock footage)")
@@ -72,6 +79,7 @@ def main(argv=None):
     m.add_argument("topic", nargs="?")
     m.add_argument("--channel", help="channel profile YAML (default: first file in channels/)")
     m.add_argument("--no-shorts", action="store_true")
+    m.add_argument("--voice", choices=["ai", "human"], help="override the channel's voice mode for this video")
     m.add_argument("--resume", help="continue an unfinished project folder")
     m.set_defaults(fn=cmd_make)
     sub.add_parser("doctor", help="check what is installed and configured").set_defaults(fn=cmd_doctor)

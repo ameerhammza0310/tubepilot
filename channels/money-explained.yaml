@@ -13,6 +13,8 @@ rules:
   - Every video needs an original angle or explanation, not a generic summary.
   - Do not pretend to be a financial professional.
 target_minutes: 8
+# ai = free natural AI voice; human = you record from a teleprompter (optional)
+voice_mode: ai
 voice: en-US-AndrewMultilingualNeural
 voice_rate: "+5%"
 accent_color: "#FFD400"

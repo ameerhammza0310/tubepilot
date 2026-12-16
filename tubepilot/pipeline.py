@@ -17,6 +17,7 @@ from .llm import get_llm
 from .media_tools import require_ffmpeg
 from .render import LANDSCAPE, PORTRAIT, SCENE_PAUSE, TimelineScene, render_video
 from .styles import Style, for_shorts, get_style
+from . import human_voice
 from .script import VideoScript, write_script
 from .stock import Asset, StockLibrary
 from .thumbnail import make_thumbnail
@@ -45,7 +46,7 @@ class Project:
         log.info("[%s] %s %s", self.dir.name, status, detail)
 
 
-def new_project(settings: Settings, channel: Channel, topic: str) -> Project:
+def new_project(settings: Settings, channel: Channel, topic: str, voice_mode: str | None = None) -> Project:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     folder = settings.data_dir / "projects" / channel.id / f"{stamp}-{slugify(topic, 40)}"
     folder.mkdir(parents=True, exist_ok=True)
@@ -56,6 +57,7 @@ def new_project(settings: Settings, channel: Channel, topic: str) -> Project:
             "channel": channel.id,
             "topic": topic,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "voice_mode": (voice_mode or channel.voice_mode).lower(),
             "review": "pending",  # pending | approved | rejected (set from the dashboard)
             "outputs": {},
         }
@@ -89,10 +91,21 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
         project.data["tags"] = script.tags
 
         # 2. Voice ------------------------------------------------------------
-        speeches: list[Speech] = []
-        for i, sc in enumerate(script.scenes):
-            project.status("voice", f"scene {i + 1}/{len(script.scenes)}")
-            speeches.append(_cached_speech(sc.narration, work / "voice" / f"scene_{i:03d}.wav", channel))
+        if project.data.get("voice_mode") == "human":
+            missing = human_voice.missing_scenes(d, len(script.scenes))
+            if missing:
+                human_voice.write_teleprompter(d, script.scenes)
+                project.data["missing_scenes"] = missing
+                project.status("needs_voice", f"record {len(missing)} of {len(script.scenes)} scenes (see teleprompter.txt)")
+                return project
+            project.data.pop("missing_scenes", None)
+            project.status("voice", "cleaning your recordings")
+            speeches = human_voice.load(d, script.scenes, work / "voice_human")
+        else:
+            speeches = []
+            for i, sc in enumerate(script.scenes):
+                project.status("voice", f"scene {i + 1}/{len(script.scenes)}")
+                speeches.append(_cached_speech(sc.narration, work / "voice" / f"scene_{i:03d}.wav", channel))
         project.data["voice_engine"] = speeches[0].engine
 
         # 3. Footage + long video ----------------------------------------------
