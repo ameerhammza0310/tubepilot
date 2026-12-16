@@ -4,6 +4,7 @@
 # with the simpler built-in graphics.
 #     sudo bash /opt/tubepilot/app/deploy/motion.sh
 set -euo pipefail
+trap 'echo "motion.sh stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
 APP=/opt/tubepilot/app
 VENV=/opt/tubepilot/venv
 U=tubepilot
@@ -48,7 +49,7 @@ sudo -u $U -H env HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1 DO_NO
   "$APP/motion/node_modules/.bin/hyperframes" telemetry disable >/dev/null 2>&1 || true
 BROWSERS=/opt/tubepilot/browsers
 BROWSER_FILE="$APP/motion/.browser-path"
-find_shell() { find "$BROWSERS" -type f \( -name chrome-headless-shell -o -name headless_shell \) -perm -u+x 2>/dev/null | head -1; }
+find_shell() { find "$BROWSERS" -type f \( -name chrome-headless-shell -o -name headless_shell \) -perm -u+x 2>/dev/null | head -1 || true; }
 case "$(uname -m)" in
   aarch64|arm64)
     # Google does not publish its headless Chrome for ARM Linux, but Playwright does.
