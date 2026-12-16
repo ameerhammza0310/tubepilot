@@ -7,17 +7,20 @@ A free YouTube automation engine. Give it a topic and it makes a finished video:
 Everything it uses is free: Gemini/Groq free AI tiers, edge-tts voices, Pexels/Pixabay footage, FFmpeg.
 It does not need Claude to run.
 
-> Status: **Phase 1 (engine) and Phase 2 (dashboard) done.** Next: research, publishing, autopilot. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> Status: **Phases 1, 2 and 5 done** (engine, dashboard, accounts + autopilot + server installer).
+> Next: research and publishing. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 
+## Put it online
+
+Follow **[docs/SETUP-SERVER.md](docs/SETUP-SERVER.md)**: a free Oracle Cloud computer, a free
+DuckDNS address with HTTPS, and a one-command installer (`deploy/setup.sh`). It runs 24/7,
+restarts by itself and updates from GitHub every night.
+
 ## The dashboard
 
-```bash
-python -m tubepilot serve --host 0.0.0.0 --port 8000
-```
-
-Open `http://YOUR-SERVER:8000`. On the first visit you create your password (do this right away).
+Open your address in Chrome. On the first visit you create your password (do this right away).
 Five screens, reached from the floating dock:
 
 | Screen | What you do there |
@@ -25,11 +28,19 @@ Five screens, reached from the floating dock:
 | **Studio** | type a topic, choose AI voice or your voice, press *Make video*; see what is rendering |
 | **Ideas** | generate 10 AI ideas with strong hooks, add your own, turn one into a video in one tap |
 | **Review** | watch the video, Shorts and thumbnail; edit title, description and tags; approve or reject; record your voice scene by scene |
-| **Channels** | create and edit channels for any niche (topic, audience, tone, rules, style, voice, colour) |
-| **Settings** | paste your free API keys, test the AI, check the system, change password |
+| **Channels** | create and edit channels for any niche (topic, audience, tone, rules, style, voice, colour, autopilot) |
+| **Settings** | paste your free API keys, timezone, test the AI, check the system, change password |
 
 Videos render one at a time in the background, so you can close the page. Recording in the browser needs
-an `https://` address (set up in phase 5); until then, use *Upload* with your phone's voice recorder.
+the `https://` address; on a plain `http://` address use *Upload* with your phone's voice recorder.
+
+**Autopilot** (per channel): pick days and a time. At that time TubePilot takes the best unused idea
+(or writes new ones), makes the video and puts it in Review for you. Nothing is published without you.
+
+**Accounts.** Everything (channels, videos, ideas, keys) belongs to an account, stored in
+`data/accounts/<id>/`. Yours is `owner`. Another person gets their own account and sees only their own work
+and keys: `python -m tubepilot accounts --create their-name`, then they sign in with
+*Sign in to a different account*.
 
 ## What it makes (per topic)
 
@@ -93,9 +104,10 @@ To always use your voice on a channel, set `voice_mode: human` in its file.
 | `PIXABAY_API_KEY` | https://pixabay.com/api/docs/ | More stock footage (optional) |
 | `GROQ_API_KEY` | https://console.groq.com/keys | Backup AI writer (optional) |
 
-Copy `.env.example` to `.env` and paste the keys in. Never share `.env`.
+Paste them in **Settings** on the dashboard; they are stored only on your server. (For command-line use,
+`.env` works too for the owner account.) Never paste keys into a chat or commit them.
 
-## Run it (on the server)
+## Run it by hand (for testing)
 
 ```bash
 sudo apt install -y ffmpeg espeak-ng python3-venv
@@ -108,13 +120,12 @@ python -m tubepilot make "Why the dollar rules the world"
 `doctor` shows what is installed and which keys are set. Without keys it still runs in **test mode**
 (placeholder script, robot voice, plain backgrounds) so you can check the engine works.
 
-If a run stops halfway, continue it: `python -m tubepilot make --resume data/projects/<channel>/<folder>`
+If a run stops halfway, continue it: `python -m tubepilot make --resume data/accounts/owner/projects/<channel>/<folder>`
 
 ## Channels (any topic)
 
-Each channel is one small file in `channels/`. To start a channel on a new topic, copy
-`channels/money-explained.yaml`, change the name, niche, audience, tone, rules, voice and colour,
-then run with `--channel channels/your-file.yaml`.
+Create channels in the dashboard (**Channels → New channel**). The files in `channels/` are starters
+copied into each new account; `money-explained.yaml` is the first one.
 
 ## Music
 
@@ -131,7 +142,7 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 
 | File | Job |
 |---|---|
-| `tubepilot/config.py` | settings (.env) and channel profiles |
+| `tubepilot/config.py` | accounts, per-account settings and keys, channel profiles |
 | `tubepilot/llm.py` | free AI providers (Gemini → Groq → Ollama), picks current models automatically |
 | `tubepilot/script.py` | story plan + script: hook, chapters, graphics, Shorts picks, title, tags |
 | `tubepilot/tts.py` | voiceover with word timings (edge-tts, espeak-ng backup) |
@@ -144,7 +155,8 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 | `tubepilot/thumbnail.py` | thumbnails |
 | `tubepilot/pipeline.py` | runs all steps, saves progress, resumable |
 | `tubepilot/server.py` | the dashboard's web server, login and API |
-| `tubepilot/worker.py` | background renderer (one video at a time) |
-| `tubepilot/store.py` | channels, projects and ideas on disk |
+| `tubepilot/worker.py` | background renderer (one video at a time) and autopilot scheduler |
+| `tubepilot/store.py` | channels, projects and ideas on disk, per account |
 | `tubepilot/ideas.py` | AI idea generator |
 | `tubepilot/web/` | the dashboard interface (plain HTML/CSS/JS, no build step) |
+| `deploy/` | server installer (`setup.sh`) and updater (`update.sh`) |

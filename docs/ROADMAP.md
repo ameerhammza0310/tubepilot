@@ -6,8 +6,8 @@
 | 2. Dashboard | Studio, Ideas, Review (incl. voice recording), Channels, Settings; login; background worker | ✅ done |
 | 3. Research | YouTube Data API competitor scan, outlier videos, idea scoring | next |
 | 4. Publishing | YouTube upload (OAuth, schedule, AI disclosure), Instagram Reels via R2 public URL | |
-| 5. Autopilot | Oracle Cloud Always Free server, daily schedule, approval queue, analytics loop | |
-| 6. Product | user accounts, bring-your-own-keys, subscriptions | later |
+| 5. Autopilot | separate accounts, per-channel schedule into the Review queue, timezone, Oracle server installer + guide | ✅ done (analytics loop comes with phase 4) |
+| 6. Product | sign-up page, account admin, subscriptions (accounts and own keys already exist) | later |
 
 ## Hosting plan (all free)
 - Oracle Cloud Always Free VM (4 ARM cores, 24 GB RAM, 200 GB disk) runs engine + dashboard 24/7.
