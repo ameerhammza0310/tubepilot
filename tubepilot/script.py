@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 from dataclasses import asdict, dataclass, field
 
@@ -84,8 +85,10 @@ STORY_FRAMEWORK = """STORY FRAMEWORK (follow it exactly, in this order):
    End EVERY chapter with a mini cliffhanger / re-hook that pulls into the next one ("But that's when it all went wrong.").
 6. TWIST: a turning point or surprising insight that reframes everything.
 7. PAYOFF: close the open loop from step 3 clearly and satisfyingly.
-8. TAKEAWAY + CTA: one memorable line the viewer can repeat, then a short call to subscribe tied to curiosity
-   about the next topic. Keep the CTA under 20 words."""
+8. TAKEAWAY: end on one memorable line the viewer can repeat. Then stop.
+NEVER ask viewers to subscribe, like, comment, share or ring the bell anywhere in the narration, and never
+mention "this channel" or "this video". Just explain. (A small animated subscribe button is added on screen
+by the editor; the voice never asks for it.)"""
 
 
 def _outline_prompt(topic: str, ch: Channel) -> str:
@@ -141,7 +144,7 @@ VIDEO TOPIC: {topic}
 Requirements:
 - About {words} words of narration in total, split into about {n_scenes} scenes (40-70 words each).
 - Scene 1 is the hook (step 1) and must be short: 15-35 words.
-- "beat": which framework step the scene belongs to: hook | stakes | promise | context | tension | twist | payoff | cta.
+- "beat": which framework step the scene belongs to: hook | stakes | promise | context | tension | twist | payoff | takeaway.
 - For each scene give 1-3 "visuals": short, literal stock-footage search phrases (2-4 words, things a camera can film,
   e.g. "stock market screen", "old coins close up", "busy city street"). No brand names, no famous people.
 - Group scenes into 4-6 chapters (matching the plan). On the FIRST scene of each chapter set "chapter" to a short
@@ -187,7 +190,7 @@ def write_script(topic: str, ch: Channel, llm: LLM) -> VideoScript:
 def _parse(topic: str, d: dict) -> VideoScript:
     scenes = []
     for s in d.get("scenes", []):
-        text = str(s.get("narration", "")).strip()
+        text = strip_cta(str(s.get("narration", "")).strip())
         if not text:
             continue
         vis = s.get("visuals") or [topic]
@@ -229,6 +232,21 @@ def _parse(topic: str, d: dict) -> VideoScript:
     )
 
 
+# Spoken calls to action are not wanted: the subscribe prompt is an on-screen graphic instead.
+_CTA = re.compile(
+    r"\b(subscribe|subscribing|hit the bell|notification bell|ring the bell|like (and|&) (share|subscribe|comment)"
+    r"|leave a (comment|like)|comment below|smash (that|the) like|like this video|share this video|this channel)\b",
+    re.I,
+)
+
+
+def strip_cta(text: str) -> str:
+    """Drop sentences that ask the viewer to subscribe/like/comment (keeps 'subscription' as a topic word)."""
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    kept = [p for p in parts if not _CTA.search(p)]
+    return " ".join(kept).strip()
+
+
 def _clean_graphic(g) -> dict:
     if not isinstance(g, dict) or g.get("type") not in ("stat", "quote", "list", "compare"):
         return {}
@@ -256,7 +274,7 @@ def _offline_script(topic: str, ch: Channel) -> VideoScript:
               graphic={"type": "quote", "text": "Money is a matter of functions four: a medium, a measure, a standard, a store.", "by": "Old economics rhyme"}),
         Scene("Compare the old gold standard with modern money and the difference is all about who you trust.", ["gold bars"], chapter="Gold versus paper",
               graphic={"type": "compare", "left": "Gold standard", "right": "Fiat money"}),
-        Scene("If this plays with voice, captions, graphics and sound effects, the engine works. Subscribe for more.", ["sunset city"], emphasis=["works"]),
+        Scene("If this plays with voice, captions, graphics and sound effects, the engine works.", ["sunset city"], emphasis=["works"]),
     ]
     return VideoScript(
         topic=topic,

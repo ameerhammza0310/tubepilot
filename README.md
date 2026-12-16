@@ -84,7 +84,26 @@ writes the narration from that plan. The framework:
 3. **Promise + open loop**: a tease that is only paid off at the end
 4. **Context**: told as a story, with a real moment, place or person
 5. **Rising tension**: "but / so" storytelling, and every chapter ends on a cliffhanger
-6. **Twist**, 7. **Payoff**, 8. **Takeaway + short call to subscribe**
+6. **Twist**, 7. **Payoff**, 8. **Takeaway**: one memorable line, then it ends
+
+The voice never asks viewers to subscribe, like or comment. Instead a small animated subscribe button
+(with a click and a bell) appears on screen: about a third of the way into long videos and near the
+end, and at the end of every Short. Turn it off per channel.
+
+## Motion graphics (HyperFrames)
+
+Graphics are built as HTML + GSAP animations and rendered by [HyperFrames](https://github.com/heygen-com/hyperframes)
+(open source, Apache 2.0) into a transparent layer that FFmpeg places over the footage:
+
+- big numbers that count up, with a filling bar for percentages; side-by-side comparisons with growing bars
+- checklists, quote cards, keyword highlights, chapter title cards
+- numbers pop up the moment the voice says them ("600%", "$2.5 trillion")
+- Shorts: a hook slam, a key-word slam in every scene, faster cuts (about every 1.6 s) with a sound on every cut
+- every graphic has its own sound effect
+
+Only the seconds that have graphics are rendered, so a long video adds a few minutes, not the whole length.
+The server installer sets it up (Node.js 22 and a headless Chrome). If it is missing or fails, videos still
+render with simpler built-in graphics. Check it with `sudo tubepilot motion-test` or under Settings, System check.
 
 The plan is saved in `script.json` under `outline`.
 

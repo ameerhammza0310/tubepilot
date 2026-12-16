@@ -7,9 +7,10 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import sfx
+from . import motion, sfx
 from .config import FONT_DIR
-from .graphics import AssBuilder, Card
+from .graphics import AssBuilder, Card, parse_number
+from .motion import Moment
 from .media_tools import FPS, VIDEO_ENC, probe_duration, run
 from .stock import Asset
 from .styles import Style
@@ -109,6 +110,35 @@ def _card_window(kind: str, t: float, scene_end: float, n_items: int = 0) -> tup
     return start, min(start + length, scene_end - 0.15)
 
 
+_SCALE = {"thousand": "K", "million": " million", "billion": " billion", "trillion": " trillion", "percent": "%", "per": None}
+
+
+def _spoken_number(words: list[Word], i: int) -> str:
+    """'600%', '$2.5 trillion', '40%' ('40 percent') when words[i] starts a number worth showing."""
+    tok = words[i].text.strip(".,!?;:\"'()")
+    if not any(c.isdigit() for c in tok):
+        return ""
+    nxt = words[i + 1].text.strip(".,!?;:\"'()").lower() if i + 1 < len(words) else ""
+    if nxt == "percent":
+        tok += "%"
+    elif _SCALE.get(nxt):
+        tok += _SCALE[nxt]
+    n = parse_number(tok)
+    if not n or (n.value < 10 and not (n.prefix or n.suffix.strip())):
+        return ""  # small bare numbers ("3 reasons") are not worth a graphic
+    return tok
+
+
+def _fallback_card(ass: AssBuilder, m: Moment):
+    """Built-in FFmpeg graphics when HyperFrames is not available."""
+    if m.kind in ("number", "word"):
+        ass.card(Card("keyword", m.start, m.end, {"text": m.data.get("value") or m.data.get("text", "")}))
+    elif m.kind == "subscribe":
+        ass.subscribe(m.start, m.end)
+    else:
+        ass.card(Card(m.kind, m.start, m.end, m.data))
+
+
 def render_video(
     scenes: list[TimelineScene],
     out: Path,
@@ -121,9 +151,28 @@ def render_video(
     hook_text: str = "",
     seed: int = 0,
     progress=None,
+    subscribe: bool = True,
 ) -> RenderInfo:
     workdir.mkdir(parents=True, exist_ok=True)
     W, H = size
+    vertical = H > W
+    rich = motion.available()  # HyperFrames motion graphics (else the built-in FFmpeg ones)
+    moments: list[Moment] = []
+    busy: list[tuple[float, float]] = []  # when a graphic is already on screen
+
+    def free(a: float, b: float) -> bool:
+        return all(b <= x or a >= y for x, y in busy)
+
+    full: list[tuple[float, float]] = []  # chapter cards and hooks: nothing else on top
+
+    def add(kind: str, a: float, b: float, data: dict | None = None):
+        moments.append(Moment(kind, a, b, data or {}))
+        if kind != "subscribe":
+            busy.append((a - 0.2, b + 0.2))
+        if kind in ("chapter", "hook"):
+            full.append((a - 0.3, b + 0.3))
+
+    last_pop = -99.0
     tag = f"{'v' if H > W else 'h'}_{style.name}"
     ass = AssBuilder(W, H, style, accent)
     pause = _silence(workdir / "pause.wav", SCENE_PAUSE)
@@ -165,7 +214,11 @@ def render_video(
                 render_segment(asset, cuts[vi + 1] - cuts[vi] + tail, size, seg, style, shot, seed + si * 7 + vi)
             segments.append(seg)
             groups[-1].append(seg)
-            if vi > 0 and style.flash_cuts and vi % 2 == 0:
+            if vi > 0 and vertical:  # Shorts: every cut is heard, every other one flashes
+                events.append((t + cuts[vi] - 0.04, "swish"))
+                if vi % 2 == 0:
+                    ass.flash(t + cuts[vi])
+            elif vi > 0 and style.flash_cuts and vi % 2 == 0:
                 events.append((t + cuts[vi] - 0.05, "swish"))
             shot += 1
 
@@ -182,35 +235,48 @@ def render_video(
             chapters.append((t, sc.chapter))
         if has_chapter:
             chapter_no += 1
-            ass.card(Card("chapter", t, t + lead_s, {"title": sc.chapter, "number": chapter_no}))
-            events += [(t, "boom"), (t + 0.05, "whoosh")]
+            add("chapter", t, t + lead_s, {"title": sc.chapter, "number": chapter_no})
 
         # --- scene graphic
         scene_end = t + dur
         g = sc.graphic or {}
         kind = g.get("type", "")
-        if H > W and kind in ("list", "compare"):
-            kind = ""  # too dense for vertical
+        if vertical and not rich and kind in ("list", "compare"):
+            kind = ""  # too dense for vertical with the built-in graphics
         if kind in ("stat", "quote", "list", "compare"):
             s0, s1 = _card_window(kind, speech_t, scene_end, len(g.get("items", [])))
             if hook_text and s0 < 2.8:  # let the hook have the screen first, then show the graphic
                 s0, s1 = 2.8, min(scene_end - 0.15, 2.8 + (s1 - s0))
             if s1 - s0 > 1.2:
-                ass.card(Card(kind, s0, s1, g))
-                if kind == "stat":
-                    events.append((s0, "pop"))
-                elif kind == "list":
-                    gap = min(0.9, max(0.35, (s1 - s0 - 1.2) / max(1, len(g.get("items", [])[:4]))))
-                    events += [(s0 + 0.2 + i * gap, "tick") for i in range(len(g.get("items", [])[:4]))]
-                    events.append((s0, "whoosh"))
-                else:
-                    events.append((s0, "whoosh"))
+                data = dict(g)
+                if kind == "list":
+                    data["gap"] = min(0.9, max(0.35, (s1 - s0 - 1.2) / max(1, len(g.get("items", [])[:4]))))
+                add(kind, s0, s1, data)
         elif sc.on_screen:
             s0, s1 = _card_window("keyword", speech_t, scene_end)
             if hook_text:
                 s0 = max(s0, 2.8)
-            ass.card(Card("keyword", s0, s1, {"text": sc.on_screen}))
-            events.append((s0, "pop"))
+            add("keyword", s0, s1, {"text": sc.on_screen})
+
+        # --- numbers pop up the moment they are spoken; Shorts also slam a key word per scene
+        gap_needed = 3.0 if vertical else 9.0
+        for wi, w in enumerate(sc.words):
+            value = _spoken_number(sc.words, wi)
+            a = speech_t + w.start
+            if value and a - last_pop >= gap_needed and free(a, a + motion.LENGTH["number"]) and a > (2.8 if hook_text else 0):
+                add("number", a, min(a + motion.LENGTH["number"], scene_end - 0.1), {"value": value})
+                last_pop = a
+                break
+        if vertical and sc.emphasis:
+            keys = {e.lower() for e in sc.emphasis}
+            for w in sc.words:
+                core = w.text.strip(".,!?;:\"'()").lower()
+                a = speech_t + w.start
+                if core in keys and len(core) >= 3 and not any(ch.isdigit() for ch in core) and a - last_pop >= 2.2 \
+                        and a > (2.8 if hook_text else 0) and free(a, a + motion.LENGTH["word"]):
+                    add("word", a, a + motion.LENGTH["word"], {"text": core, "tilt": -4 if si % 2 else 4})
+                    last_pop = a
+                    break
 
         if si > 0 and blend[si - 1]:
             events.append((t - 0.1, "whoosh" if style.flash_cuts else "swish"))
@@ -227,8 +293,27 @@ def render_video(
             progress(si + 1, len(scenes))
 
     if hook_text:
-        ass.card(Card("hook", 0.0, 2.6, {"text": hook_text}))
-        events.append((0.0, "whoosh"))
+        add("hook", 0.0, 2.6, {"text": hook_text})
+
+    # --- the subscribe button (never spoken: a small animated graphic instead)
+    if subscribe and t > 12:
+        sub_len = motion.LENGTH["subscribe"]
+        spots = [t - sub_len - 0.6] if vertical else [t * 0.3, t - sub_len - 1.0]
+        for want in spots:
+            for k in range(0, 40):  # nudge later until it does not cover another graphic
+                a = want + k * 0.5
+                if a + sub_len < t - 0.3 and all(a + sub_len <= x or a >= y for x, y in full):
+                    add("subscribe", a, a + sub_len)
+                    break
+
+    overlay = motion.render_overlay(moments, size, accent, workdir) if rich else None
+    if not overlay:
+        for m in moments:
+            _fallback_card(ass, m)
+    for m in moments:
+        events += [(m.start + dt, snd) for dt, snd in motion.SOUNDS.get(m.kind, [])]
+        if m.kind == "list":
+            events += [(m.start + 0.25 + i * m.data.get("gap", 0.8), "tick") for i in range(len(m.data.get("items", [])[:4]))]
 
     silent = workdir / f"video_{tag}.mp4"  # all shots back to back, no text (the thumbnail is taken from it)
     narration = workdir / f"narration_{tag}.wav"
@@ -266,9 +351,16 @@ def render_video(
             kind = kinds[(i - 1) % len(kinds)]
             chain.append(f"[{cur}][p{i}]xfade=transition={kind}:duration={tr:.4f}:offset={group_start[i]:.4f}[x{i}]")
             cur = f"x{i}"
-        vfilter = ";".join(chain) + f";[{cur}]ass={ass_file.name}:fontsdir={fonts_rel}[v]"
+        vfilter = ";".join(chain) + ";"
+        base = cur
     else:
-        vfilter = f"[0:v]ass={ass_file.name}:fontsdir={fonts_rel}[v]"
+        vfilter, base = "", "0:v"
+    if overlay:
+        k = sum(1 for x in inputs if x == "-i")
+        inputs += ["-c:v", "libvpx-vp9", "-i", overlay.path.name]  # this decoder keeps the transparency
+        vfilter += f"[{k}:v]setpts='{overlay.setpts}'[mg];[{base}][mg]overlay=eof_action=pass:format=auto[ov];"
+        base = "ov"
+    vfilter += f"[{base}]ass={ass_file.name}:fontsdir={fonts_rel}[v]"
     out.parent.mkdir(parents=True, exist_ok=True)
     run(
         [*inputs, "-filter_complex", f"{vfilter};{afilter}", "-map", "[v]", "-map", "[a]",

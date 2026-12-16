@@ -697,7 +697,7 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "17:00", yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "17:00", yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -723,6 +723,7 @@ async function viewChannelEdit(cid) {
         <label class="field">Shorts per video<input class="input" type="number" name="shorts_per_video" value="${c.shorts_per_video}" min="0" max="6"></label>
         <label class="field">Accent colour<input class="input" type="color" name="accent_color" value="${esc(c.accent_color)}" style="height:44px;padding:4px"></label>
         <label class="field">Music volume<input class="input" type="number" name="music_volume" value="${c.music_volume}" min="0" max="0.5" step="0.01"></label>
+        <label class="field full check-row"><input type="checkbox" name="subscribe_prompt" ${c.subscribe_prompt !== false ? "checked" : ""}> Show an animated subscribe button in videos <span class="hint">the voice never asks viewers to subscribe</span></label>
         <label class="field full">Description footer <span class="hint">added to every description</span><textarea class="textarea" name="description_footer" rows="2">${esc(c.description_footer)}</textarea></label>
         <div class="full card pad" style="background:var(--tile);box-shadow:none">
           <div class="row"><div class="grow"><h3>Autopilot</h3><p class="muted small">On these days, at this time, TubePilot makes a video by itself from your best unused idea (and asks the AI for new ideas when they run out). Videos still wait for your approval.</p></div>
@@ -745,7 +746,7 @@ async function viewChannelEdit(cid) {
       ...c, name: f.name.value, language: f.language.value, niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
       rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
-      music_volume: +f.music_volume.value, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
+      music_volume: +f.music_volume.value, subscribe_prompt: f.subscribe_prompt.checked, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
       yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
       autopilot: f.autopilot.checked, auto_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "17:00",
     };
@@ -842,7 +843,7 @@ async function viewSettings() {
       </div>
       <aside class="stack">
         <div class="card pad fade-up"><h3 style="margin-bottom:8px">System check</h3>${sys.checks.map((c) => `
-          <div class="check-row"><span class="tick ${c.ok ? "ok" : c.required ? "no" : "opt"}">${icon(c.ok ? "check" : "x")}</span><span class="grow small">${esc(c.name)}</span>${!c.ok && !c.required ? '<span class="hint small muted">optional</span>' : ""}</div>`).join("")}
+          <div class="check-row"><span class="tick ${c.ok ? "ok" : c.required ? "no" : "opt"}">${icon(c.ok ? "check" : "x")}</span><span class="grow small">${esc(c.name)}${c.note ? `<br><span class="muted">${esc(c.note)}</span>` : ""}</span>${!c.ok && !c.required ? '<span class="hint small muted">optional</span>' : ""}</div>`).join("")}
           <p class="small muted" style="margin-top:12px">Disk: ${sys.disk.free_gb} GB free of ${sys.disk.total_gb} GB · v${esc(sys.version)}</p></div>
         <div class="card pad fade-up"><h3>Account</h3><p class="muted small" style="margin:4px 0 14px">Signed in as <strong>${esc(s.account.name)}</strong> (${esc(s.account.id)}). Everything you see belongs to this account only.</p><button class="btn btn-outline btn-sm" id="logout">${icon("logout")}Log out</button></div>
       </aside>

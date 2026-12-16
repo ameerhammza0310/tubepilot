@@ -7,3 +7,4 @@ music/*
 !music/README.txt
 client_secret*.json
 token*.json
+motion/node_modules/

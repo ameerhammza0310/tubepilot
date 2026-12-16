@@ -231,6 +231,16 @@ class AssBuilder:
                 bw = max(bh, full * n.value / top)
                 self.sweep(s + delay, e, cx - full / 2, by, cx - full / 2 + bw, by + bh, col, 700, 16)
 
+    def subscribe(self, s, e):
+        """A small red SUBSCRIBE button that slides in (fallback when HyperFrames is not available)."""
+        W, H = self.w, self.h
+        bw, bh = W * (0.36 if self.vertical else 0.16), H * (0.04 if self.vertical else 0.065)
+        cx = W / 2 if self.vertical else W * 0.96 - bw / 2
+        cy = H * (0.81 if self.vertical else 0.79)
+        x1, y1 = cx - bw / 2, cy - bh / 2
+        self.box(s, e, x1, y1, x1 + bw, y1 + bh, "&H1721E6&", 0, 21, "\\fad(250,300)")
+        self._ev(22, s, e, "Kicker", f"{{\\an5\\pos({cx:.0f},{cy:.0f})\\fs{bh * 0.42:.0f}\\fad(250,300)}}SUBSCRIBE")
+
     def flash(self, t):
         self.box(t, t + 0.16, 0, 0, self.w, self.h, "&HFFFFFF&", 0x50, 30, "\\fad(0,150)")
 

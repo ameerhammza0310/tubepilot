@@ -80,7 +80,7 @@ def for_shorts(style: Style) -> Style:
 
     return replace(
         style,
-        shot_seconds=min(style.shot_seconds, 2.4),
+        shot_seconds=min(style.shot_seconds, 1.6),
         captions="center",
         caption_words=3,
         caption_scale=0.06,

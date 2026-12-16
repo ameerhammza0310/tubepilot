@@ -27,7 +27,7 @@ from .config import (
     read_account, read_system, slugify, write_account, write_system,
 )
 from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available, write_teleprompter
-from . import assistant
+from . import assistant, motion
 from .pipeline import Project, new_project
 from .script import VideoScript
 from .worker import Worker, enqueue, reset_render
@@ -632,6 +632,8 @@ def system(aid: str = Depends(account)):
         {"name": "AI voice (edge-tts)", "ok": edge, "required": True},
         {"name": "AI writer key (Gemini or Groq)", "ok": bool(s.gemini_api_key or s.groq_api_key), "required": True},
         {"name": "Stock footage key (Pexels or Pixabay)", "ok": bool(s.pexels_api_key or s.pixabay_api_key), "required": True},
+        {"name": "Motion graphics (HyperFrames)", "ok": motion.available(), "required": False,
+         "note": "" if motion.available() else f"{motion.status()}; videos use the simpler built-in graphics"},
         {"name": "Your-voice timing (faster-whisper)", "ok": whisper_available(), "required": False},
         {"name": "Backup voice (espeak-ng)", "ok": bool(shutil.which("espeak-ng")), "required": False},
     ]

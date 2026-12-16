@@ -21,5 +21,6 @@ if [[ "$before" == "$after" ]]; then
 fi
 sudo -u $U "$VENV/bin/pip" install -q -r requirements.txt
 sudo -u $U "$VENV/bin/pip" install -q -U edge-tts  # Microsoft changes the voice service often; newest version keeps working
+bash "$APP/deploy/motion.sh" || echo "Motion graphics setup failed; videos use the built-in graphics until it works."
 systemctl restart tubepilot
 echo "Updated ${before:0:7} -> ${after:0:7} and restarted."

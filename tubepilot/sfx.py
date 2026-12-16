@@ -71,8 +71,34 @@ def swish(length=0.22, seed=3):
     return whoosh(length, seed) * 0.8
 
 
+def impact(length=0.5, seed=4):
+    """A short punchy hit for word slams and hooks."""
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    f = 120 * np.exp(-t * 12) + 45
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * _env(n, 0.001, 9)
+    rng = np.random.default_rng(seed)
+    x += _lowpass(rng.standard_normal(n), np.full(n, 2500.0)) * _env(n, 0.001, 40) * 1.6
+    return x / (np.abs(x).max() + 1e-9) * 0.85
+
+
+def click(length=0.05):
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    x = (np.sin(2 * np.pi * 3200 * t) + 0.6 * np.sin(2 * np.pi * 1700 * t)) * _env(n, 0.0005, 60)
+    return x * 0.6
+
+
+def ding(length=0.9):
+    """A soft notification bell for the subscribe button."""
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    x = (np.sin(2 * np.pi * 1318 * t) + 0.5 * np.sin(2 * np.pi * 1976 * t) + 0.25 * np.sin(2 * np.pi * 2637 * t)) * _env(n, 0.003, 6)
+    return x / (np.abs(x).max() + 1e-9) * 0.45
+
+
 _CACHE: dict[str, np.ndarray] = {}
-SOUNDS = {"whoosh": whoosh, "pop": pop, "boom": boom, "tick": tick, "swish": swish}
+SOUNDS = {"whoosh": whoosh, "pop": pop, "boom": boom, "tick": tick, "swish": swish, "impact": impact, "click": click, "ding": ding}
 
 
 def build_track(events: list[tuple[float, str]], duration: float, out: Path, volume: float = 0.5) -> Path:

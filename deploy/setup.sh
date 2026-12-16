@@ -118,6 +118,9 @@ cd $APP && exec sudo -u $APP_USER env TUBEPILOT_DATA_DIR=$DATA $VENV/bin/python 
 EOF
 chmod 755 /usr/local/bin/tubepilot
 
+say "Installing motion graphics (HyperFrames)"
+bash "$APP/deploy/motion.sh" || warn "Motion graphics did not install; videos will use the simpler built-in graphics. Try again later: sudo bash $APP/deploy/motion.sh"
+
 # ------------------------------------------------------------------ service
 say "Starting TubePilot as a background service"
 cat > /etc/systemd/system/tubepilot.service <<EOF

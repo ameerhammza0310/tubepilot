@@ -213,6 +213,8 @@ class Channel:
     shorts_per_video: int = 3
     # Text added to the end of every description
     description_footer: str = ""
+    # Show a small animated subscribe button in videos (the voice never asks)
+    subscribe_prompt: bool = True
     # Autopilot: make a video by itself on these days at this time (account timezone)
     autopilot: bool = False
     auto_days: list[str] = field(default_factory=lambda: ["mon", "wed", "fri"])

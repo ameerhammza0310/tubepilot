@@ -1,0 +1,11 @@
+{
+  "name": "tubepilot-motion",
+  "private": true,
+  "description": "Motion graphics renderer for TubePilot (HyperFrames, HTML + GSAP to transparent video).",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=22.19.0" },
+  "dependencies": {
+    "gsap": "3.13.0",
+    "hyperframes": "0.10.46"
+  }
+}

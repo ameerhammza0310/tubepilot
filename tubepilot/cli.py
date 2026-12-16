@@ -62,6 +62,9 @@ def cmd_doctor(a):
     from .human_voice import whisper_available
 
     print(ok(whisper_available()), "faster-whisper for your own voice-overs (optional)")
+    from . import motion
+
+    print(ok(motion.available()), f"HyperFrames motion graphics: {motion.status()}")
     print(ok(s.gemini_api_key), "GEMINI_API_KEY (free AI writer)")
     print(ok(s.groq_api_key), "GROQ_API_KEY (free backup AI, optional)")
     print(ok(s.pexels_api_key), "PEXELS_API_KEY (free stock footage)")
@@ -116,6 +119,28 @@ def cmd_serve(a):
     uvicorn.run("tubepilot.server:app", host=a.host, port=a.port, proxy_headers=True, forwarded_allow_ips="127.0.0.1", log_level="warning")
 
 
+def cmd_motion_test(a):
+    """Render a 2-second test graphic with HyperFrames and lay it over a test picture."""
+    import tempfile
+    from pathlib import Path
+
+    from . import motion
+    from .media_tools import run
+
+    if not motion.available():
+        print("Motion graphics not available:", motion.status())
+        raise SystemExit(1)
+    wd = Path(tempfile.mkdtemp(prefix="tp-motion-"))
+    ov = motion.render_overlay([motion.Moment("stat", 0.0, 2.0, {"value": "73%", "label": "motion test"})], (1280, 720), "#FFD400", wd)
+    if not ov:
+        print("Motion graphics test FAILED (see the messages above). Videos will use the built-in graphics.")
+        raise SystemExit(1)
+    run(["-f", "lavfi", "-i", "color=c=0x334455:s=1280x720:d=2:r=30", "-c:v", "libvpx-vp9", "-i", ov.path,
+         "-filter_complex", f"[1:v]setpts='{ov.setpts}'[o];[0:v][o]overlay=eof_action=pass", "-frames:v", "40", wd / "check.mp4"])
+    shutil.rmtree(wd, ignore_errors=True)
+    print("Motion graphics OK: HyperFrames rendered and overlaid a test graphic.")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tubepilot", description="Free YouTube automation engine")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -132,6 +157,7 @@ def main(argv=None):
     m.add_argument("--resume", help="continue an unfinished project folder")
     m.set_defaults(fn=cmd_make)
     sub.add_parser("doctor", parents=[common], help="check what is installed and configured").set_defaults(fn=cmd_doctor)
+    sub.add_parser("motion-test", parents=[common], help="check that HyperFrames motion graphics render").set_defaults(fn=cmd_motion_test)
     sub.add_parser("password", parents=[common], help="reset an account's password").set_defaults(fn=cmd_password)
     ac = sub.add_parser("accounts", parents=[common], help="list accounts or create one")
     ac.add_argument("--create", metavar="ID", help="new account id (lowercase letters, numbers, dashes)")
