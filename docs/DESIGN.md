@@ -1,23 +1,24 @@
-# Dashboard design (matches the owner's portfolio)
+# Dashboard design
 
-Minimal and calm: warm cream background, maroon accent, gold secondary, Inter font, soft cards.
+TubePilot should look like a video tool (think editor or creator studio), not a website:
+a dark, focused workspace where the videos and thumbnails are the brightest things on screen.
 
 ```css
 :root {
-  --bg: #f5efe7;        --card: #ede5da;     --card-2: #e7ddd0;   --tile: #e6dccf;
-  --border: #dacdbd;    --border-2: #cbbba8;
-  --text: #22171a;      --text-2: #55474a;   --muted: #8a7b75;
-  --accent: #6d1f2c;    --accent-2: #87293a; --accent-soft: rgba(109,31,44,.08);
-  --gold: #a5814b;      --gold-soft: rgba(165,129,75,.14);
-  --shadow: 0 1px 2px rgba(60,30,20,.04), 0 8px 24px -12px rgba(60,30,20,.12);
-  --radius: 6px;        --ease: cubic-bezier(.22,1,.36,1);
+  --bg: #0d0f13;      --side: #111318;   --card: #161920;   --card-2: #1b1f27;  --tile: #1f242d;
+  --border: #252a33;  --border-2: #323845;
+  --text: #eceef2;    --text-2: #b4bbc7; --muted: #7c8493;
+  --accent: #ff5a4e;  --accent-2: #ff7268; --accent-soft: rgba(255,90,78,.12);
+  --gold: #f2b84b;    --ok: #3ccf8e;
+  --radius: 8px;
 }
 ```
 
-- Font: Inter, 15px base, headings weight 800 with tight letter-spacing (-0.025em).
-- Cards: `--card` fill, 1px `--border`, 6px radius, soft shadow.
-- Buttons: 46px tall, maroon primary with shine sweep on hover, outline secondary; lift 2px on hover.
-- Chips: pill, `--accent-soft` / `--gold-soft` backgrounds; small uppercase kickers.
-- Background: two faint radial glows (gold top-right, maroon left) over `--bg`.
-- Motion: soft, 0.35–0.8s with `--ease`; respect reduced-motion.
-- Screens: Overview · Ideas · Review · Channels · Settings. Mobile friendly.
+- Layout: fixed left sidebar (logo, labelled navigation, review badge) and a sticky top bar
+  with the channel switcher and a "New video" button. Content max 1240px.
+- Phones (under 820px): the sidebar turns into a bottom tab bar with labels; the top bar shows the logo.
+- Font: Inter, 14.5px base, headings 700, page titles 22-28px. Numbers use tabular figures.
+- Cards: flat, 1px border, 8px radius, no shadows or hover lifts; hover only changes the border/fill.
+- One accent (coral) for primary actions and the current tab; gold for warnings, green for "done".
+- Motion: short (0.15-0.35s) and functional; respect reduced motion.
+- Screens: Studio · Ideas · Videos (review) · Channels · Settings, plus the "Ask TubePilot" side panel.

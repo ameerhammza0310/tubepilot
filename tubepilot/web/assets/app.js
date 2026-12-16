@@ -120,20 +120,27 @@ window.addEventListener("hashchange", route);
 
 function frame(tab) {
   if (!$("#main")) {
+    const mark = `<span class="brand-mark"><svg viewBox="0 0 24 24">${I.play}</svg></span>TubePilot`;
     app.innerHTML = `
-      <div class="shell">
+      <aside class="side">
+        <a href="#/" class="brand">${mark}</a>
+        <div class="side-label">Workspace</div>
+        <nav class="dock" aria-label="Main">
+          ${[["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Videos"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]]
+            .map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}">${icon(ic)}<span class="lbl">${t}</span></a>`).join("")}
+        </nav>
+        <div class="side-foot">YouTube &amp; Instagram automation</div>
+      </aside>
+      <div class="main">
         <header class="topbar">
-          <a href="#/" class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24">${I.play}</svg></span>TubePilot</a>
+          <a href="#/" class="brand">${mark}</a>
+          <label class="chan-pick"><span>Channel</span><select id="chan" class="select" aria-label="Channel"></select></label>
           <div class="topbar-right">
-            <select id="chan" class="select" style="width:auto;max-width:220px;height:38px;padding:6px 10px" aria-label="Channel"></select>
+            <a href="#/" class="btn btn-primary btn-sm new-video">${icon("plus")}New video</a>
           </div>
         </header>
-        <main id="main"></main>
-      </div>
-      <nav class="dock" aria-label="Main">
-        ${[["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Review"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]]
-          .map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}" aria-label="${t}">${icon(ic)}<span class="tip">${t}</span></a>`).join("")}
-      </nav>`;
+        <main id="main" class="shell"></main>
+      </div>`;
     $("#chan").addEventListener("change", (e) => { state.channel = e.target.value; localStorage.setItem("tp_channel", state.channel); route(); });
     mountAssistant();
   }
