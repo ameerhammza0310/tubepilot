@@ -80,10 +80,9 @@ class Channel:
     voice_rate: str = "+5%"
     # Look
     accent_color: str = "#FFD400"
-    caption_font: str = "Anton"
+    style: str = "documentary"  # documentary | punchy  (see tubepilot/styles.py)
     music_dir: str = ""  # folder with royalty-free music you own the rights to
     music_volume: float = 0.08
-    seconds_per_visual: float = 5.0
     # Shorts
     shorts_per_video: int = 3
     # Text added to the end of every description

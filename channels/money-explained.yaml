@@ -16,10 +16,10 @@ target_minutes: 8
 voice: en-US-AndrewMultilingualNeural
 voice_rate: "+5%"
 accent_color: "#FFD400"
-caption_font: Anton
+# Editing style: documentary (story explainers) or punchy (fast business style)
+style: documentary
 music_dir: music
 music_volume: 0.08
-seconds_per_visual: 5
 shorts_per_video: 3
 description_footer: >
   This video is for educational purposes only and is not financial advice.

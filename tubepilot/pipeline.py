@@ -16,6 +16,7 @@ from .config import Channel, Settings, slugify
 from .llm import get_llm
 from .media_tools import require_ffmpeg
 from .render import LANDSCAPE, PORTRAIT, SCENE_PAUSE, TimelineScene, render_video
+from .styles import Style, for_shorts, get_style
 from .script import VideoScript, write_script
 from .stock import Asset, StockLibrary
 from .thumbnail import make_thumbnail
@@ -69,6 +70,8 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
     d = project.dir
     work = d / "work"
     seed = zlib.crc32(project.data["id"].encode()) % 10_000
+    style = get_style(channel.style)
+    project.data["style"] = style.name
 
     try:
         # 1. Script ---------------------------------------------------------
@@ -93,37 +96,41 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
         project.data["voice_engine"] = speeches[0].engine
 
         # 3. Footage + long video ----------------------------------------------
-        long_scenes = _timeline(script, speeches, StockLibrary(settings, settings.data_dir / "stock", "landscape"), channel, project, "landscape")
+        long_scenes = _timeline(script, speeches, StockLibrary(settings, settings.data_dir / "stock", "landscape"), channel, project, "landscape", style)
         project.data["credits"] = _credits(long_scenes)
         project.data["description"] = _description(script, channel, project.data["credits"])
         project.status("editing", "rendering long video")
         long_mp4 = d / "video.mp4"
-        render_video(
-            long_scenes, long_mp4, work / "long", LANDSCAPE, channel.accent_color, channel.caption_font,
-            channel.seconds_per_visual, channel.music_dir, channel.music_volume, seed=seed,
+        info = render_video(
+            long_scenes, long_mp4, work / "long", LANDSCAPE, channel.accent_color, style,
+            channel.music_dir, channel.music_volume, seed=seed,
             progress=lambda a, b: project.status("editing", f"long video scene {a}/{b}"),
         )
         project.data["outputs"]["video"] = long_mp4.name
+        project.data["duration"] = round(info.duration, 1)
+        project.data["chapters"] = [{"t": round(t, 1), "title": c} for t, c in info.chapters]
+        project.data["description"] = _description(script, channel, project.data["credits"], info.chapters)
 
         # 4. Thumbnail ----------------------------------------------------------
         project.status("thumbnail")
-        clean = work / "long" / "video_h.mp4"  # no captions burned in
+        clean = work / "long" / f"video_h_{style.name}.mp4"  # no captions burned in
         thumb = make_thumbnail(clean if clean.exists() else long_mp4, script.thumbnail_text, d / "thumbnail.jpg", channel.accent_color)
         project.data["outputs"]["thumbnail"] = thumb.name
 
         # 5. Shorts -------------------------------------------------------------
         if make_shorts and script.shorts:
             stock_v = StockLibrary(settings, settings.data_dir / "stock", "portrait")
+            short_style = for_shorts(style)
             shorts_out = []
             for k, pick in enumerate(script.shorts[: channel.shorts_per_video]):
                 idx = _fit_short(pick.start, pick.end, speeches)
                 project.status("shorts", f"short {k + 1}: scenes {idx[0] + 1}-{idx[-1] + 1}")
                 sub = VideoScript(script.topic, pick.title, "", "", [], [script.scenes[i] for i in idx])
-                scenes_v = _timeline(sub, [speeches[i] for i in idx], stock_v, channel, project, "portrait", prefix=f"s{k}")
+                scenes_v = _timeline(sub, [speeches[i] for i in idx], stock_v, channel, project, "portrait", short_style, prefix=f"s{k}")
                 out = d / f"short_{k + 1}.mp4"
                 render_video(
-                    scenes_v, out, work / f"short_{k + 1}", PORTRAIT, channel.accent_color, channel.caption_font,
-                    min(channel.seconds_per_visual, 3.5), channel.music_dir, channel.music_volume,
+                    scenes_v, out, work / f"short_{k + 1}", PORTRAIT, channel.accent_color, short_style,
+                    channel.music_dir, channel.music_volume,
                     hook_text=pick.hook, seed=seed + k + 1,
                 )
                 shorts_out.append({"file": out.name, "title": pick.title, "scenes": [idx[0], idx[-1]]})
@@ -152,15 +159,15 @@ def _cached_speech(text: str, wav: Path, ch: Channel) -> Speech:
     return sp
 
 
-def _timeline(script, speeches, stock: StockLibrary, ch: Channel, project: Project, orient: str, prefix: str = "") -> list[TimelineScene]:
+def _timeline(script, speeches, stock: StockLibrary, ch: Channel, project: Project, orient: str, style: Style, prefix: str = "") -> list[TimelineScene]:
     """Find footage for every scene (cached in the project so re-runs reuse the same clips)."""
     cache_file = project.dir / f"footage_{orient}{('_' + prefix) if prefix else ''}.json"
     cache = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}
     out = []
-    spv = ch.seconds_per_visual if orient == "landscape" else min(ch.seconds_per_visual, 3.5)
     for i, (sc, sp) in enumerate(zip(script.scenes, speeches)):
         dur = sp.duration + SCENE_PAUSE
-        need = max(1, round(dur / spv))
+        # Unique clips per scene; fast styles reuse a clip at different moments.
+        need = min(4, max(1, round(dur / max(style.shot_seconds, 3.0))))
         key = f"{i}:{sc.narration[:40]}"
         if key in cache and all(Path(a["path"]).exists() for a in cache[key]):
             assets = [Asset(**a) for a in cache[key]]
@@ -172,7 +179,7 @@ def _timeline(script, speeches, stock: StockLibrary, ch: Channel, project: Proje
                 assets += stock.find(queries[q % len(queries)], 1, ch.accent_color)
             cache[key] = [a.to_dict() for a in assets]
             cache_file.write_text(json.dumps(cache, indent=1), encoding="utf-8")
-        out.append(TimelineScene(sp.path, dur, sp.words, assets, sc.on_screen))
+        out.append(TimelineScene(sp.path, sp.duration, sp.words, assets, sc.on_screen, sc.chapter, sc.graphic, sc.emphasis))
     return out
 
 
@@ -193,8 +200,11 @@ def _credits(scenes: list[TimelineScene]) -> list[dict]:
     return out
 
 
-def _description(script: VideoScript, ch: Channel, credits: list[dict] | None = None) -> str:
+def _description(script: VideoScript, ch: Channel, credits: list[dict] | None = None, chapters=None) -> str:
     parts = [script.description.strip()]
+    # YouTube chapters need: first at 0:00, at least 3, each at least 10 s long.
+    if chapters and len(chapters) >= 3 and all(b[0] - a[0] >= 10 for a, b in zip(chapters, chapters[1:])):
+        parts.append("\n".join(f"{int(t // 60)}:{int(t % 60):02d} {c}" for t, c in chapters))
     if ch.description_footer:
         parts.append(ch.description_footer.strip())
     if credits:
