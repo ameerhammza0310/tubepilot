@@ -128,7 +128,7 @@ Then it installs everything by itself (5–10 minutes). At the end it prints:
 
 1. Open your address in Chrome. The first visit asks you to **create your password**.
    Do it immediately: until a password exists, anyone who finds the address could set one.
-2. Go to **Settings** and add your free keys (Gemini or Groq for writing, Pexels and Pixabay
+2. Go to **Settings** and add your free keys (Gemini or Groq for writing, Pixabay, and Pexels if you have one,
    for footage). They are stored only on your server.
 3. In **Settings → Timezone**, click **Use it** so autopilot runs on your local time.
 4. **Studio → New video** to make your first one.

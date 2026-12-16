@@ -43,7 +43,7 @@ class StockLibrary:
     # ------------------------------------------------------------ public
     def find(self, query: str, count: int = 1, accent: str = "#6d1f2c") -> list[Asset]:
         found: list[Asset] = []
-        for provider in (self._pexels_videos, self._pixabay_videos, self._pexels_photos):
+        for provider in (self._pexels_videos, self._pixabay_videos, self._pexels_photos, self._pixabay_photos):
             if len(found) >= count:
                 break
             try:
@@ -96,6 +96,8 @@ class StockLibrary:
         r.raise_for_status()
         out = []
         for v in r.json().get("hits", []):
+            if v.get("duration", 5) < 4:
+                continue
             files = [{"url": x["url"], "w": x.get("width") or 0, "h": x.get("height") or 0} for x in (v.get("videos") or {}).values() if x.get("url")]
             f = self._best_file(files)
             if f:
@@ -115,6 +117,21 @@ class StockLibrary:
         return [
             {"source": "pexels", "id": f"p{p['id']}", "url": p["src"]["large2x"], "kind": "image", "page": p.get("url", ""), "author": p.get("photographer", "")}
             for p in r.json().get("photos", [])
+        ]
+
+    def _pixabay_photos(self, query):
+        if not self.s.pixabay_api_key:
+            return []
+        r = self.session.get(
+            "https://pixabay.com/api/",
+            params={"key": self.s.pixabay_api_key, "q": query[:100], "image_type": "photo", "per_page": 10, "safesearch": "true",
+                    "orientation": "vertical" if self.orientation == "portrait" else "horizontal"},
+            timeout=30,
+        )
+        r.raise_for_status()
+        return [
+            {"source": "pixabay", "id": f"p{p['id']}", "url": p["largeImageURL"], "kind": "image", "page": p.get("pageURL", ""), "author": p.get("user", "")}
+            for p in r.json().get("hits", []) if p.get("largeImageURL")
         ]
 
     # ------------------------------------------------------------ helpers

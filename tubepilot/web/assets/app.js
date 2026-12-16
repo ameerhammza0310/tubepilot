@@ -780,9 +780,9 @@ async function viewSettings() {
   const [s, sys] = await Promise.all([api("/api/settings"), api("/api/system")]);
   const K = [
     ["GEMINI_API_KEY", "Gemini (AI writer)", "https://aistudio.google.com/apikey", true],
-    ["PEXELS_API_KEY", "Pexels (stock footage)", "https://www.pexels.com/api/", true],
+    ["PIXABAY_API_KEY", "Pixabay (stock footage)", "https://pixabay.com/api/docs/", true],
+    ["PEXELS_API_KEY", "Pexels (more footage)", "https://www.pexels.com/api/", false],
     ["GROQ_API_KEY", "Groq (backup AI writer)", "https://console.groq.com/keys", false],
-    ["PIXABAY_API_KEY", "Pixabay (more footage)", "https://pixabay.com/api/docs/", false],
     ["YOUTUBE_API_KEY", "YouTube Data API (research)", "https://console.cloud.google.com/apis/library/youtube.googleapis.com", false],
   ];
   $("#main").innerHTML = `

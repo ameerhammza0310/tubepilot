@@ -105,8 +105,8 @@ To always use your voice on a channel, set `voice_mode: human` in its file.
 | Key | Where to get it (free) | Needed for |
 |---|---|---|
 | `GEMINI_API_KEY` | https://aistudio.google.com/apikey | Writing scripts (required for real videos) |
-| `PEXELS_API_KEY` | https://www.pexels.com/api/ | Stock footage (strongly recommended) |
-| `PIXABAY_API_KEY` | https://pixabay.com/api/docs/ | More stock footage (optional) |
+| `PIXABAY_API_KEY` | https://pixabay.com/api/docs/ | Stock footage and photos (needed if you have no Pexels key) |
+| `PEXELS_API_KEY` | https://www.pexels.com/api/ | More stock footage (optional; new keys were paused in Dec 2026) |
 | `GROQ_API_KEY` | https://console.groq.com/keys | Backup AI writer (optional) |
 
 Paste them in **Settings** on the dashboard; they are stored only on your server. (For command-line use,
