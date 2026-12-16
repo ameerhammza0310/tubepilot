@@ -21,7 +21,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__, store
-from .config import EDITABLE_KEYS, Settings, data_root, read_saved_settings, write_saved_settings
+from .config import (
+    EDITABLE_KEYS, OWNER, Settings, account_exists, data_root, list_accounts, migrate_legacy_layout,
+    read_account, read_system, write_account, write_system,
+)
 from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available, write_teleprompter
 from .pipeline import Project, new_project
 from .script import VideoScript
@@ -35,12 +38,12 @@ worker = Worker()
 
 
 # ------------------------------------------------------------------ auth helpers
-def _settings_blob() -> dict:
-    blob = read_saved_settings()
-    if not blob.get("secret"):
-        blob["secret"] = secrets.token_hex(32)
-        write_saved_settings(blob)
-    return blob
+def _secret() -> bytes:
+    sysd = read_system()
+    if not sysd.get("secret"):
+        sysd["secret"] = secrets.token_hex(32)
+        write_system(sysd)
+    return bytes.fromhex(sysd["secret"])
 
 
 def _hash_pw(pw: str, salt: bytes | None = None) -> str:
@@ -57,27 +60,38 @@ def _check_pw(pw: str, stored: str) -> bool:
         return False
 
 
-def _sign(exp: int) -> str:
-    mac = hmac.new(bytes.fromhex(_settings_blob()["secret"]), str(exp).encode(), hashlib.sha256).hexdigest()
-    return f"{exp}.{mac}"
+def _sign(aid: str, exp: int, gen: int) -> str:
+    mac = hmac.new(_secret(), f"{aid}|{exp}|{gen}".encode(), hashlib.sha256).hexdigest()
+    return f"{aid}.{exp}.{gen}.{mac}"
 
 
-def _valid(token: str | None) -> bool:
-    if not token or "." not in token:
-        return False
-    exp, _ = token.split(".", 1)
-    return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(_sign(int(exp)), token)
+def _session_account(token: str | None) -> str | None:
+    """The account a session cookie belongs to, or None if it is missing, expired or forged."""
+    try:
+        aid, exp, gen, _mac = (token or "").split(".")
+        if int(exp) < time.time() or not account_exists(aid):
+            return None
+        # "gen" changes when the password changes, which logs out every other device.
+        if int(gen) != read_account(aid).get("session_gen", 0):
+            return None
+        return aid if hmac.compare_digest(_sign(aid, int(exp), int(gen)), token) else None
+    except (ValueError, AttributeError):
+        return None
 
 
-def _set_session(resp: Response, request: Request):
+def _set_session(resp: Response, request: Request, aid: str):
     exp = int(time.time()) + SESSION_DAYS * 86400
     https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    resp.set_cookie(COOKIE, _sign(exp), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", secure=https)
+    token = _sign(aid, exp, read_account(aid).get("session_gen", 0))
+    resp.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", secure=https)
 
 
-def need_login(request: Request):
-    if not _valid(request.cookies.get(COOKIE)):
+def account(request: Request) -> str:
+    """FastAPI dependency: the logged-in account id (every data call is scoped to it)."""
+    aid = _session_account(request.cookies.get(COOKIE))
+    if not aid:
         raise HTTPException(401, "Please log in")
+    return aid
 
 
 _attempts: dict[str, list[float]] = defaultdict(list)
@@ -95,8 +109,9 @@ def _rate_limit(request: Request):
 # ------------------------------------------------------------------ app
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    _settings_blob()
-    store.channels_dir()
+    if migrate_legacy_layout():
+        log.info("Moved existing data into the owner account")
+    _secret()
     worker.start()
     yield
     worker.stop()
@@ -114,40 +129,50 @@ async def security_headers(request: Request, call_next):
     return resp
 
 
-class Password(BaseModel):
-    password: str
-
-
 class PasswordChange(BaseModel):
     current: str
     new: str
 
 
+class Login(BaseModel):
+    password: str
+    account: str = OWNER
+
+
 @app.get("/api/auth")
 def auth_state(request: Request):
-    return {"setup_needed": not read_saved_settings().get("password_hash"), "logged_in": _valid(request.cookies.get(COOKIE)), "version": __version__}
+    aid = _session_account(request.cookies.get(COOKIE))
+    return {
+        "setup_needed": not read_account(OWNER).get("password_hash") if OWNER in list_accounts() or not list_accounts() else False,
+        "logged_in": bool(aid),
+        "account": {"id": aid, "name": read_account(aid).get("name", aid)} if aid else None,
+        "version": __version__,
+    }
 
 
 @app.post("/api/setup")
-def setup(body: Password, request: Request, response: Response):
-    blob = _settings_blob()
-    if blob.get("password_hash"):
+def setup(body: Login, request: Request, response: Response):
+    """First visit only: create the owner account's password."""
+    acc = read_account(OWNER)
+    if acc.get("password_hash"):
         raise HTTPException(400, "Already set up")
     if len(body.password) < 8:
         raise HTTPException(400, "Use at least 8 characters")
-    blob["password_hash"] = _hash_pw(body.password)
-    write_saved_settings(blob)
-    _set_session(response, request)
+    acc.update({"name": acc.get("name", "Owner"), "password_hash": _hash_pw(body.password), "session_gen": 0,
+                "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    write_account(OWNER, acc)
+    _set_session(response, request, OWNER)
     return {"ok": True}
 
 
 @app.post("/api/login")
-def login(body: Password, request: Request, response: Response):
+def login(body: Login, request: Request, response: Response):
     _rate_limit(request)
-    stored = read_saved_settings().get("password_hash", "")
+    aid = (body.account or OWNER).strip().lower()
+    stored = read_account(aid).get("password_hash", "") if account_exists(aid) else ""
     if not stored or not _check_pw(body.password, stored):
-        raise HTTPException(401, "Wrong password")
-    _set_session(response, request)
+        raise HTTPException(401, "Wrong account or password")
+    _set_session(response, request, aid)
     return {"ok": True}
 
 
@@ -157,17 +182,18 @@ def logout(response: Response):
     return {"ok": True}
 
 
-@app.post("/api/password", dependencies=[Depends(need_login)])
-def change_password(body: PasswordChange, request: Request):
+@app.post("/api/password")
+def change_password(body: PasswordChange, request: Request, response: Response, aid: str = Depends(account)):
     _rate_limit(request)
-    blob = _settings_blob()
-    if not _check_pw(body.current, blob.get("password_hash", "")):
+    acc = read_account(aid)
+    if not _check_pw(body.current, acc.get("password_hash", "")):
         raise HTTPException(401, "Current password is wrong")
     if len(body.new) < 8:
         raise HTTPException(400, "Use at least 8 characters")
-    blob["password_hash"] = _hash_pw(body.new)
-    blob["secret"] = secrets.token_hex(32)  # log out every other device
-    write_saved_settings(blob)
+    acc["password_hash"] = _hash_pw(body.new)
+    acc["session_gen"] = acc.get("session_gen", 0) + 1  # log out every other device
+    write_account(aid, acc)
+    _set_session(response, request, aid)
     return {"ok": True}
 
 
@@ -184,9 +210,15 @@ def _summary(p: dict) -> dict:
     }
 
 
-@app.get("/api/overview", dependencies=[Depends(need_login)])
-def overview(channel: str | None = None):
-    projects = store.list_projects(channel)
+def _worker_info(aid: str) -> dict:
+    cur = worker.current
+    mine = worker.queue(aid)
+    return {"rendering_mine": bool(cur and cur[0] == aid), "busy": bool(cur), "queued": len(mine)}
+
+
+@app.get("/api/overview")
+def overview(channel: str | None = None, aid: str = Depends(account)):
+    projects = store.list_projects(aid, channel)
     count = lambda f: sum(1 for p in projects if f(p))  # noqa: E731
     return {
         "counts": {
@@ -196,7 +228,7 @@ def overview(channel: str | None = None):
             "approved": count(lambda p: p.get("review") == "approved"),
         },
         "projects": [_summary(p) for p in projects[:50]],
-        "worker": {"current": worker.current, "queued": len(worker.queue())},
+        "worker": _worker_info(aid),
     }
 
 
@@ -217,35 +249,35 @@ class ProjectPatch(BaseModel):
     review_note: str | None = None
 
 
-def _dir(channel: str, pid: str) -> Path:
+def _dir(aid: str, channel: str, pid: str) -> Path:
     try:
-        return store.project_dir(channel, pid)
+        return store.project_dir(aid, channel, pid)
     except (KeyError, ValueError):
         raise HTTPException(404, "Project not found") from None
 
 
-@app.post("/api/projects", dependencies=[Depends(need_login)])
-def create_project(body: NewProject):
+@app.post("/api/projects")
+def create_project(body: NewProject, aid: str = Depends(account)):
     topic = body.topic.strip()
     if len(topic) < 4:
         raise HTTPException(400, "Write a topic first")
     try:
-        ch = store.get_channel(body.channel)
+        ch = store.get_channel(aid, body.channel)
     except (KeyError, ValueError):
         raise HTTPException(404, "Channel not found") from None
     if body.voice_mode not in (None, "ai", "human"):
         raise HTTPException(400, "voice_mode must be ai or human")
-    p = new_project(Settings.load(), ch, topic[:200], body.voice_mode)
+    p = new_project(Settings.load(aid), ch, topic[:200], body.voice_mode)
     if body.idea_id:
-        store.update_idea(ch.id, body.idea_id, status="used", project=p.data["id"])
+        store.update_idea(aid, ch.id, body.idea_id, status="used", project=p.data["id"])
     enqueue(p.dir, body.make_shorts)
     worker.poke()
     return _summary(p.data)
 
 
-@app.get("/api/projects/{channel}/{pid}", dependencies=[Depends(need_login)])
-def get_project(channel: str, pid: str):
-    d = _dir(channel, pid)
+@app.get("/api/projects/{channel}/{pid}")
+def get_project(channel: str, pid: str, aid: str = Depends(account)):
+    d = _dir(aid, channel, pid)
     data = store.read_project(d)
     script = None
     sf = d / "script.json"
@@ -269,9 +301,9 @@ def get_project(channel: str, pid: str):
             "full_take": any((input_dir(d) / f"full{e}").exists() for e in AUDIO_EXT)}
 
 
-@app.patch("/api/projects/{channel}/{pid}", dependencies=[Depends(need_login)])
-def patch_project(channel: str, pid: str, body: ProjectPatch):
-    pr = Project(_dir(channel, pid))
+@app.patch("/api/projects/{channel}/{pid}")
+def patch_project(channel: str, pid: str, body: ProjectPatch, aid: str = Depends(account)):
+    pr = Project(_dir(aid, channel, pid))
     if body.review is not None and body.review not in ("pending", "approved", "rejected"):
         raise HTTPException(400, "bad review value")
     for k, val in body.model_dump(exclude_none=True).items():
@@ -280,12 +312,12 @@ def patch_project(channel: str, pid: str, body: ProjectPatch):
     return _summary(pr.data)
 
 
-@app.post("/api/projects/{channel}/{pid}/render", dependencies=[Depends(need_login)])
-def rerender(channel: str, pid: str, fresh: bool = False):
+@app.post("/api/projects/{channel}/{pid}/render")
+def rerender(channel: str, pid: str, fresh: bool = False, aid: str = Depends(account)):
     """Continue (after recording voice / after a failure) or, with fresh=true, re-edit from scratch."""
-    d = _dir(channel, pid)
+    d = _dir(aid, channel, pid)
     data = store.read_project(d)
-    if worker.current == f"{channel}/{pid}":
+    if worker.is_current(aid, channel, pid):
         raise HTTPException(409, "It is rendering right now")
     if data.get("voice_mode") == "human" and (d / "script.json").exists():
         n = len(__import__("json").loads((d / "script.json").read_text(encoding="utf-8"))["scenes"])
@@ -298,12 +330,12 @@ def rerender(channel: str, pid: str, fresh: bool = False):
     return {"ok": True}
 
 
-@app.post("/api/projects/{channel}/{pid}/voice-mode", dependencies=[Depends(need_login)])
-def switch_voice(channel: str, pid: str, mode: str):
+@app.post("/api/projects/{channel}/{pid}/voice-mode")
+def switch_voice(channel: str, pid: str, mode: str, aid: str = Depends(account)):
     if mode not in ("ai", "human"):
         raise HTTPException(400, "mode must be ai or human")
-    d = _dir(channel, pid)
-    if worker.current == f"{channel}/{pid}":
+    d = _dir(aid, channel, pid)
+    if worker.is_current(aid, channel, pid):
         raise HTTPException(409, "It is rendering right now")
     pr = Project(d)
     pr.data["voice_mode"] = mode
@@ -317,9 +349,9 @@ def switch_voice(channel: str, pid: str, mode: str):
     return {"ok": True}
 
 
-@app.post("/api/projects/{channel}/{pid}/voice/{scene}", dependencies=[Depends(need_login)])
-async def upload_voice(channel: str, pid: str, scene: int, file: UploadFile = File(...)):
-    d = _dir(channel, pid)
+@app.post("/api/projects/{channel}/{pid}/voice/{scene}")
+async def upload_voice(channel: str, pid: str, scene: int, file: UploadFile = File(...), aid: str = Depends(account)):
+    d = _dir(aid, channel, pid)
     ext = Path(file.filename or "").suffix.lower()
     if ext not in AUDIO_EXT:
         ext = ".webm" if "webm" in (file.content_type or "") else ".m4a" if "mp4" in (file.content_type or "") else ""
@@ -343,26 +375,26 @@ async def upload_voice(channel: str, pid: str, scene: int, file: UploadFile = Fi
     return {"ok": True, "file": f"/media/{channel}/{pid}/voice_in/{target.name}?v={int(time.time())}"}
 
 
-@app.delete("/api/projects/{channel}/{pid}/voice/{scene}", dependencies=[Depends(need_login)])
-def delete_voice(channel: str, pid: str, scene: int):
-    folder = input_dir(_dir(channel, pid))
+@app.delete("/api/projects/{channel}/{pid}/voice/{scene}")
+def delete_voice(channel: str, pid: str, scene: int, aid: str = Depends(account)):
+    folder = input_dir(_dir(aid, channel, pid))
     for e in AUDIO_EXT:
         (folder / f"scene_{scene:03d}{e}").unlink(missing_ok=True)
     return {"ok": True}
 
 
-@app.delete("/api/projects/{channel}/{pid}", dependencies=[Depends(need_login)])
-def remove_project(channel: str, pid: str):
-    if worker.current == f"{channel}/{pid}":
+@app.delete("/api/projects/{channel}/{pid}")
+def remove_project(channel: str, pid: str, aid: str = Depends(account)):
+    if worker.is_current(aid, channel, pid):
         raise HTTPException(409, "It is rendering right now")
-    _dir(channel, pid)
-    store.delete_project(channel, pid)
+    _dir(aid, channel, pid)
+    store.delete_project(aid, channel, pid)
     return {"ok": True}
 
 
-@app.get("/media/{channel}/{pid}/{path:path}", dependencies=[Depends(need_login)])
-def media(channel: str, pid: str, path: str):
-    d = _dir(channel, pid)
+@app.get("/media/{channel}/{pid}/{path:path}")
+def media(channel: str, pid: str, path: str, aid: str = Depends(account)):
+    d = _dir(aid, channel, pid)
     parts = Path(path).parts
     allowed = (len(parts) == 1 and (parts[0] in ("video.mp4", "thumbnail.jpg", "teleprompter.txt") or (parts[0].startswith("short_") and parts[0].endswith(".mp4")))) or (
         len(parts) == 2 and parts[0] == "voice_in" and store.SAFE.match(parts[1])
@@ -374,26 +406,26 @@ def media(channel: str, pid: str, path: str):
 
 
 # ------------------------------------------------------------------ channels
-@app.get("/api/channels", dependencies=[Depends(need_login)])
-def channels():
+@app.get("/api/channels")
+def channels(aid: str = Depends(account)):
     from .styles import STYLES
 
-    return {"channels": [c.to_dict() for c in store.list_channels()], "styles": list(STYLES)}
+    return {"channels": [c.to_dict() for c in store.list_channels(aid)], "styles": list(STYLES)}
 
 
-@app.post("/api/channels", dependencies=[Depends(need_login)])
-def create_channel(body: dict):
+@app.post("/api/channels")
+def create_channel(body: dict, aid: str = Depends(account)):
     try:
-        return store.save_channel(body).to_dict()
+        return store.save_channel(aid, body).to_dict()
     except (TypeError, ValueError) as e:
         raise HTTPException(400, str(e)) from None
 
 
-@app.put("/api/channels/{cid}", dependencies=[Depends(need_login)])
-def update_channel(cid: str, body: dict):
+@app.put("/api/channels/{cid}")
+def update_channel(cid: str, body: dict, aid: str = Depends(account)):
     try:
-        store.get_channel(cid)
-        return store.save_channel(body, cid).to_dict()
+        store.get_channel(aid, cid)
+        return store.save_channel(aid, body, cid).to_dict()
     except KeyError:
         raise HTTPException(404, "Channel not found") from None
     except (TypeError, ValueError) as e:
@@ -406,36 +438,36 @@ class IdeaIn(BaseModel):
     angle: str = ""
 
 
-@app.get("/api/ideas/{cid}", dependencies=[Depends(need_login)])
-def ideas(cid: str):
-    return {"ideas": store.list_ideas(cid)}
+@app.get("/api/ideas/{cid}")
+def ideas(cid: str, aid: str = Depends(account)):
+    return {"ideas": store.list_ideas(aid, cid)}
 
 
-@app.post("/api/ideas/{cid}", dependencies=[Depends(need_login)])
-def add_idea(cid: str, body: IdeaIn):
-    return {"ideas": store.add_ideas(cid, [{"topic": body.topic, "angle": body.angle}])}
+@app.post("/api/ideas/{cid}")
+def add_idea(cid: str, body: IdeaIn, aid: str = Depends(account)):
+    return {"ideas": store.add_ideas(aid, cid, [{"topic": body.topic, "angle": body.angle}])}
 
 
-@app.post("/api/ideas/{cid}/generate", dependencies=[Depends(need_login)])
-def gen_ideas(cid: str):
+@app.post("/api/ideas/{cid}/generate")
+def gen_ideas(cid: str, aid: str = Depends(account)):
     from .ideas import generate_ideas
     from .llm import LLMError, get_llm
 
     try:
-        ch = store.get_channel(cid)
+        ch = store.get_channel(aid, cid)
     except (KeyError, ValueError):
         raise HTTPException(404, "Channel not found") from None
-    existing = [i["topic"] for i in store.list_ideas(cid)] + [p.get("topic", "") for p in store.list_projects(cid)]
+    existing = [i["topic"] for i in store.list_ideas(aid, cid)] + [p.get("topic", "") for p in store.list_projects(aid, cid)]
     try:
-        new = generate_ideas(ch, get_llm(Settings.load()), existing)
+        new = generate_ideas(ch, get_llm(Settings.load(aid)), existing)
     except LLMError as e:
         raise HTTPException(502, f"The AI could not answer: {e}") from None
-    return {"ideas": store.add_ideas(cid, new), "added": len(new)}
+    return {"ideas": store.add_ideas(aid, cid, new), "added": len(new)}
 
 
-@app.delete("/api/ideas/{cid}/{iid}", dependencies=[Depends(need_login)])
-def remove_idea(cid: str, iid: str):
-    return {"ideas": store.delete_idea(cid, iid)}
+@app.delete("/api/ideas/{cid}/{iid}")
+def remove_idea(cid: str, iid: str, aid: str = Depends(account)):
+    return {"ideas": store.delete_idea(aid, cid, iid)}
 
 
 # ------------------------------------------------------------------ settings + system
@@ -443,22 +475,26 @@ def _mask(v: str) -> str:
     return "" if not v else ("•" * 6 + v[-4:] if len(v) > 8 else "•" * len(v))
 
 
-@app.get("/api/settings", dependencies=[Depends(need_login)])
-def get_settings():
-    s = Settings.load()
+@app.get("/api/settings")
+def get_settings(aid: str = Depends(account)):
+    s = Settings.load(aid)
     values = {
         "GEMINI_API_KEY": s.gemini_api_key, "GROQ_API_KEY": s.groq_api_key, "PEXELS_API_KEY": s.pexels_api_key,
         "PIXABAY_API_KEY": s.pixabay_api_key, "YOUTUBE_API_KEY": s.youtube_api_key,
         "LLM_PROVIDER": s.llm_provider, "GEMINI_MODEL": s.gemini_model, "GROQ_MODEL": s.groq_model,
     }
     secret = lambda k: k.endswith("_KEY")  # noqa: E731
-    return {"keys": {k: {"set": bool(v), "value": _mask(v) if secret(k) else v} for k, v in values.items()}}
+    acc = read_account(aid)
+    return {"keys": {k: {"set": bool(v), "value": _mask(v) if secret(k) else v} for k, v in values.items()},
+            "timezone": s.timezone, "account": {"id": aid, "name": acc.get("name", aid)}}
 
 
-@app.put("/api/settings", dependencies=[Depends(need_login)])
-def put_settings(body: dict):
-    blob = _settings_blob()
-    keys = blob.setdefault("keys", {})
+@app.put("/api/settings")
+def put_settings(body: dict, aid: str = Depends(account)):
+    from zoneinfo import ZoneInfo
+
+    acc = read_account(aid)
+    keys = acc.setdefault("keys", {})
     for k, v in (body.get("keys") or {}).items():
         if k not in EDITABLE_KEYS:
             continue
@@ -466,13 +502,20 @@ def put_settings(body: dict):
             keys.pop(k, None)
         elif str(v).strip() and "•" not in str(v):
             keys[k] = str(v).strip()
-    write_saved_settings(blob)
-    return get_settings()
+    tz = body.get("timezone")
+    if tz:
+        try:
+            ZoneInfo(tz)
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, f"Unknown timezone: {tz}") from None
+        acc["timezone"] = tz
+    write_account(aid, acc)
+    return get_settings(aid)
 
 
-@app.get("/api/system", dependencies=[Depends(need_login)])
-def system():
-    s = Settings.load()
+@app.get("/api/system")
+def system(aid: str = Depends(account)):
+    s = Settings.load(aid)
     try:
         import edge_tts  # noqa: F401
 
@@ -489,15 +532,15 @@ def system():
         {"name": "Backup voice (espeak-ng)", "ok": bool(shutil.which("espeak-ng")), "required": False},
     ]
     return {"checks": checks, "disk": {"free_gb": round(du.free / 1e9, 1), "total_gb": round(du.total / 1e9, 1)},
-            "worker": {"current": worker.current, "queued": len(worker.queue())}, "version": __version__}
+            "worker": _worker_info(aid), "version": __version__}
 
 
-@app.post("/api/system/test-ai", dependencies=[Depends(need_login)])
-def test_ai():
+@app.post("/api/system/test-ai")
+def test_ai(aid: str = Depends(account)):
     from .llm import Offline, get_llm
 
     try:
-        llm = get_llm(Settings.load())
+        llm = get_llm(Settings.load(aid))
         if isinstance(llm, Offline):
             return {"ok": False, "message": "No AI key saved yet."}
         reply = llm.complete("Reply with exactly the word: ready", temperature=0)

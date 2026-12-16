@@ -29,9 +29,16 @@ def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+OWNER = "owner"  # the server owner's account (the only one until accounts are sold)
+
+
 @dataclass
 class Settings:
-    data_dir: Path
+    """Everything one account needs to make videos: its folder and its keys."""
+
+    account_id: str
+    data_dir: Path  # this account's folder: channels, projects, ideas
+    stock_dir: Path  # shared cache of downloaded free stock footage
     llm_provider: str  # auto | gemini | groq | ollama | offline
     gemini_api_key: str
     gemini_model: str
@@ -42,18 +49,25 @@ class Settings:
     pexels_api_key: str
     pixabay_api_key: str
     youtube_api_key: str
+    timezone: str
 
     @classmethod
-    def load(cls) -> "Settings":
-        data_dir = data_root()
-        saved = read_saved_settings(data_dir).get("keys", {})
+    def load(cls, account_id: str = OWNER) -> "Settings":
+        acc = read_account(account_id)
+        saved = acc.get("keys", {})
 
         def get(name: str, default: str = "") -> str:
-            # Keys saved from the dashboard win over .env / environment variables.
-            return str(saved.get(name) or _env(name, default)).strip()
+            # Keys saved in the dashboard win. Only the owner account may fall back to
+            # the server's .env / environment, so other accounts never use the owner's keys.
+            env = _env(name, default) if account_id == OWNER else default
+            return str(saved.get(name) or env).strip()
 
+        stock = data_root() / "stock"
+        stock.mkdir(exist_ok=True)
         return cls(
-            data_dir=data_dir,
+            account_id=account_id,
+            data_dir=account_dir(account_id),
+            stock_dir=stock,
             llm_provider=get("LLM_PROVIDER", "auto").lower(),
             gemini_api_key=get("GEMINI_API_KEY"),
             gemini_model=get("GEMINI_MODEL", "auto"),
@@ -64,6 +78,7 @@ class Settings:
             pexels_api_key=get("PEXELS_API_KEY"),
             pixabay_api_key=get("PIXABAY_API_KEY"),
             youtube_api_key=get("YOUTUBE_API_KEY"),
+            timezone=acc.get("timezone") or "UTC",
         )
 
 
@@ -72,6 +87,7 @@ EDITABLE_KEYS = (
     "GEMINI_API_KEY", "GROQ_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "YOUTUBE_API_KEY",
     "LLM_PROVIDER", "GEMINI_MODEL", "GROQ_MODEL",
 )
+ACCOUNT_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 
 
 def data_root() -> Path:
@@ -80,8 +96,7 @@ def data_root() -> Path:
     return d
 
 
-def read_saved_settings(data_dir: Path | None = None) -> dict:
-    f = (data_dir or data_root()) / "settings.json"
+def _read_json(f: Path) -> dict:
     if f.exists():
         try:
             return json.loads(f.read_text(encoding="utf-8"))
@@ -90,12 +105,73 @@ def read_saved_settings(data_dir: Path | None = None) -> dict:
     return {}
 
 
-def write_saved_settings(data: dict, data_dir: Path | None = None):
-    f = (data_dir or data_root()) / "settings.json"
+def _write_private_json(f: Path, data: dict):
+    f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     os.chmod(tmp, 0o600)
     tmp.replace(f)
+
+
+# ---- server-wide settings (session signing secret)
+def read_system() -> dict:
+    return _read_json(data_root() / "system.json")
+
+
+def write_system(data: dict):
+    _write_private_json(data_root() / "system.json", data)
+
+
+# ---- accounts: data/accounts/<id>/account.json holds name, password hash, keys, timezone
+def account_dir(account_id: str) -> Path:
+    if not ACCOUNT_ID.match(account_id or ""):
+        raise ValueError(f"invalid account id: {account_id!r}")
+    d = data_root() / "accounts" / account_id
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def account_exists(account_id: str) -> bool:
+    return bool(ACCOUNT_ID.match(account_id or "")) and (data_root() / "accounts" / account_id / "account.json").exists()
+
+
+def list_accounts() -> list[str]:
+    root = data_root() / "accounts"
+    return sorted(p.parent.name for p in root.glob("*/account.json")) if root.exists() else []
+
+
+def read_account(account_id: str) -> dict:
+    return _read_json(account_dir(account_id) / "account.json")
+
+
+def write_account(account_id: str, data: dict):
+    _write_private_json(account_dir(account_id) / "account.json", data)
+
+
+def migrate_legacy_layout():
+    """Before accounts existed, everything lived directly in data/. Move it into the owner account."""
+    root = data_root()
+    old_settings = root / "settings.json"
+    old_dirs = [root / n for n in ("projects", "channels", "ideas") if (root / n).exists()]
+    if not old_settings.exists() and not old_dirs:
+        return False
+    dest = account_dir(OWNER)
+    for d in old_dirs:
+        target = dest / d.name
+        if not target.exists():
+            d.rename(target)
+    if old_settings.exists():
+        old = _read_json(old_settings)
+        acc = read_account(OWNER)
+        acc.setdefault("name", "Owner")
+        if old.get("password_hash") and not acc.get("password_hash"):
+            acc["password_hash"] = old["password_hash"]
+        acc.setdefault("keys", {}).update({k: v for k, v in old.get("keys", {}).items() if v})
+        write_account(OWNER, acc)
+        if old.get("secret") and not read_system().get("secret"):
+            write_system({**read_system(), "secret": old["secret"]})
+        old_settings.unlink()  # its contents now live in the owner account
+    return True
 
 
 @dataclass
@@ -126,6 +202,10 @@ class Channel:
     shorts_per_video: int = 3
     # Text added to the end of every description
     description_footer: str = ""
+    # Autopilot: make a video by itself on these days at this time (account timezone)
+    autopilot: bool = False
+    auto_days: list[str] = field(default_factory=lambda: ["mon", "wed", "fri"])
+    auto_time: str = "17:00"
     # Seed keywords for competitor research
     seed_keywords: list[str] = field(default_factory=list)
 
@@ -140,6 +220,18 @@ class Channel:
         if ch.id == "default":
             ch.id = slugify(ch.name)
         return ch
+
+    def validate(self):
+        days = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+        self.auto_days = [d for d in (x.lower()[:3] for x in self.auto_days) if d in days]
+        if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", self.auto_time or ""):
+            raise ValueError("Autopilot time must look like 17:00")
+        if self.voice_mode not in ("ai", "human"):
+            raise ValueError("voice_mode must be ai or human")
+        if not 1 <= float(self.target_minutes) <= 30:
+            raise ValueError("Video length must be 1-30 minutes")
+        if not 0 <= int(self.shorts_per_video) <= 6:
+            raise ValueError("Shorts per video must be 0-6")
 
     def to_dict(self) -> dict:
         return {f.name: getattr(self, f.name) for f in fields(self)}

@@ -109,7 +109,7 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
         project.data["voice_engine"] = speeches[0].engine
 
         # 3. Footage + long video ----------------------------------------------
-        long_scenes = _timeline(script, speeches, StockLibrary(settings, settings.data_dir / "stock", "landscape"), channel, project, "landscape", style)
+        long_scenes = _timeline(script, speeches, StockLibrary(settings, settings.stock_dir, "landscape"), channel, project, "landscape", style)
         project.data["credits"] = _credits(long_scenes)
         project.data["description"] = _description(script, channel, project.data["credits"])
         project.status("editing", "rendering long video")
@@ -132,7 +132,7 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
 
         # 5. Shorts -------------------------------------------------------------
         if make_shorts and script.shorts:
-            stock_v = StockLibrary(settings, settings.data_dir / "stock", "portrait")
+            stock_v = StockLibrary(settings, settings.stock_dir, "portrait")
             short_style = for_shorts(style)
             shorts_out = []
             for k, pick in enumerate(script.shorts[: channel.shorts_per_video]):

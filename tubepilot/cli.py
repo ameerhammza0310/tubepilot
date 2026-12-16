@@ -7,26 +7,29 @@ import shutil
 import sys
 from pathlib import Path
 
-from .config import Channel, Settings
+from .config import (
+    OWNER, Channel, Settings, account_exists, list_accounts, migrate_legacy_layout, read_account, write_account,
+)
 
 
-def _channel(ref: str | None) -> Channel:
+def _channel(aid: str, ref: str | None) -> Channel:
     """A channel id (as shown in the dashboard) or a path to a YAML file. Default: the first channel."""
     from . import store
 
     if ref and (ref.endswith((".yaml", ".yml")) or "/" in ref):
         return Channel.load(ref)
     if ref:
-        return store.get_channel(ref)
-    chans = store.list_channels()
+        return store.get_channel(aid, ref)
+    chans = store.list_channels(aid)
     return chans[0] if chans else Channel()
 
 
 def cmd_make(a):
     from .pipeline import Project, new_project, run_project
 
-    s = Settings.load()
-    ch = _channel(a.channel)
+    migrate_legacy_layout()
+    s = Settings.load(a.account)
+    ch = _channel(a.account, a.channel)
     if a.resume:
         p = Project(Path(a.resume))
     else:
@@ -43,8 +46,9 @@ def cmd_make(a):
         print(f"  {k}: {v}")
 
 
-def cmd_doctor(_a):
-    s = Settings.load()
+def cmd_doctor(a):
+    migrate_legacy_layout()
+    s = Settings.load(a.account)
     ok = lambda b: "OK " if b else "-- "  # noqa: E731
     print("TubePilot check\n")
     print(ok(shutil.which("ffmpeg")), "FFmpeg installed")
@@ -74,6 +78,37 @@ def cmd_doctor(_a):
     print(f"\nData folder: {s.data_dir}")
 
 
+def cmd_password(a):
+    """Reset an account's password from the server's terminal (for when it is forgotten)."""
+    import getpass
+
+    from .server import _hash_pw
+
+    migrate_legacy_layout()
+    pw = getpass.getpass(f"New password for account '{a.account}': ")
+    if len(pw) < 8 or pw != getpass.getpass("Repeat it: "):
+        sys.exit("Passwords must match and be at least 8 characters.")
+    acc = read_account(a.account)
+    acc.update({"password_hash": _hash_pw(pw), "session_gen": acc.get("session_gen", 0) + 1})
+    acc.setdefault("name", a.account)
+    write_account(a.account, acc)
+    print("Password changed. Every device has been logged out.")
+
+
+def cmd_accounts(a):
+    """List accounts, or create one (for selling access later)."""
+    migrate_legacy_layout()
+    if a.create:
+        if account_exists(a.create):
+            sys.exit("That account already exists.")
+        write_account(a.create, {"name": a.name or a.create, "session_gen": 0})
+        print(f"Created account '{a.create}'. Set its password with: python -m tubepilot password --account {a.create}")
+        return
+    for aid in list_accounts():
+        acc = read_account(aid)
+        print(f"{aid:20} {acc.get('name', ''):30} {'password set' if acc.get('password_hash') else 'NO PASSWORD'}")
+
+
 def cmd_serve(a):
     import uvicorn
 
@@ -84,6 +119,7 @@ def cmd_serve(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tubepilot", description="Free YouTube automation engine")
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--account", default=OWNER, help="which account (default: owner)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("make", help="make a video (+ thumbnail + Shorts) from a topic")
     m.add_argument("topic", nargs="?")
@@ -93,6 +129,11 @@ def main(argv=None):
     m.add_argument("--resume", help="continue an unfinished project folder")
     m.set_defaults(fn=cmd_make)
     sub.add_parser("doctor", help="check what is installed and configured").set_defaults(fn=cmd_doctor)
+    sub.add_parser("password", help="reset an account's password").set_defaults(fn=cmd_password)
+    ac = sub.add_parser("accounts", help="list accounts or create one")
+    ac.add_argument("--create", metavar="ID", help="new account id (lowercase letters, numbers, dashes)")
+    ac.add_argument("--name", help="display name for the new account")
+    ac.set_defaults(fn=cmd_accounts)
     sv = sub.add_parser("serve", help="run the dashboard + background renderer")
     sv.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to allow other devices")
     sv.add_argument("--port", type=int, default=8000)

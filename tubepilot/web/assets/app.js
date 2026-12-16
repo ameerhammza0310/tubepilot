@@ -151,19 +151,24 @@ function renderAuth(setup) {
         <h1>${setup ? "Create your password" : "Welcome back"}</h1>
         <p class="muted">${setup ? "This protects your studio. Use at least 8 characters and keep it safe." : "Log in to your studio."}</p>
         <form id="authf">
+          ${setup ? "" : `<label class="field hidden" id="accfield">Account<input class="input" name="acc" autocomplete="username" placeholder="owner"></label>`}
           <label class="field">Password<input class="input" type="password" name="pw" autocomplete="${setup ? "new-password" : "current-password"}" required minlength="${setup ? 8 : 1}" autofocus></label>
           ${setup ? '<label class="field">Repeat password<input class="input" type="password" name="pw2" autocomplete="new-password" required></label>' : ""}
           <div class="error" id="autherr"></div>
           <button class="btn btn-primary" type="submit">${setup ? "Create and enter" : "Log in"} ${icon("arrow")}</button>
+          ${setup ? "" : '<button type="button" class="btn btn-ghost btn-sm" id="otheracc">Sign in to a different account</button>'}
         </form>
       </div>
     </div>`;
+  $("#otheracc")?.addEventListener("click", (e) => { $("#accfield").classList.remove("hidden"); e.target.remove(); $("#authf").acc.focus(); });
   $("#authf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target, err = $("#autherr");
     if (setup && f.pw.value !== f.pw2.value) { err.textContent = "The passwords don't match."; return; }
     try {
-      await api(setup ? "/api/setup" : "/api/login", { method: "POST", body: { password: f.pw.value } });
+      const body = { password: f.pw.value };
+      if (!setup && f.acc?.value.trim()) body.account = f.acc.value.trim().toLowerCase();
+      await api(setup ? "/api/setup" : "/api/login", { method: "POST", body });
       await boot();
     } catch (x) { err.textContent = x.message; }
   });
@@ -249,7 +254,8 @@ async function viewStudio() {
     setBadge(c.ready + c.needs_voice);
     $("#stats").innerHTML = [["Ready to review", c.ready], ["In progress", c.working], ["Need your voice", c.needs_voice], ["Approved", c.approved]]
       .map(([l, n]) => `<div class="card stat fade-up"><span class="mini-bar"></span><div class="num">${n}</div><div class="label">${l}</div></div>`).join("");
-    $("#workerline").textContent = d.worker.current ? `Rendering now · ${d.worker.queued} waiting in queue` : d.worker.queued ? `${d.worker.queued} waiting in queue` : "";
+    const w = d.worker;
+    $("#workerline").textContent = w.rendering_mine ? `Rendering one of your videos now${w.queued ? ` · ${w.queued} more waiting` : ""}` : w.queued ? `${w.queued} waiting in queue` : "";
     $("#plist").innerHTML = d.projects.length ? d.projects.slice(0, 9).map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("film", "No videos yet", "Type a topic above, or pick one from Ideas.")}</div>`;
     if (!d.projects.some((p) => BUSY.has(p.status))) stopPoll();
     else if (!state.timer) poll(load);
@@ -552,16 +558,16 @@ async function viewChannels() {
     <a class="btn btn-primary" href="#/channels/new">${icon("plus")}New channel</a></div>
     <div class="grid grid-3">${state.channels.map((c) => `
       <a class="card card-link pad fade-up" href="#/channels/${esc(c.id)}">
-        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="chip">${esc(c.style)}</span><span class="chip chip-gold">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span></div>
+        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="chip">${esc(c.style)}</span><span class="chip chip-gold">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span>${c.autopilot ? `<span class="chip chip-ok"><span class="dot pulse"></span>Autopilot</span>` : ""}</div>
         <h3>${esc(c.name)}</h3><p class="muted small" style="margin-top:4px">${esc(c.niche)}</p>
-        <p class="small" style="margin-top:12px;color:var(--text-2)">${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each</p>
+        <p class="small" style="margin-top:12px;color:var(--text-2)">${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each${c.autopilot ? ` · ${c.auto_days.length}×/week at ${esc(c.auto_time)}` : ""}</p>
       </a>`).join("")}</div>`;
 }
 
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", seed_keywords: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "17:00" }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   const opt = (vals, cur) => vals.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("");
@@ -585,10 +591,17 @@ async function viewChannelEdit(cid) {
         <label class="field">Accent colour<input class="input" type="color" name="accent_color" value="${esc(c.accent_color)}" style="height:44px;padding:4px"></label>
         <label class="field">Music volume<input class="input" type="number" name="music_volume" value="${c.music_volume}" min="0" max="0.5" step="0.01"></label>
         <label class="field full">Description footer <span class="hint">added to every description</span><textarea class="textarea" name="description_footer" rows="2">${esc(c.description_footer)}</textarea></label>
+        <div class="full card pad" style="background:var(--tile);box-shadow:none">
+          <div class="row"><div class="grow"><h3>Autopilot</h3><p class="muted small">On these days, at this time, TubePilot makes a video by itself from your best unused idea (and asks the AI for new ideas when they run out). Videos still wait for your approval.</p></div>
+          <label class="check"><input type="checkbox" name="autopilot" ${c.autopilot ? "checked" : ""}> On</label></div>
+          <div class="row" style="margin-top:14px">${["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((dname) => `<label class="check chip ${c.auto_days.includes(dname) ? "chip-solid" : "chip-muted"}" style="height:32px;padding:0 12px"><input type="checkbox" name="day" value="${dname}" ${c.auto_days.includes(dname) ? "checked" : ""} style="display:none">${dname[0].toUpperCase() + dname.slice(1)}</label>`).join("")}
+          <input class="input" type="time" name="auto_time" value="${esc(c.auto_time)}" style="width:auto"><span class="hint small muted">your timezone (Settings)</span></div>
+        </div>
         <label class="field full">Research keywords <span class="hint">one per line, used in phase 3</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
       </div>
       <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button></div>
     </form>`;
+  $$('#chf input[name="day"]').forEach((x) => x.addEventListener("change", () => (x.parentElement.classList.toggle("chip-muted", !x.checked), x.parentElement.classList.toggle("chip-solid", x.checked))));
   $("#chf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target, lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -597,6 +610,7 @@ async function viewChannelEdit(cid) {
       rules: lines(f.rules.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
       music_volume: +f.music_volume.value, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
+      autopilot: f.autopilot.checked, auto_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "17:00",
     };
     if (isNew) delete body.id;
     try {
@@ -634,6 +648,13 @@ async function viewSettings() {
           </div>
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save keys</button><button class="btn btn-outline" type="button" id="testai">${icon("spark")}Test AI</button><span class="small muted" id="testres"></span></div>
         </form>
+        <form class="card pad fade-up" id="tzf">
+          <h3>Timezone</h3><p class="muted small" style="margin:4px 0 14px">Autopilot times use this timezone.</p>
+          <div class="row" style="flex-wrap:nowrap"><input class="input" name="tz" list="tzlist" value="${esc(s.timezone)}">
+          <datalist id="tzlist">${(Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []).map((z) => `<option value="${z}">`).join("")}</datalist>
+          <button class="btn btn-outline" type="submit">Save</button></div>
+          ${s.timezone === "UTC" && Intl.DateTimeFormat().resolvedOptions().timeZone !== "UTC" ? `<p class="small" style="margin-top:10px">Your device is on <strong>${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}</strong>. <button type="button" class="link" id="usetz">Use it</button></p>` : ""}
+        </form>
         <form class="card pad fade-up" id="pwf">
           <h3>Change password</h3>
           <div class="form-grid" style="margin-top:14px">
@@ -647,7 +668,7 @@ async function viewSettings() {
         <div class="card pad fade-up"><h3 style="margin-bottom:8px">System check</h3>${sys.checks.map((c) => `
           <div class="check-row"><span class="tick ${c.ok ? "ok" : c.required ? "no" : "opt"}">${icon(c.ok ? "check" : "x")}</span><span class="grow small">${esc(c.name)}</span>${!c.ok && !c.required ? '<span class="hint small muted">optional</span>' : ""}</div>`).join("")}
           <p class="small muted" style="margin-top:12px">Disk: ${sys.disk.free_gb} GB free of ${sys.disk.total_gb} GB · v${esc(sys.version)}</p></div>
-        <div class="card pad fade-up"><h3>Session</h3><p class="muted small" style="margin:4px 0 14px">Log out of this device.</p><button class="btn btn-outline btn-sm" id="logout">${icon("logout")}Log out</button></div>
+        <div class="card pad fade-up"><h3>Account</h3><p class="muted small" style="margin:4px 0 14px">Signed in as <strong>${esc(s.account.name)}</strong> (${esc(s.account.id)}). Everything you see belongs to this account only.</p><button class="btn btn-outline btn-sm" id="logout">${icon("logout")}Log out</button></div>
       </aside>
     </div>`;
   $("#keyf").addEventListener("submit", async (e) => {
@@ -668,6 +689,9 @@ async function viewSettings() {
     $("#testres").textContent = r.message; $("#testres").style.color = r.ok ? "var(--ok)" : "var(--accent)";
     e.currentTarget.disabled = false;
   });
+  const saveTz = async (tz) => { try { await api("/api/settings", { method: "PUT", body: { timezone: tz } }); toast(`Timezone set to ${tz}.`); viewSettings(); } catch (x) { toast(x.message, true); } };
+  $("#tzf").addEventListener("submit", (e) => { e.preventDefault(); saveTz(e.target.tz.value.trim()); });
+  $("#usetz")?.addEventListener("click", () => saveTz(Intl.DateTimeFormat().resolvedOptions().timeZone));
   $("#pwf").addEventListener("submit", async (e) => {
     e.preventDefault();
     try { await api("/api/password", { method: "POST", body: { current: e.target.current.value, new: e.target.new.value } }); toast("Password changed. Other devices were logged out."); e.target.reset(); }

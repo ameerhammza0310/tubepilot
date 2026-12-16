@@ -1,35 +1,44 @@
-"""Background worker: renders queued projects one at a time (video rendering uses all CPU cores)."""
+"""Background worker.
+
+- Renders queued projects one at a time, oldest first, across all accounts
+  (video rendering uses every CPU core, so one at a time is fastest overall).
+- Autopilot: once a minute, checks every channel that has autopilot on and, on its days at its
+  time, starts a video from the best unused idea (asking the AI for new ideas if none are left).
+"""
 from __future__ import annotations
 
 import logging
 import shutil
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import store
-from .config import Settings
-from .pipeline import Project, run_project
+from .config import Settings, list_accounts
+from .pipeline import Project, new_project, run_project
 
 log = logging.getLogger(__name__)
 
 BUSY = {"created", "writing", "voice", "footage", "editing", "thumbnail", "shorts"}
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
 class Worker:
     def __init__(self):
-        self.current: str | None = None
+        self.current: tuple[str, str, str] | None = None  # (account, channel, project)
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._last_auto_check = 0.0
         self.thread = threading.Thread(target=self._loop, name="tubepilot-worker", daemon=True)
 
     def start(self):
         # Anything that was mid-render when the server stopped goes back in the queue.
-        for p in store.list_projects():
-            if p.get("status") in BUSY:
-                d = store.projects_root() / p["channel"] / p["id"]
-                pr = Project(d)
-                pr.status("queued", "restarted after the server stopped")
+        for aid in list_accounts():
+            for p in store.list_projects(aid):
+                if p.get("status") in BUSY:
+                    Project(store.projects_root(aid) / p["channel"] / p["id"]).status("queued", "restarted after the server stopped")
         self.thread.start()
 
     def stop(self):
@@ -39,27 +48,36 @@ class Worker:
     def poke(self):
         self._wake.set()
 
-    def queue(self) -> list[dict]:
-        q = [p for p in store.list_projects() if p.get("status") == "queued"]
-        return sorted(q, key=lambda p: p.get("queued_at", p.get("created_at", "")))
+    def is_current(self, aid: str, channel: str, pid: str) -> bool:
+        return self.current == (aid, channel, pid)
+
+    def queue(self, aid: str | None = None) -> list[tuple[str, dict]]:
+        q = [(a, p) for a in ([aid] if aid else list_accounts()) for p in store.list_projects(a) if p.get("status") == "queued"]
+        return sorted(q, key=lambda x: x[1].get("queued_at", x[1].get("created_at", "")))
 
     def _loop(self):
         while not self._stop.is_set():
+            if time.time() - self._last_auto_check >= 60:
+                self._last_auto_check = time.time()
+                try:
+                    autopilot_tick()
+                except Exception:  # noqa: BLE001
+                    log.exception("Autopilot check failed")
             q = self.queue()
             if not q:
-                self._wake.wait(timeout=10)
+                self._wake.wait(timeout=20)
                 self._wake.clear()
                 continue
-            p = q[0]
-            d = store.projects_root() / p["channel"] / p["id"]
-            self.current = f"{p['channel']}/{p['id']}"
+            aid, p = q[0]
+            d = store.projects_root(aid) / p["channel"] / p["id"]
+            self.current = (aid, p["channel"], p["id"])
             try:
-                ch = store.get_channel(p["channel"])
-                run_project(Project(d), Settings.load(), ch, make_shorts=p.get("make_shorts", True))
-            except Exception as e:  # noqa: BLE001 - run_project already marked it failed
+                ch = store.get_channel(aid, p["channel"])
+                run_project(Project(d), Settings.load(aid), ch, make_shorts=p.get("make_shorts", True))
+            except Exception as e:  # noqa: BLE001
                 log.exception("Render failed for %s: %s", self.current, e)
                 pr = Project(d)
-                if pr.data.get("status") not in ("failed",):
+                if pr.data.get("status") != "failed":
                     pr.status("failed", f"{type(e).__name__}: {e}")
             finally:
                 self.current = None
@@ -67,8 +85,6 @@ class Worker:
 
 
 def enqueue(d: Path, make_shorts: bool | None = None):
-    from datetime import datetime, timezone
-
     pr = Project(d)
     if make_shorts is not None:
         pr.data["make_shorts"] = make_shorts
@@ -86,3 +102,60 @@ def reset_render(d: Path):
         shutil.rmtree(sub, ignore_errors=True)
     pr.data["outputs"] = {}
     pr.save()
+
+
+# ------------------------------------------------------------------ autopilot
+def _now_in(tz: str) -> datetime:
+    try:
+        return datetime.now(ZoneInfo(tz))
+    except (ZoneInfoNotFoundError, ValueError):
+        return datetime.now(timezone.utc)
+
+
+def autopilot_tick(now: datetime | None = None) -> list[str]:
+    """Start any autopilot videos that are due. Returns the projects started (for tests/logs)."""
+    started = []
+    for aid in list_accounts():
+        settings = Settings.load(aid)
+        local = now or _now_in(settings.timezone)
+        today, day = local.strftime("%Y-%m-%d"), DAYS[local.weekday()]
+        state = store.read_autopilot(aid)
+        for ch in store.list_channels(aid):
+            if not ch.autopilot or day not in ch.auto_days or local.strftime("%H:%M") < ch.auto_time:
+                continue
+            if state.get(ch.id, {}).get("last_date") == today:
+                continue
+            entry = {"last_date": today, "at": local.isoformat(timespec="minutes")}
+            try:
+                idea = _best_idea(aid, ch, settings)
+                if not idea:
+                    entry["note"] = "No ideas available (add a Gemini key or some ideas)."
+                else:
+                    p = new_project(settings, ch, idea["topic"] + (f". Angle: {idea['angle']}" if idea.get("angle") else ""))
+                    p.data["autopilot"] = True
+                    store.update_idea(aid, ch.id, idea["id"], status="used", project=p.data["id"])
+                    enqueue(p.dir)
+                    entry["project"] = p.data["id"]
+                    started.append(f"{aid}/{ch.id}/{p.data['id']}")
+                    log.info("Autopilot started %s for %s/%s", p.data["id"], aid, ch.id)
+            except Exception as e:  # noqa: BLE001
+                entry["note"] = f"Failed: {e}"[:300]
+                log.exception("Autopilot failed for %s/%s", aid, ch.id)
+            state[ch.id] = entry
+            store.write_autopilot(aid, state)
+    return started
+
+
+def _best_idea(aid: str, ch, settings: Settings) -> dict | None:
+    fresh = [i for i in store.list_ideas(aid, ch.id) if i.get("status") == "new"]
+    if not fresh:
+        from .ideas import generate_ideas
+        from .llm import Offline, get_llm
+
+        llm = get_llm(settings)
+        if isinstance(llm, Offline):
+            return None
+        existing = [i["topic"] for i in store.list_ideas(aid, ch.id)] + [p.get("topic", "") for p in store.list_projects(aid, ch.id)]
+        store.add_ideas(aid, ch.id, generate_ideas(ch, llm, existing))
+        fresh = [i for i in store.list_ideas(aid, ch.id) if i.get("status") == "new"]
+    return max(fresh, key=lambda i: (i.get("score") or 0, i.get("created_at", ""))) if fresh else None
