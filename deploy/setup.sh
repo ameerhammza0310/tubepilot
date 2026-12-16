@@ -43,16 +43,29 @@ if [[ "$DOMAIN" == *.duckdns.org && -z "${DUCKDNS_TOKEN:-}" ]]; then
 fi
 
 # ------------------------------------------------------------------ system packages
+# A fresh Ubuntu server installs its own updates in the background for a while after it starts.
+# Wait for that instead of failing with "Could not get lock".
+apt_wait() {
+  local waited=0
+  while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1; do
+    [[ $waited -eq 0 ]] && echo "Ubuntu is installing its own updates first; waiting for it to finish (can take a few minutes)..."
+    sleep 5; waited=$((waited + 5))
+    [[ $waited -lt 1800 ]] || die "Ubuntu's updater is still busy after 30 minutes. Restart the server (sudo reboot) and run this again."
+  done
+}
+apt() { apt_wait; apt-get -o DPkg::Lock::Timeout=600 "$@"; }
+
 say "Installing system packages (FFmpeg, voices, Python, web server)"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -y -q ffmpeg espeak-ng python3-venv python3-pip git curl ca-certificates gnupg \
+export NEEDRESTART_MODE=a  # restart services without asking
+apt update -q
+apt install -y -q ffmpeg espeak-ng python3-venv python3-pip git curl ca-certificates gnupg \
   debian-keyring debian-archive-keyring apt-transport-https iptables-persistent netfilter-persistent fonts-dejavu-core
 if ! command -v caddy >/dev/null; then
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
-  apt-get update -q
-  apt-get install -y -q caddy
+  apt update -q
+  apt install -y -q caddy
 fi
 
 # A little swap helps small servers survive long renders.
