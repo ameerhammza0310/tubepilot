@@ -57,6 +57,12 @@ const I = {
   film: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/>',
   download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   play: '<path d="M8 5v14l11-7z"/>',
+  send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  yt: '<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>',
+  ig: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>',
 };
 const icon = (n, extra = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n] || ""}</svg>`;
 
@@ -95,7 +101,9 @@ async function route() {
   if (!state.authed) return;
   stopPoll();
   state.view++;
-  const hash = location.hash || "#/";
+  const [hash, query] = (location.hash || "#/").split("?");
+  state.query = new URLSearchParams(query || "");
+  if (query) history.replaceState(null, "", hash);  // show the message once, keep the address clean
   for (const [re, view, tab] of routes) {
     const m = hash.match(re);
     if (m) {
@@ -131,6 +139,18 @@ function frame(tab) {
   $$(".dock a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   $("#main").innerHTML = `<div class="skeleton" style="height:120px"></div>`;
 }
+
+function connectMessage() {
+  const ok = state.query?.get("connected"), bad = state.query?.get("connect_error");
+  if (ok) toast(`${ok === "youtube" ? "YouTube" : "Instagram"} connected.`);
+  if (bad) toast(bad, true);
+}
+
+// Time helpers for publishing: times are entered and shown in the account's timezone.
+const localNow = (tz, addMin = 0) => new Intl.DateTimeFormat("sv-SE", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+  .format(new Date(Date.now() + addMin * 60000)).replace(" ", "T");
+const addDays = (local, n) => { const d = new Date(local + ":00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 16); };
+const showTime = (iso, tz) => new Date(iso).toLocaleString(undefined, { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 function setBadge(n) {
   const a = $('.dock a[data-tab="review"]');
@@ -176,7 +196,7 @@ function renderAuth(setup) {
 
 async function loadChannels() {
   const d = await api("/api/channels");
-  state.channels = d.channels; state.styles = d.styles;
+  state.channels = d.channels; state.styles = d.styles; state.publishKeys = d.publish_keys;
   if (!state.channels.find((c) => c.id === state.channel)) state.channel = state.channels[0]?.id || "";
 }
 
@@ -347,13 +367,14 @@ async function viewProject(cid, pid) {
   const live = () => me === state.view;
   let tab = "video";
   let d = await api(`/api/projects/${cid}/${pid}`);
+  let pub = null;  // publish state, loaded when the Publish tab opens
   const recorder = { rec: null, chunks: [], scene: null, t0: 0, tick: null, stream: null };
 
   const draw = () => {
     if (!live()) return;
     const p = d.project, s = d.summary;
     const busy = BUSY.has(p.status);
-    const tabs = [["video", "Video"], ["shorts", `Shorts${d.media.shorts.length ? ` <span class="count">${d.media.shorts.length}</span>` : ""}`], ["thumb", "Thumbnail"], ["script", "Script"], ["voice", "Voice"]];
+    const tabs = [["video", "Video"], ["shorts", `Shorts${d.media.shorts.length ? ` <span class="count">${d.media.shorts.length}</span>` : ""}`], ["thumb", "Thumbnail"], ["script", "Script"], ["voice", "Voice"], ["publish", "Publish"]];
     if (p.status === "needs_voice" && tab === "video") tab = "voice";
     $("#main").innerHTML = `
       <a class="btn btn-ghost btn-sm" href="#/review" style="margin-bottom:14px">${icon("back")}All videos</a>
@@ -371,9 +392,10 @@ async function viewProject(cid, pid) {
         </div>
         <aside class="stack">${sidePanel()}</aside>
       </div>`;
-    $$(".tabs button[data-t]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.t; draw(); }));
+    $$(".tabs button[data-t]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.t; if (tab === "publish") loadPub(); draw(); }));
     $("#tabbody").innerHTML = tabBody();
     bind();
+    if (tab === "publish") bindPub();
   };
 
   const sidePanel = () => {
@@ -392,11 +414,12 @@ async function viewProject(cid, pid) {
       </div>
       <div class="card pad fade-up">
         <h3 style="margin-bottom:6px">Your decision</h3>
-        <p class="muted small" style="margin-bottom:14px">${ready ? "Watch it first. Approved videos will be published in phase 4." : "Available once the video is ready."}</p>
+        <p class="muted small" style="margin-bottom:14px">${ready ? (p.review === "approved" ? "Approved. Open the Publish tab to post it." : "Watch it first. Once approved, you can publish it.") : "Available once the video is ready."}</p>
         <div class="row">
           <button class="btn ${p.review === "approved" ? "btn-ok" : "btn-primary"} btn-sm" data-review="approved" ${ready ? "" : "disabled"}>${icon("check")}${p.review === "approved" ? "Approved" : "Approve"}</button>
           <button class="btn btn-outline btn-sm" data-review="rejected" ${ready ? "" : "disabled"}>${icon("x")}${p.review === "rejected" ? "Rejected" : "Reject"}</button>
         </div>
+        ${ready && p.review === "approved" ? `<button class="btn btn-primary btn-sm" id="gopub" style="margin-top:12px;width:100%">${icon("send")}Publish</button>` : ""}
       </div>
       <div class="card pad fade-up stack">
         <h3>More</h3>
@@ -424,8 +447,103 @@ async function viewProject(cid, pid) {
           </div></div>`).join("")}</div>`;
     }
     if (tab === "voice") return voiceTab();
+    if (tab === "publish") return publishTab();
     return "";
   };
+
+  async function loadPub() {
+    try { pub = await api(`/api/projects/${cid}/${pid}/publish`); } catch (x) { toast(x.message, true); return; }
+    if (tab === "publish") { $("#tabbody").innerHTML = publishTab(); bindPub(); }
+    const active = pub.jobs.some((j) => j.status === "running" || (j.status === "scheduled" && new Date(j.at) <= new Date()));
+    if (active && live()) { clearTimeout(state.pubTimer); state.pubTimer = setTimeout(() => live() && tab === "publish" && loadPub(), 4000); }
+  }
+
+  const TNAME = { youtube: "YouTube", instagram: "Instagram" };
+  const JOBCHIP = { scheduled: ["Scheduled", "chip-gold"], running: ["Uploading", "chip-gold"], done: ["Published", "chip-ok"], failed: ["Failed", "chip"], cancelled: ["Cancelled", "chip-muted"] };
+
+  const publishTab = () => {
+    if (!pub) return `<div class="skeleton" style="height:220px"></div>`;
+    const ch = state.channels.find((c) => c.id === cid) || {};
+    const items = Object.entries(pub.items);
+    if (pub.status !== "ready" || !items.length) return emptyState("send", "Nothing to publish yet", "Publishing opens once the video is finished.");
+    const taken = new Set(pub.jobs.filter((j) => ["scheduled", "running", "done"].includes(j.status)).map((j) => `${j.target}:${j.item}`));
+    const yt = pub.connections.youtube, ig = pub.connections.instagram;
+    const box = (target, key, on) => {
+      const connected = pub.connections[target].connected, used = taken.has(`${target}:${key}`);
+      if (used) return `<span class="pub-done" title="Already published or scheduled">${icon("check", 'width="13" height="13"')}${icon(target === "youtube" ? "yt" : "ig", 'width="16" height="16"')}</span>`;
+      return `<label class="check" title="${connected ? TNAME[target] : "Not connected"}"><input type="checkbox" data-pt="${target}" data-pi="${esc(key)}" ${on && connected ? "checked" : ""} ${connected ? "" : "disabled"}>${icon(target === "youtube" ? "yt" : "ig", 'width="16" height="16"')}</label>`;
+    };
+    const conn = (t, c) => c.connected
+      ? `<span class="chip chip-ok">${icon(t === "youtube" ? "yt" : "ig", 'width="13" height="13"')}${esc(c.name || TNAME[t])}</span>`
+      : `<a class="chip chip-muted" href="#/channels/${esc(cid)}">${icon(t === "youtube" ? "yt" : "ig", 'width="13" height="13"')}Connect ${TNAME[t]}</a>`;
+    const defAt = localNow(pub.timezone, 60);
+    return `
+      ${pub.review !== "approved" ? `<div class="banner gold fade-up" style="margin-bottom:16px">${icon("info")}<div><strong>Approve it first</strong><span class="small">Watch the video, then press Approve on the right. Only approved videos can be published.</span></div></div>` : ""}
+      ${yt.connected && !pub.audited ? `<div class="banner fade-up" style="margin-bottom:16px">${icon("info")}<div class="small">YouTube uploads stay <b>private</b> until Google approves your API project (a free audit). After uploading, make the video public in YouTube Studio, or tick “audit passed” in Settings once it is approved.</div></div>` : ""}
+      <form class="card pad fade-up" id="pubf">
+        <div class="row" style="justify-content:space-between;margin-bottom:14px"><h3>Publish</h3><div class="row">${conn("youtube", yt)}${conn("instagram", ig)}</div></div>
+        <div class="pub-list">${items.map(([key, it]) => `
+          <div class="pub-row"><span class="chip ${it.short ? "chip-gold" : ""}" style="height:22px">${it.short ? "Short" : "Video"}</span><span class="grow small">${esc(it.title)}</span>
+          ${box("youtube", key, true)}${it.short ? box("instagram", key, true) : '<span style="width:42px"></span>'}</div>`).join("")}</div>
+        <div class="form-grid" style="margin-top:16px">
+          <label class="field">When<select class="select" name="when"><option value="now">Now</option><option value="later">At a time I choose</option></select></label>
+          <label class="field hidden" id="atwrap">Date and time <span class="hint">${esc(pub.timezone)}</span><input class="input" type="datetime-local" name="at" value="${defAt}"></label>
+          <label class="field">YouTube visibility<select class="select" name="privacy">${["public", "unlisted", "private"].map((v) => `<option ${v === (ch.yt_privacy || "public") ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+          <label class="check full"><input type="checkbox" name="spread" checked> Release the Shorts one per day after the video (keeps the channel active)</label>
+        </div>
+        <div class="row" style="margin-top:16px"><button class="btn btn-primary" type="submit" ${pub.review === "approved" ? "" : "disabled"}>${icon("send")}Publish</button><span class="small muted" id="pubnote"></span></div>
+      </form>
+      ${pub.jobs.length ? `<div class="card pad fade-up" style="margin-top:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>Posts</h3>${pub.jobs.some((j) => j.status === "done") ? `<button class="btn btn-ghost btn-sm" id="stats">${icon("refresh")}Refresh numbers</button>` : ""}</div>
+        ${pub.jobs.slice().sort((a, b) => a.at.localeCompare(b.at)).map((j) => {
+          const [l, c] = JOBCHIP[j.status] || [j.status, "chip-muted"];
+          const it = pub.items[j.item] || { title: j.item };
+          const st = j.stats ? ` · ${j.stats.views ?? "?"} views · ${j.stats.likes ?? 0} likes` : "";
+          return `<div class="job-row">
+            ${icon(j.target === "youtube" ? "yt" : "ig", 'width="18" height="18"')}
+            <div class="grow"><div class="small"><strong>${esc(it.title)}</strong></div>
+              <div class="small muted">${j.status === "scheduled" ? `${icon("clock", 'width="12" height="12" style="display:inline;vertical-align:-1px"')} ${showTime(j.at, pub.timezone)}` : j.done_at ? showTime(j.done_at, pub.timezone) : ""}${j.privacy_used ? ` · ${esc(j.privacy_used)}` : ""}${st}</div>
+              ${j.status === "running" ? `<div class="bar"><span style="width:${Math.max(4, Math.round((j.progress || 0) * 100))}%"></span></div>` : ""}
+              ${j.warning ? `<div class="small" style="color:var(--gold)">${esc(j.warning)}</div>` : ""}
+              ${j.error && j.status !== "done" ? `<div class="small" style="color:var(--accent)">${esc(j.error)}</div>` : ""}</div>
+            <span class="chip ${c}">${j.status === "running" ? '<span class="dot pulse"></span>' : ""}${l}</span>
+            ${j.url ? `<a class="btn btn-ghost btn-sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("link")}Open</a>` : ""}
+            ${j.status === "scheduled" ? `<button class="btn btn-ghost btn-sm" data-job="cancel" data-id="${j.id}">Cancel</button>` : ""}
+            ${j.status === "failed" || j.status === "cancelled" ? `<button class="btn btn-ghost btn-sm" data-job="retry" data-id="${j.id}">Try again</button>` : ""}
+          </div>`;
+        }).join("")}</div>` : ""}`;
+  };
+
+  function bindPub() {
+    const f = $("#pubf");
+    if (!f) return;
+    f.when.addEventListener("change", () => $("#atwrap").classList.toggle("hidden", f.when.value !== "later"));
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const picks = $$("input[data-pt]:checked", f).map((x) => ({ target: x.dataset.pt, item: x.dataset.pi }));
+      if (!picks.length) return toast("Tick at least one place to publish.", true);
+      const base = f.when.value === "later" ? f.at.value : localNow(pub.timezone);
+      if (!base) return toast("Choose a date and time.", true);
+      const shorts = Object.keys(pub.items).filter((k) => pub.items[k].short);
+      const jobs = picks.map((p) => {
+        const n = pub.items[p.item].short && f.spread.checked ? shorts.indexOf(p.item) + 1 : 0;
+        return { ...p, privacy: f.privacy.value, at: n ? addDays(base, n) : f.when.value === "later" ? base : null };
+      });
+      e.submitter.disabled = true;
+      try {
+        pub = await api(`/api/projects/${cid}/${pid}/publish`, { method: "POST", body: { jobs } });
+        toast(jobs.some((j) => !j.at) ? "Publishing now." : "Scheduled.");
+        loadPub();
+      } catch (x) { toast(x.message, true); e.submitter.disabled = false; }
+    });
+    $$("[data-job]").forEach((b) => b.addEventListener("click", async () => {
+      try { pub = await api(`/api/projects/${cid}/${pid}/publish/${b.dataset.id}/${b.dataset.job}`, { method: "POST" }); loadPub(); } catch (x) { toast(x.message, true); }
+    }));
+    $("#stats")?.addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      try { pub = await api(`/api/projects/${cid}/${pid}/stats`, { method: "POST" }); $("#tabbody").innerHTML = publishTab(); bindPub(); } catch (x) { toast(x.message, true); e.currentTarget.disabled = false; }
+    });
+  }
 
   const chaptersBlock = () => {
     const ch = d.project.chapters || [];
@@ -463,7 +581,7 @@ async function viewProject(cid, pid) {
       }).join("")}</div>`;
   };
 
-  async function refresh() { d = await api(`/api/projects/${cid}/${pid}`); draw(); if (!BUSY.has(d.project.status)) stopPoll(); }
+  async function refresh() { d = await api(`/api/projects/${cid}/${pid}`); draw(); if (tab === "publish") loadPub(); if (!BUSY.has(d.project.status)) stopPoll(); }
 
   async function upload(scene, blob, name) {
     const fd = new FormData();
@@ -517,6 +635,7 @@ async function viewProject(cid, pid) {
       toast(val === "approved" ? "Approved." : val === "rejected" ? "Rejected." : "Back to review.");
       refresh();
     }));
+    $("#gopub")?.addEventListener("click", () => { tab = "publish"; loadPub(); draw(); $(".tabs").scrollIntoView({ behavior: "smooth" }); });
     $("#retry")?.addEventListener("click", async () => { await api(`/api/projects/${cid}/${pid}/render`, { method: "POST" }); toast("Trying again."); refresh(); poll(refresh); });
     $("#fresh")?.addEventListener("click", async () => {
       if (!confirm("Edit this video again from scratch? The script, voice and footage are kept.")) return;
@@ -553,12 +672,13 @@ async function viewProject(cid, pid) {
 async function viewChannels() {
   await loadChannels();
   frame("channels");
+  connectMessage();
   $("#main").innerHTML = `
     <div class="page-head fade-up"><div><span class="kicker">Channels</span><h1>Your channels</h1><p>Each channel has its own topic, audience, tone, voice and editing style. Add one for any niche.</p></div>
     <a class="btn btn-primary" href="#/channels/new">${icon("plus")}New channel</a></div>
     <div class="grid grid-3">${state.channels.map((c) => `
       <a class="card card-link pad fade-up" href="#/channels/${esc(c.id)}">
-        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="chip">${esc(c.style)}</span><span class="chip chip-gold">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span>${c.autopilot ? `<span class="chip chip-ok"><span class="dot pulse"></span>Autopilot</span>` : ""}</div>
+        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="chip">${esc(c.style)}</span><span class="chip chip-gold">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span>${c.autopilot ? `<span class="chip chip-ok"><span class="dot pulse"></span>Autopilot</span>` : ""}${c.connections?.youtube.connected ? `<span class="chip" title="YouTube connected">${icon("yt", 'width="13" height="13"')}</span>` : ""}${c.connections?.instagram.connected ? `<span class="chip" title="Instagram connected">${icon("ig", 'width="13" height="13"')}</span>` : ""}</div>
         <h3>${esc(c.name)}</h3><p class="muted small" style="margin-top:4px">${esc(c.niche)}</p>
         <p class="small" style="margin-top:12px;color:var(--text-2)">${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each${c.autopilot ? ` · ${c.auto_days.length}×/week at ${esc(c.auto_time)}` : ""}</p>
       </a>`).join("")}</div>`;
@@ -567,13 +687,15 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "17:00" }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "17:00", yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
+  connectMessage();
   const opt = (vals, cur) => vals.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("");
   $("#main").innerHTML = `
     <a class="btn btn-ghost btn-sm" href="#/channels" style="margin-bottom:14px">${icon("back")}Channels</a>
     <div class="page-head fade-up"><div><span class="kicker">${isNew ? "New channel" : "Edit channel"}</span><h1>${isNew ? "Create a channel" : esc(c.name)}</h1></div></div>
+    ${isNew ? "" : connectCards(c)}
     <form class="card pad fade-up" id="chf">
       <div class="form-grid">
         <label class="field">Channel name<input class="input" name="name" value="${esc(c.name)}" required maxlength="60"></label>
@@ -597,10 +719,13 @@ async function viewChannelEdit(cid) {
           <div class="row" style="margin-top:14px">${["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((dname) => `<label class="check chip ${c.auto_days.includes(dname) ? "chip-solid" : "chip-muted"}" style="height:32px;padding:0 12px"><input type="checkbox" name="day" value="${dname}" ${c.auto_days.includes(dname) ? "checked" : ""} style="display:none">${dname[0].toUpperCase() + dname.slice(1)}</label>`).join("")}
           <input class="input" type="time" name="auto_time" value="${esc(c.auto_time)}" style="width:auto"><span class="hint small muted">your timezone (Settings)</span></div>
         </div>
+        <label class="field">YouTube visibility <span class="hint">default when publishing</span><select class="select" name="yt_privacy">${opt([["public", "Public"], ["unlisted", "Unlisted"], ["private", "Private"]], c.yt_privacy || "public")}</select></label>
+        <label class="field">Instagram hashtags <span class="hint">separated by commas, without #</span><input class="input" name="hashtags" value="${esc((c.hashtags || []).join(", "))}" placeholder="economics, money, finance"></label>
         <label class="field full">Research keywords <span class="hint">one per line, used in phase 3</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
       </div>
       <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button></div>
     </form>`;
+  bindConnect(c);
   $$('#chf input[name="day"]').forEach((x) => x.addEventListener("change", () => (x.parentElement.classList.toggle("chip-muted", !x.checked), x.parentElement.classList.toggle("chip-solid", x.checked))));
   $("#chf").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -610,6 +735,7 @@ async function viewChannelEdit(cid) {
       rules: lines(f.rules.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
       music_volume: +f.music_volume.value, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
+      yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
       autopilot: f.autopilot.checked, auto_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "17:00",
     };
     if (isNew) delete body.id;
@@ -621,6 +747,32 @@ async function viewChannelEdit(cid) {
       location.hash = "#/channels";
     } catch (x) { toast(x.message, true); }
   });
+}
+
+function connectCards(c) {
+  const keys = state.publishKeys || {};
+  const card = (t, name, ic, what) => {
+    const x = c.connections?.[t] || {};
+    return `<div class="card pad fade-up connect-card">
+      <div class="row"><span class="connect-ic">${icon(ic)}</span><div class="grow"><h3>${name}</h3>
+      <p class="small muted">${x.connected ? `Connected: <strong>${esc(x.name)}</strong>` : what}</p></div>
+      ${x.connected ? `<button class="btn btn-ghost btn-sm" data-disc="${t}">Disconnect</button>`
+        : keys[t] ? `<button class="btn btn-primary btn-sm" data-conn="${t}">${icon("link")}Connect</button>`
+        : `<a class="btn btn-outline btn-sm" href="#/settings">Add app keys first</a>`}</div></div>`;
+  };
+  return `<div class="grid grid-2" style="margin-bottom:20px">
+    ${card("youtube", "YouTube", "yt", "Posts the video and Shorts to your YouTube channel.")}
+    ${card("instagram", "Instagram", "ig", "Posts the Shorts as Reels. Needs a Professional (Creator or Business) account.")}</div>`;
+}
+
+function bindConnect(c) {
+  $$("[data-conn]").forEach((b) => b.addEventListener("click", async () => {
+    try { const r = await api(`/api/connect/${b.dataset.conn}/start?channel=${encodeURIComponent(c.id)}`); location.href = r.url; } catch (x) { toast(x.message, true); }
+  }));
+  $$("[data-disc]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Disconnect? Scheduled posts for this channel will fail until you connect again.")) return;
+    try { await api(`/api/connect/${b.dataset.disc}?channel=${encodeURIComponent(c.id)}`, { method: "DELETE" }); await loadChannels(); toast("Disconnected."); viewChannelEdit(c.id); } catch (x) { toast(x.message, true); }
+  }));
 }
 
 // ---------------------------------------------------------------- Settings
@@ -647,6 +799,19 @@ async function viewSettings() {
             <label class="field">AI provider<select class="select" name="LLM_PROVIDER">${["auto", "gemini", "groq", "ollama"].map((v) => `<option ${s.keys.LLM_PROVIDER.value === v ? "selected" : ""}>${v}</option>`).join("")}</select><span class="hint">auto = Gemini first, Groq as backup</span></label>
           </div>
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save keys</button><button class="btn btn-outline" type="button" id="testai">${icon("spark")}Test AI</button><span class="small muted" id="testres"></span></div>
+        </form>
+        <form class="card pad fade-up" id="pubkf">
+          <h3>Publishing</h3><p class="muted small" style="margin:4px 0 16px">Your own free Google and Instagram “apps” let TubePilot post for you. Follow <strong>docs/CONNECT-ACCOUNTS.md</strong> in your GitHub repository, step by step. Then connect each channel on its Channels page.</p>
+          ${s.publishing.public_problem ? `<div class="banner gold" style="margin-bottom:14px">${icon("info")}<div class="small">${esc(s.publishing.public_problem)} Connecting works only from your https:// address.</div></div>` : ""}
+          <div class="stack">
+            <div class="field"><span>Redirect URIs <span class="hint">paste these into Google and Meta exactly</span></span>
+              ${Object.entries(s.publishing.redirect).map(([t, u]) => `<div class="row" style="flex-wrap:nowrap"><span class="chip" style="min-width:86px">${t === "youtube" ? "Google" : "Instagram"}</span><code class="code grow">${esc(u)}</code><button type="button" class="btn btn-ghost btn-sm" data-copy="${esc(u)}" title="Copy">${icon("copy")}</button></div>`).join("")}</div>
+            ${[["GOOGLE_CLIENT_ID", "Google client ID", false], ["GOOGLE_CLIENT_SECRET", "Google client secret", true], ["INSTAGRAM_APP_ID", "Instagram app ID", false], ["INSTAGRAM_APP_SECRET", "Instagram app secret", true]].map(([k, l, sec]) => `
+              <label class="field">${l}<div class="row" style="flex-wrap:nowrap"><input class="input" type="${sec ? "password" : "text"}" name="${k}" placeholder="${esc(s.keys[k].value || "Paste here")}" autocomplete="off">
+              ${s.keys[k].set ? `<button type="button" class="btn btn-ghost btn-sm" data-clear="${k}" title="Remove">${icon("trash")}</button>` : ""}</div></label>`).join("")}
+            <label class="check"><input type="checkbox" name="audited" ${s.publishing.youtube_audited ? "checked" : ""}> Google approved my YouTube API audit (allow public uploads)</label>
+          </div>
+          <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save publishing settings</button></div>
         </form>
         <form class="card pad fade-up" id="tzf">
           <h3>Timezone</h3><p class="muted small" style="margin:4px 0 14px">Autopilot times use this timezone.</p>
@@ -689,6 +854,15 @@ async function viewSettings() {
     $("#testres").textContent = r.message; $("#testres").style.color = r.ok ? "var(--ok)" : "var(--accent)";
     e.currentTarget.disabled = false;
   });
+  $("#pubkf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const keys = {};
+    ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"].forEach((k) => { const v = e.target[k].value.trim(); if (v) keys[k] = v; });
+    try { await api("/api/settings", { method: "PUT", body: { keys, youtube_audited: e.target.audited.checked } }); await loadChannels(); toast("Publishing settings saved."); viewSettings(); } catch (x) { toast(x.message, true); }
+  });
+  $$("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied."); } catch { toast("Select the text and copy it.", true); }
+  }));
   const saveTz = async (tz) => { try { await api("/api/settings", { method: "PUT", body: { timezone: tz } }); toast(`Timezone set to ${tz}.`); viewSettings(); } catch (x) { toast(x.message, true); } };
   $("#tzf").addEventListener("submit", (e) => { e.preventDefault(); saveTz(e.target.tz.value.trim()); });
   $("#usetz")?.addEventListener("click", () => saveTz(Intl.DateTimeFormat().resolvedOptions().timeZone));

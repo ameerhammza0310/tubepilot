@@ -7,8 +7,8 @@ A free YouTube automation engine. Give it a topic and it makes a finished video:
 Everything it uses is free: Gemini/Groq free AI tiers, edge-tts voices, Pexels/Pixabay footage, FFmpeg.
 It does not need Claude to run.
 
-> Status: **Phases 1, 2 and 5 done** (engine, dashboard, accounts + autopilot + server installer).
-> Next: research and publishing. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> Status: **Phases 1, 2, 4 and 5 done** (engine, dashboard, publishing, accounts + autopilot + server).
+> Next: competitor research. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 
@@ -33,6 +33,11 @@ Five screens, reached from the floating dock:
 
 Videos render one at a time in the background, so you can close the page. Recording in the browser needs
 the `https://` address; on a plain `http://` address use *Upload* with your phone's voice recorder.
+
+**Publishing.** Connect YouTube and Instagram once per channel (guide:
+[docs/CONNECT-ACCOUNTS.md](docs/CONNECT-ACCOUNTS.md)). After you approve a video, the **Publish** tab
+posts the video to YouTube and the Shorts to YouTube Shorts and Instagram Reels, now or at set times,
+with AI use disclosed. Posts show their links and view counts.
 
 **Autopilot** (per channel): pick days and a time. At that time TubePilot takes the best unused idea
 (or writes new ones), makes the video and puts it in Review for you. Nothing is published without you.
@@ -158,5 +163,8 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 | `tubepilot/worker.py` | background renderer (one video at a time) and autopilot scheduler |
 | `tubepilot/store.py` | channels, projects and ideas on disk, per account |
 | `tubepilot/ideas.py` | AI idea generator |
+| `tubepilot/youtube.py` | YouTube connect (OAuth) and resumable uploads |
+| `tubepilot/instagram.py` | Instagram connect and Reels publishing |
+| `tubepilot/publish.py` | connected accounts per channel, publish queue, temporary links for Instagram |
 | `tubepilot/web/` | the dashboard interface (plain HTML/CSS/JS, no build step) |
 | `deploy/` | server installer (`setup.sh`) and updater (`update.sh`) |

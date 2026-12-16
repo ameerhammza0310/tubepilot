@@ -2,6 +2,8 @@
 
 - Renders queued projects one at a time, oldest first, across all accounts
   (video rendering uses every CPU core, so one at a time is fastest overall).
+- Publishing: a second thread uploads due publish jobs (YouTube / Instagram) one at a time,
+  so an upload never waits for a render and a render never waits for an upload.
 - Autopilot: once a minute, checks every channel that has autopilot on and, on its days at its
   time, starts a video from the best unused idea (asking the AI for new ideas if none are left).
 """
@@ -15,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import store
+from . import publish, store
 from .config import Settings, list_accounts
 from .pipeline import Project, new_project, run_project
 
@@ -31,7 +33,10 @@ class Worker:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._last_auto_check = 0.0
+        self._pub_wake = threading.Event()
+        self.publishing: tuple[str, str, str] | None = None  # (account, project, job)
         self.thread = threading.Thread(target=self._loop, name="tubepilot-worker", daemon=True)
+        self.pub_thread = threading.Thread(target=self._publish_loop, name="tubepilot-publisher", daemon=True)
 
     def start(self):
         # Anything that was mid-render when the server stopped goes back in the queue.
@@ -39,11 +44,35 @@ class Worker:
             for p in store.list_projects(aid):
                 if p.get("status") in BUSY:
                     Project(store.projects_root(aid) / p["channel"] / p["id"]).status("queued", "restarted after the server stopped")
+        publish.requeue_running()
         self.thread.start()
+        self.pub_thread.start()
 
     def stop(self):
         self._stop.set()
         self._wake.set()
+        self._pub_wake.set()
+
+    def poke_publisher(self):
+        self._pub_wake.set()
+
+    def _publish_loop(self):
+        while not self._stop.is_set():
+            try:
+                due = publish.due_jobs()
+            except Exception:  # noqa: BLE001
+                log.exception("Could not read publish jobs")
+                due = []
+            if not due:
+                self._pub_wake.wait(timeout=30)
+                self._pub_wake.clear()
+                continue
+            aid, d, job = due[0]
+            self.publishing = (aid, d.name, job["id"])
+            try:
+                publish.run_job(aid, d, job)
+            finally:
+                self.publishing = None
 
     def poke(self):
         self._wake.set()

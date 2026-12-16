@@ -49,6 +49,10 @@ class Settings:
     pexels_api_key: str
     pixabay_api_key: str
     youtube_api_key: str
+    google_client_id: str  # publishing to YouTube (OAuth client from Google Cloud)
+    google_client_secret: str
+    instagram_app_id: str  # publishing to Instagram (Meta app, Instagram Login)
+    instagram_app_secret: str
     timezone: str
 
     @classmethod
@@ -78,6 +82,10 @@ class Settings:
             pexels_api_key=get("PEXELS_API_KEY"),
             pixabay_api_key=get("PIXABAY_API_KEY"),
             youtube_api_key=get("YOUTUBE_API_KEY"),
+            google_client_id=get("GOOGLE_CLIENT_ID"),
+            google_client_secret=get("GOOGLE_CLIENT_SECRET"),
+            instagram_app_id=get("INSTAGRAM_APP_ID"),
+            instagram_app_secret=get("INSTAGRAM_APP_SECRET"),
             timezone=acc.get("timezone") or "UTC",
         )
 
@@ -86,6 +94,7 @@ class Settings:
 EDITABLE_KEYS = (
     "GEMINI_API_KEY", "GROQ_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "YOUTUBE_API_KEY",
     "LLM_PROVIDER", "GEMINI_MODEL", "GROQ_MODEL",
+    "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET",
 )
 ACCOUNT_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 
@@ -206,6 +215,9 @@ class Channel:
     autopilot: bool = False
     auto_days: list[str] = field(default_factory=lambda: ["mon", "wed", "fri"])
     auto_time: str = "17:00"
+    # Publishing: default YouTube visibility and Instagram hashtags (without #)
+    yt_privacy: str = "public"
+    hashtags: list[str] = field(default_factory=list)
     # Seed keywords for competitor research
     seed_keywords: list[str] = field(default_factory=list)
 
@@ -232,6 +244,9 @@ class Channel:
             raise ValueError("Video length must be 1-30 minutes")
         if not 0 <= int(self.shorts_per_video) <= 6:
             raise ValueError("Shorts per video must be 0-6")
+        if self.yt_privacy not in ("private", "unlisted", "public"):
+            raise ValueError("YouTube visibility must be private, unlisted or public")
+        self.hashtags = [h.strip().lstrip("#") for h in self.hashtags if h.strip().lstrip("#")][:15]
 
     def to_dict(self) -> dict:
         return {f.name: getattr(self, f.name) for f in fields(self)}

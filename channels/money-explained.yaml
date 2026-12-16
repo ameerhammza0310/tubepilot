@@ -25,6 +25,8 @@ music_volume: 0.08
 shorts_per_video: 3
 description_footer: >
   This video is for educational purposes only and is not financial advice.
+yt_privacy: public
+hashtags: [economics, money, finance, explained, history]
 seed_keywords:
   - how money works
   - economics explained

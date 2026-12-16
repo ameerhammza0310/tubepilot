@@ -16,11 +16,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, store
+from . import __version__, publish, store
 from .config import (
     EDITABLE_KEYS, OWNER, Settings, account_exists, data_root, list_accounts, migrate_legacy_layout,
     read_account, read_system, write_account, write_system,
@@ -29,6 +29,8 @@ from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available
 from .pipeline import Project, new_project
 from .script import VideoScript
 from .worker import Worker, enqueue, reset_render
+
+PUBLISH_TARGETS = {"youtube", "instagram"}
 
 log = logging.getLogger(__name__)
 WEB = Path(__file__).resolve().parent / "web"
@@ -319,6 +321,7 @@ def rerender(channel: str, pid: str, fresh: bool = False, aid: str = Depends(acc
     data = store.read_project(d)
     if worker.is_current(aid, channel, pid):
         raise HTTPException(409, "It is rendering right now")
+    _no_active_publish(d)
     if data.get("voice_mode") == "human" and (d / "script.json").exists():
         n = len(__import__("json").loads((d / "script.json").read_text(encoding="utf-8"))["scenes"])
         if missing_scenes(d, n):
@@ -337,6 +340,7 @@ def switch_voice(channel: str, pid: str, mode: str, aid: str = Depends(account))
     d = _dir(aid, channel, pid)
     if worker.is_current(aid, channel, pid):
         raise HTTPException(409, "It is rendering right now")
+    _no_active_publish(d)
     pr = Project(d)
     pr.data["voice_mode"] = mode
     pr.save()
@@ -387,7 +391,9 @@ def delete_voice(channel: str, pid: str, scene: int, aid: str = Depends(account)
 def remove_project(channel: str, pid: str, aid: str = Depends(account)):
     if worker.is_current(aid, channel, pid):
         raise HTTPException(409, "It is rendering right now")
-    _dir(aid, channel, pid)
+    d = _dir(aid, channel, pid)
+    if any(j["status"] == "running" for j in publish.list_jobs(d)):
+        raise HTTPException(409, "It is uploading right now")
     store.delete_project(aid, channel, pid)
     return {"ok": True}
 
@@ -410,7 +416,8 @@ def media(channel: str, pid: str, path: str, aid: str = Depends(account)):
 def channels(aid: str = Depends(account)):
     from .styles import STYLES
 
-    return {"channels": [c.to_dict() for c in store.list_channels(aid)], "styles": list(STYLES)}
+    return {"channels": [{**c.to_dict(), "connections": publish.connection_summary(aid, c.id)} for c in store.list_channels(aid)],
+            "styles": list(STYLES), "publish_keys": _publish_keys(aid)}
 
 
 @app.post("/api/channels")
@@ -476,21 +483,27 @@ def _mask(v: str) -> str:
 
 
 @app.get("/api/settings")
-def get_settings(aid: str = Depends(account)):
+def get_settings(request: Request, aid: str = Depends(account)):
     s = Settings.load(aid)
     values = {
         "GEMINI_API_KEY": s.gemini_api_key, "GROQ_API_KEY": s.groq_api_key, "PEXELS_API_KEY": s.pexels_api_key,
         "PIXABAY_API_KEY": s.pixabay_api_key, "YOUTUBE_API_KEY": s.youtube_api_key,
         "LLM_PROVIDER": s.llm_provider, "GEMINI_MODEL": s.gemini_model, "GROQ_MODEL": s.groq_model,
+        "GOOGLE_CLIENT_ID": s.google_client_id, "GOOGLE_CLIENT_SECRET": s.google_client_secret,
+        "INSTAGRAM_APP_ID": s.instagram_app_id, "INSTAGRAM_APP_SECRET": s.instagram_app_secret,
     }
-    secret = lambda k: k.endswith("_KEY")  # noqa: E731
+    secret = lambda k: k.endswith(("_KEY", "_SECRET"))  # noqa: E731
     acc = read_account(aid)
+    base = _base_url(request)
     return {"keys": {k: {"set": bool(v), "value": _mask(v) if secret(k) else v} for k, v in values.items()},
-            "timezone": s.timezone, "account": {"id": aid, "name": acc.get("name", aid)}}
+            "timezone": s.timezone, "account": {"id": aid, "name": acc.get("name", aid)},
+            "publishing": {"youtube_audited": bool(acc.get("youtube_audited")), "base_url": base,
+                           "public_problem": publish.public_base_problem(base),
+                           "redirect": {t: f"{base}/api/connect/{t}/callback" for t in sorted(PUBLISH_TARGETS)}}}
 
 
 @app.put("/api/settings")
-def put_settings(body: dict, aid: str = Depends(account)):
+def put_settings(body: dict, request: Request, aid: str = Depends(account)):
     from zoneinfo import ZoneInfo
 
     acc = read_account(aid)
@@ -509,8 +522,10 @@ def put_settings(body: dict, aid: str = Depends(account)):
         except Exception:  # noqa: BLE001
             raise HTTPException(400, f"Unknown timezone: {tz}") from None
         acc["timezone"] = tz
+    if "youtube_audited" in body:
+        acc["youtube_audited"] = bool(body["youtube_audited"])
     write_account(aid, acc)
-    return get_settings(aid)
+    return get_settings(request, aid)
 
 
 @app.get("/api/system")
@@ -549,6 +564,199 @@ def test_ai(aid: str = Depends(account)):
         return {"ok": False, "message": str(e)[:300]}
 
 
+# ------------------------------------------------------------------ publishing
+def _base_url(request: Request) -> str:
+    return str(request.base_url).rstrip("/")
+
+
+def _publish_keys(aid: str) -> dict:
+    s = Settings.load(aid)
+    return {"youtube": bool(s.google_client_id and s.google_client_secret),
+            "instagram": bool(s.instagram_app_id and s.instagram_app_secret)}
+
+
+def _no_active_publish(d: Path):
+    if any(j["status"] == "running" for j in publish.list_jobs(d)):
+        raise HTTPException(409, "It is uploading right now")
+
+
+def _state(aid: str, provider: str, cid: str) -> str:
+    exp, nonce = int(time.time()) + 900, secrets.token_hex(6)
+    msg = f"{aid}.{provider}.{cid}.{exp}.{nonce}"
+    return msg + "." + hmac.new(_secret(), b"oauth|" + msg.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _read_state(state: str) -> tuple[str, str, str] | None:
+    try:
+        aid, provider, cid, exp, nonce, mac = state.split(".")
+        msg = f"{aid}.{provider}.{cid}.{exp}.{nonce}"
+        good = hmac.new(_secret(), b"oauth|" + msg.encode(), hashlib.sha256).hexdigest()[:32]
+        return (aid, provider, cid) if hmac.compare_digest(good, mac) and int(exp) > time.time() else None
+    except ValueError:
+        return None
+
+
+@app.get("/api/connect/{provider}/start")
+def connect_start(provider: str, channel: str, request: Request, aid: str = Depends(account)):
+    from . import instagram, youtube
+
+    if provider not in PUBLISH_TARGETS:
+        raise HTTPException(404)
+    try:
+        store.get_channel(aid, channel)
+    except (KeyError, ValueError):
+        raise HTTPException(404, "Channel not found") from None
+    s = Settings.load(aid)
+    redirect = f"{_base_url(request)}/api/connect/{provider}/callback"
+    state = _state(aid, provider, channel)
+    if provider == "youtube":
+        if not (s.google_client_id and s.google_client_secret):
+            raise HTTPException(400, "Add your Google client ID and secret in Settings first")
+        return {"url": youtube.auth_url(s.google_client_id, redirect, state)}
+    if not (s.instagram_app_id and s.instagram_app_secret):
+        raise HTTPException(400, "Add your Instagram app ID and secret in Settings first")
+    if publish.public_base_problem(_base_url(request)):
+        raise HTTPException(400, publish.public_base_problem(_base_url(request)))
+    return {"url": instagram.auth_url(s.instagram_app_id, redirect, state)}
+
+
+@app.get("/api/connect/{provider}/callback")
+def connect_callback(provider: str, request: Request, state: str = "", code: str = "", error: str = "",
+                     error_description: str = "", error_reason: str = ""):
+    from urllib.parse import quote
+
+    from . import instagram, youtube
+
+    parsed = _read_state(state)
+    aid = _session_account(request.cookies.get(COOKIE))
+    if provider not in PUBLISH_TARGETS or not parsed or parsed[1] != provider or parsed[0] != aid:
+        return RedirectResponse("/#/channels?connect_error=" + quote("The sign-in link expired. Try Connect again."), 303)
+    cid = parsed[2]
+    back = f"/#/channels/{quote(cid)}"
+    if error or not code:
+        msg = error_description or error_reason or error or "Cancelled"
+        return RedirectResponse(f"{back}?connect_error=" + quote(msg[:200]), 303)
+    s = Settings.load(aid)
+    redirect = f"{_base_url(request)}/api/connect/{provider}/callback"
+    try:
+        if provider == "youtube":
+            conn = youtube.exchange_code(s.google_client_id, s.google_client_secret, redirect, code)
+        else:
+            conn = instagram.exchange_code(s.instagram_app_id, s.instagram_app_secret, redirect, code)
+    except (youtube.YouTubeError, instagram.InstagramError) as e:
+        return RedirectResponse(f"{back}?connect_error=" + quote(str(e)[:300]), 303)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Connecting %s failed", provider)
+        return RedirectResponse(f"{back}?connect_error=" + quote(f"Could not connect: {e}"[:300]), 303)
+    publish.save_connection(aid, cid, provider, conn)
+    return RedirectResponse(f"{back}?connected={provider}", 303)
+
+
+@app.delete("/api/connect/{provider}")
+def disconnect(provider: str, channel: str, aid: str = Depends(account)):
+    from . import youtube
+
+    if provider not in PUBLISH_TARGETS:
+        raise HTTPException(404)
+    conn = publish.connections(aid, channel).get(provider)
+    if conn and provider == "youtube":
+        youtube.revoke(conn)
+    publish.save_connection(aid, channel, provider, None)
+    return publish.connection_summary(aid, channel)
+
+
+def _local_to_utc(local: str, tz: str) -> str:
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    dt = datetime.fromisoformat(local)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo(tz))
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _publish_view(aid: str, channel: str, d: Path) -> dict:
+    data = store.read_project(d)
+    return {"jobs": publish.list_jobs(d), "items": publish.items(data), "connections": publish.connection_summary(aid, channel),
+            "keys": _publish_keys(aid), "audited": publish.youtube_audited(aid), "timezone": Settings.load(aid).timezone,
+            "review": data.get("review"), "status": data.get("status")}
+
+
+class PublishRequest(BaseModel):
+    jobs: list[dict]
+
+
+@app.get("/api/projects/{channel}/{pid}/publish")
+def publish_state(channel: str, pid: str, aid: str = Depends(account)):
+    return _publish_view(aid, channel, _dir(aid, channel, pid))
+
+
+@app.post("/api/projects/{channel}/{pid}/publish")
+def publish_add(channel: str, pid: str, body: PublishRequest, request: Request, aid: str = Depends(account)):
+    d = _dir(aid, channel, pid)
+    data = store.read_project(d)
+    if data.get("status") != "ready":
+        raise HTTPException(400, "The video is not finished yet")
+    if data.get("review") != "approved":
+        raise HTTPException(400, "Approve the video first")
+    conns = publish.connection_summary(aid, channel)
+    tz = Settings.load(aid).timezone
+    reqs = []
+    for j in body.jobs[:20]:
+        if not conns.get(j.get("target"), {}).get("connected"):
+            raise HTTPException(400, f"Connect {j.get('target')} on the channel page first")
+        reqs.append({**j, "at": _local_to_utc(j["at"], tz) if j.get("at") else None})
+    try:
+        publish.add_jobs(d, reqs, _base_url(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    worker.poke_publisher()
+    return _publish_view(aid, channel, d)
+
+
+@app.post("/api/projects/{channel}/{pid}/publish/{jid}/{action}")
+def publish_action(channel: str, pid: str, jid: str, action: str, aid: str = Depends(account)):
+    d = _dir(aid, channel, pid)
+    if action == "cancel":
+        ok = publish.cancel_job(d, jid)
+    elif action == "retry":
+        ok = publish.retry_job(d, jid)
+        worker.poke_publisher()
+    else:
+        raise HTTPException(404)
+    if not ok:
+        raise HTTPException(400, "That can't be changed now")
+    return _publish_view(aid, channel, d)
+
+
+@app.post("/api/projects/{channel}/{pid}/stats")
+def publish_stats(channel: str, pid: str, aid: str = Depends(account)):
+    d = _dir(aid, channel, pid)
+    try:
+        publish.refresh_stats(aid, d)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Could not get numbers: {e}"[:300]) from None
+    return _publish_view(aid, channel, d)
+
+
+@app.get("/pub/{token}/{name}")
+def public_media(token: str, name: str):
+    """Temporary link that lets Instagram download a Short. No login; expires after a few hours."""
+    got = publish.read_public_token(token)
+    if not got or got[3] != name:
+        raise HTTPException(404)
+    aid, channel, pid, file = got
+    if not (file == "video.mp4" or (file.startswith("short_") and file.endswith(".mp4"))):
+        raise HTTPException(404)
+    try:
+        f = store.project_dir(aid, channel, pid) / file
+    except (KeyError, ValueError):
+        raise HTTPException(404) from None
+    if not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
+
 @app.exception_handler(ValueError)
 async def bad_value(_req: Request, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -560,6 +768,6 @@ app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 
 @app.get("/{full_path:path}", include_in_schema=False)
 def spa(full_path: str):
-    if full_path.startswith(("api/", "media/")):
+    if full_path.startswith(("api/", "media/", "pub/")):
         raise HTTPException(404)
     return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
