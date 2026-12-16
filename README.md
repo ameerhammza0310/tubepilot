@@ -39,6 +39,20 @@ the `https://` address; on a plain `http://` address use *Upload* with your phon
 posts the video to YouTube and the Shorts to YouTube Shorts and Instagram Reels, now or at set times,
 with AI use disclosed. Posts show their links and view counts.
 
+**Ask TubePilot.** The round button at the bottom right opens a chat. Tell it what you want changed,
+like you would tell an editor ("scene 4 sounds robotic", "thumbnails with fewer words", "make the
+channel punchier"). It shows exactly what it will change (re-record scenes, rewrite a line, new
+footage, thumbnail text, title, channel settings) and does nothing until you press *Apply*. Feedback
+about future videos is saved as the channel's **Lessons learned**, which every new script follows.
+Things it cannot do yet go on a **Wish list** instead of being faked.
+
+**Quality checks.** After every edit TubePilot checks the voice, caption timing, pauses, length,
+footage and thumbnail, and shows the result next to the video. *Ask TubePilot to fix these* hands the
+problems to the assistant.
+
+**Downloads.** The player shows a lighter 720p copy so it plays smoothly; *Download video* gives the
+full HD file (the same one that gets published). Shorts and thumbnails have their own Download buttons.
+
 **Autopilot** (per channel): pick days and a time. At that time TubePilot takes the best unused idea
 (or writes new ones), makes the video and puts it in Review for you. Nothing is published without you.
 
@@ -51,7 +65,8 @@ and keys: `python -m tubepilot accounts --create their-name`, then they sign in 
 
 | File | What it is |
 |---|---|
-| `video.mp4` | 1920×1080 long video (~8 min), word-by-word captions, music if you add some |
+| `video.mp4` | 1920×1080 long video (~8 min): word-by-word captions synced to the voice, animated numbers, bars and keyword underlines, scene transitions, music if you add some |
+| `preview.mp4` | light 720p copy for watching in the browser |
 | `thumbnail.jpg` | 1280×720 thumbnail: best frame + big bold text |
 | `short_1.mp4` … | 1080×1920 Shorts/Reels (under 58 s) made from the strongest parts |
 | `project.json` | title, description, tags, footage credits, status |

@@ -135,6 +135,7 @@ function frame(tab) {
           .map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}" aria-label="${t}">${icon(ic)}<span class="tip">${t}</span></a>`).join("")}
       </nav>`;
     $("#chan").addEventListener("change", (e) => { state.channel = e.target.value; localStorage.setItem("tp_channel", state.channel); route(); });
+    mountAssistant();
   }
   $("#chan").innerHTML = state.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === currentChannel()?.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
   $$(".dock a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
@@ -413,6 +414,11 @@ async function viewProject(cid, pid) {
           <button class="btn btn-outline btn-sm" type="submit">Save details</button>
         </form>
       </div>
+      ${(p.checks || []).length ? `<div class="card pad fade-up">
+        <h3 style="margin-bottom:10px">Quality checks</h3>
+        <div class="checks">${p.checks.map((c) => `<div class="qc qc-${esc(c.level)}"><span class="qc-dot"></span><span>${esc(c.text)}</span></div>`).join("")}</div>
+        ${p.checks.some((c) => c.level !== "ok") ? `<button class="btn btn-outline btn-sm" id="askfix" style="margin-top:12px;width:100%">${icon("bot")}Ask TubePilot to fix these</button>` : ""}
+      </div>` : ""}
       <div class="card pad fade-up">
         <h3 style="margin-bottom:6px">Your decision</h3>
         <p class="muted small" style="margin-bottom:14px">${ready ? (p.review === "approved" ? "Approved. Open the Publish tab to post it." : "Watch it first. Once approved, you can publish it.") : "Available once the video is ready."}</p>
@@ -691,7 +697,7 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "17:00", yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "17:00", yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -708,6 +714,7 @@ async function viewChannelEdit(cid) {
         <label class="field full">Audience<input class="input" name="audience" value="${esc(c.audience)}" placeholder="Who watches, and what they want"></label>
         <label class="field full">Tone<textarea class="textarea" name="tone" rows="3">${esc(c.tone)}</textarea></label>
         <label class="field full">Rules for the writer <span class="hint">one per line, e.g. "Never give investment advice"</span><textarea class="textarea" name="rules" rows="4">${esc((c.rules || []).join("\n"))}</textarea></label>
+        <label class="field full">Lessons learned <span class="hint">one per line. Every new video follows these. "Ask TubePilot" adds to them when you give feedback</span><textarea class="textarea" name="guidelines" rows="4" placeholder="e.g. Thumbnails: maximum 3 words">${esc((c.guidelines || []).join("\n"))}</textarea></label>
         <label class="field">Editing style<select class="select" name="style">${opt([["documentary", "Documentary: story explainers"], ["punchy", "Punchy: fast business style"]], c.style)}</select></label>
         <label class="field">Voice<select class="select" name="voice_mode">${opt([["ai", "AI voice (automatic)"], ["human", "My voice (I record)"]], c.voice_mode)}</select></label>
         <label class="field">AI voice name<input class="input" name="voice" value="${esc(c.voice)}"><span class="hint">e.g. en-US-AndrewMultilingualNeural, en-GB-RyanNeural, en-IN-PrabhatNeural</span></label>
@@ -736,7 +743,7 @@ async function viewChannelEdit(cid) {
     const f = e.target, lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
     const body = {
       ...c, name: f.name.value, language: f.language.value, niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
-      rules: lines(f.rules.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
+      rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
       music_volume: +f.music_volume.value, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
       yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
@@ -879,3 +886,118 @@ async function viewSettings() {
 }
 
 boot().catch((e) => { app.innerHTML = `<div class="auth"><div class="card pad">Can't reach the server: ${esc(e.message)}</div></div>`; });
+
+
+// ---------------------------------------------------------------- Ask TubePilot (assistant)
+// A chat that can change the channel and the open video. It only *proposes* changes from a fixed
+// list; nothing happens until you press Apply.
+const chat = { open: false, busy: false, log: JSON.parse(sessionStorage.getItem("tp_chat") || "[]") };
+const saveChat = () => sessionStorage.setItem("tp_chat", JSON.stringify(chat.log.slice(-40)));
+
+function chatTarget() {
+  const h = (location.hash || "").split("?")[0];
+  let m = h.match(/^#\/p\/([\w.-]+)\/([\w.-]+)$/);
+  if (m) return { channel: m[1], project: m[2], label: "this video and its channel" };
+  m = h.match(/^#\/channels\/([\w.-]+)$/);
+  if (m && m[1] !== "new") return { channel: m[1], project: null, label: "this channel" };
+  const c = currentChannel();
+  return { channel: c?.id || null, project: null, label: c ? `channel “${c.name}”` : "TubePilot" };
+}
+
+function mountAssistant() {
+  if ($("#asst")) return;
+  document.body.insertAdjacentHTML("beforeend", `
+    <button class="asst-fab" id="asst-fab" aria-label="Ask TubePilot">${icon("bot")}<span>Ask TubePilot</span></button>
+    <aside class="asst" id="asst" aria-label="Ask TubePilot" hidden>
+      <header class="asst-head"><div><b>Ask TubePilot</b><div class="small muted" id="asst-ctx"></div></div>
+        <div class="row" style="gap:6px"><button class="btn btn-outline btn-sm" id="asst-wish" title="Things TubePilot cannot do yet">Wish list</button>
+        <button class="btn btn-outline btn-sm" id="asst-clear" title="Start a new conversation">New</button>
+        <button class="btn btn-outline btn-sm" id="asst-close" aria-label="Close">${icon("x")}</button></div></header>
+      <div class="asst-log" id="asst-log"></div>
+      <form class="asst-form" id="asst-form"><textarea class="textarea" id="asst-in" rows="2" placeholder="e.g. Scene 4 sounds robotic. Or: make thumbnails bolder with fewer words"></textarea>
+        <button class="btn btn-primary btn-sm" type="submit">${icon("send")}Send</button></form>
+    </aside>`);
+  $("#asst-fab").addEventListener("click", () => toggleAssistant(true));
+  $("#asst-close").addEventListener("click", () => toggleAssistant(false));
+  $("#asst-clear").addEventListener("click", () => { chat.log = []; saveChat(); drawChat(); });
+  $("#asst-wish").addEventListener("click", showWishlist);
+  $("#asst-form").addEventListener("submit", (e) => { e.preventDefault(); sendChat($("#asst-in").value); });
+  $("#asst-in").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat($("#asst-in").value); } });
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#askfix")) {
+      toggleAssistant(true);
+      sendChat("Look at the quality checks of this video and fix what you can.");
+    }
+  });
+  window.addEventListener("hashchange", () => chat.open && drawChat());
+}
+
+function toggleAssistant(on) {
+  chat.open = on;
+  $("#asst").hidden = !on;
+  $("#asst-fab").hidden = on;
+  document.body.classList.toggle("asst-on", on);
+  if (on) { drawChat(); setTimeout(() => $("#asst-in").focus(), 50); }
+}
+
+function drawChat() {
+  const t = chatTarget();
+  $("#asst-ctx").textContent = `Talking about ${t.label}`;
+  const box = $("#asst-log");
+  if (!chat.log.length) {
+    box.innerHTML = `<div class="asst-hello"><p>Tell me what to change, like you would tell an editor. I can:</p>
+      <ul><li>fix this video: re-record scenes, rewrite lines, new footage, thumbnail, title</li>
+      <li>change the channel: style, voice, colours, length</li>
+      <li>remember your feedback so every future video follows it</li></ul>
+      <p class="small muted">I always show what I will change first. Nothing happens until you press Apply.</p></div>`;
+  } else {
+    box.innerHTML = chat.log.map((m, i) => m.role === "user"
+      ? `<div class="msg me">${esc(m.text)}</div>`
+      : `<div class="msg ai">${esc(m.text).replace(/\n/g, "<br>")}
+          ${(m.actions || []).length ? `<div class="acts">${m.actions.map((a, j) => `<label class="act"><input type="checkbox" data-m="${i}" data-a="${j}" ${m.applied ? "disabled" : "checked"}><span>${esc(a.label)}</span></label>`).join("")}
+          ${m.applied ? `<div class="small ${m.applied.errors?.length ? "" : "muted"}">${m.applied.errors?.length ? "Some changes failed: " + esc(m.applied.errors.join("; ")) : "Applied."}${m.applied.rerender ? " The video is being edited again; watch the progress on the video page." : ""}</div>`
+            : `<button class="btn btn-primary btn-sm" data-apply="${i}">${icon("check")}Apply</button>`}</div>` : ""}</div>`).join("")
+      + (chat.busy ? `<div class="msg ai"><span class="dots"><i></i><i></i><i></i></span></div>` : "");
+  }
+  $$("[data-apply]", box).forEach((b) => b.addEventListener("click", () => applyChat(+b.dataset.apply, b)));
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendChat(text) {
+  text = (text || "").trim();
+  if (!text || chat.busy) return;
+  const t = chatTarget();
+  const history = chat.log.map((m) => ({ role: m.role, text: m.text }));
+  chat.log.push({ role: "user", text });
+  chat.busy = true; $("#asst-in").value = ""; saveChat(); drawChat();
+  try {
+    const r = await api("/api/assistant/ask", { method: "POST", body: { message: text, history, channel: t.channel, project: t.project } });
+    chat.log.push({ role: "ai", text: r.reply, actions: r.actions, target: t });
+  } catch (x) {
+    chat.log.push({ role: "ai", text: "Sorry, that did not work: " + x.message, actions: [] });
+  } finally { chat.busy = false; saveChat(); drawChat(); }
+}
+
+async function applyChat(i, btn) {
+  const m = chat.log[i];
+  const picked = m.actions.filter((_, j) => $(`[data-m="${i}"][data-a="${j}"]`)?.checked);
+  if (!picked.length) return toast("Tick at least one change.", true);
+  btn.disabled = true;
+  try {
+    const r = await api("/api/assistant/apply", { method: "POST", body: { actions: picked, channel: m.target?.channel, project: m.target?.project } });
+    m.applied = r; saveChat(); drawChat();
+    toast(r.errors.length ? "Applied, with some problems." : "Applied.", !!r.errors.length);
+    await loadChannels();
+    route();
+  } catch (x) { toast(x.message, true); btn.disabled = false; }
+}
+
+async function showWishlist() {
+  try {
+    const r = await api("/api/assistant/wishlist");
+    chat.log.push({ role: "ai", text: r.items.length
+      ? "Things you asked for that TubePilot cannot do yet (show this list to whoever improves TubePilot):\n" + r.items.map((x) => "• " + x.text).join("\n")
+      : "The wish list is empty. When you ask for something TubePilot cannot do yet, I note it there.", actions: [] });
+    saveChat(); drawChat();
+  } catch (x) { toast(x.message, true); }
+}

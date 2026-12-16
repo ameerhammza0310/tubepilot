@@ -89,7 +89,7 @@ STORY_FRAMEWORK = """STORY FRAMEWORK (follow it exactly, in this order):
 
 
 def _outline_prompt(topic: str, ch: Channel) -> str:
-    rules = "\n".join(f"- {r}" for r in ch.rules) or "- (none)"
+    rules = "\n".join(f"- {r}" for r in [*ch.rules, *ch.guidelines]) or "- (none)"
     return f"""Plan the story for a YouTube video before it is written.
 
 CHANNEL: {ch.name}
@@ -117,7 +117,7 @@ Reply with JSON only:
 def _prompt(topic: str, ch: Channel, outline: dict | None = None) -> str:
     words = int(ch.target_minutes * WORDS_PER_MINUTE)
     n_scenes = max(6, round(words / 55))
-    rules = "\n".join(f"- {r}" for r in ch.rules) or "- (none)"
+    rules = "\n".join(f"- {r}" for r in [*ch.rules, *ch.guidelines]) or "- (none)"
     plan = ""
     if outline:
         plan = "\nSTORY PLAN (follow it; open with the chosen hook):\n" + json.dumps(

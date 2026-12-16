@@ -27,6 +27,7 @@ from .config import (
     read_account, read_system, slugify, write_account, write_system,
 )
 from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available, write_teleprompter
+from . import assistant
 from .pipeline import Project, new_project
 from .script import VideoScript
 from .worker import Worker, enqueue, reset_render
@@ -470,6 +471,61 @@ def update_channel(cid: str, body: dict, aid: str = Depends(account)):
         raise HTTPException(404, "Channel not found") from None
     except (TypeError, ValueError) as e:
         raise HTTPException(400, str(e)) from None
+
+
+# ------------------------------------------------------------------ assistant
+class AskIn(BaseModel):
+    message: str
+    history: list[dict] = []
+    channel: str | None = None
+    project: str | None = None
+
+
+class ApplyIn(BaseModel):
+    actions: list[dict]
+    channel: str | None = None
+    project: str | None = None
+
+
+def _assistant_target(aid: str, channel: str | None, project: str | None):
+    ch = None
+    if channel:
+        try:
+            ch = store.get_channel(aid, channel)
+        except KeyError:
+            raise HTTPException(404, "Channel not found") from None
+    d = _dir(aid, channel, project) if (channel and project) else None
+    return ch, d
+
+
+@app.post("/api/assistant/ask")
+def assistant_ask(body: AskIn, aid: str = Depends(account)):
+    if not body.message.strip():
+        raise HTTPException(400, "Write a message first")
+    ch, d = _assistant_target(aid, body.channel, body.project)
+    return assistant.ask(Settings.load(aid), aid, body.message, body.history, ch, d)
+
+
+@app.post("/api/assistant/apply")
+def assistant_apply(body: ApplyIn, aid: str = Depends(account)):
+    ch, d = _assistant_target(aid, body.channel, body.project)
+    touches_video = d is not None and any(isinstance(a, dict) and a.get("type") not in (
+        "add_guideline", "remove_guideline", "update_channel", "note_feature_request") for a in body.actions)
+    if touches_video:
+        if worker.is_current(aid, body.channel, body.project):
+            raise HTTPException(409, "This video is being edited right now. Apply the changes when it is finished.")
+        _no_active_publish(d)
+    res = assistant.apply_actions(aid, ch, d, body.actions)
+    if res["rerender"] and d is not None:
+        reset_render(d)
+        enqueue(d)
+        worker.poke()
+    return res
+
+
+@app.get("/api/assistant/wishlist")
+def assistant_wishlist(aid: str = Depends(account)):
+    return {"items": assistant.wishlist(aid)}
 
 
 # ------------------------------------------------------------------ ideas

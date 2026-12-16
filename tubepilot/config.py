@@ -195,6 +195,8 @@ class Channel:
     language: str = "en"
     # Content rules the writer must follow (policy safety lives here).
     rules: list[str] = field(default_factory=list)
+    # Lessons learned from your feedback (added by you or by the assistant); every new script follows them.
+    guidelines: list[str] = field(default_factory=list)
     # Long video
     target_minutes: float = 8.0
     # Voice: "ai" (free natural AI voice) or "human" (you record it; see tubepilot/human_voice.py)
@@ -247,6 +249,7 @@ class Channel:
         if self.yt_privacy not in ("private", "unlisted", "public"):
             raise ValueError("YouTube visibility must be private, unlisted or public")
         self.hashtags = [h.strip().lstrip("#") for h in self.hashtags if h.strip().lstrip("#")][:15]
+        self.guidelines = [g.strip()[:300] for g in self.guidelines if g and g.strip()][:40]
 
     def to_dict(self) -> dict:
         return {f.name: getattr(self, f.name) for f in fields(self)}

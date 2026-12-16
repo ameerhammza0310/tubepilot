@@ -15,6 +15,7 @@ from pathlib import Path
 from .config import Channel, Settings, slugify
 from .llm import get_llm
 from .media_tools import make_preview, require_ffmpeg
+from .qa import run_checks
 from .render import LANDSCAPE, PORTRAIT, SCENE_PAUSE, TimelineScene, render_video
 from .styles import Style, for_shorts, get_style
 from . import human_voice
@@ -160,6 +161,10 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
                 shorts_out.append({"file": out.name, "title": pick.title, "scenes": [idx[0], idx[-1]]})
             project.data["outputs"]["shorts"] = shorts_out
 
+        try:
+            project.data["checks"] = run_checks(script, speeches, long_scenes, channel, info.duration, project.data.get("voice_mode", "ai"))
+        except Exception as e:  # noqa: BLE001 - checks must never break a finished video
+            log.warning("Quality checks failed: %s", e)
         project.data["render_seconds"] = round(time.time() - t0)
         project.status("ready", "waiting for your review")
     except VoiceUnavailable:
