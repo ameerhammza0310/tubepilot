@@ -3,8 +3,8 @@
 | Phase | What | Status |
 |---|---|---|
 | 1. Core engine | topic → story plan → script → voice (AI or yours) → footage → styled edit → thumbnail → Shorts | ✅ done |
-| 2. Dashboard | web app: Overview, Ideas, Review, Channels, Settings (style: docs/DESIGN.md) | next |
-| 3. Research | YouTube Data API competitor scan, outlier videos, idea scoring | |
+| 2. Dashboard | Studio, Ideas, Review (incl. voice recording), Channels, Settings; login; background worker | ✅ done |
+| 3. Research | YouTube Data API competitor scan, outlier videos, idea scoring | next |
 | 4. Publishing | YouTube upload (OAuth, schedule, AI disclosure), Instagram Reels via R2 public URL | |
 | 5. Autopilot | Oracle Cloud Always Free server, daily schedule, approval queue, analytics loop | |
 | 6. Product | user accounts, bring-your-own-keys, subscriptions | later |

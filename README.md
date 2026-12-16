@@ -7,9 +7,29 @@ A free YouTube automation engine. Give it a topic and it makes a finished video:
 Everything it uses is free: Gemini/Groq free AI tiers, edge-tts voices, Pexels/Pixabay footage, FFmpeg.
 It does not need Claude to run.
 
-> Status: **Phase 1 (core engine) done.** Next: dashboard, research, publishing, autopilot. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> Status: **Phase 1 (engine) and Phase 2 (dashboard) done.** Next: research, publishing, autopilot. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
+
+## The dashboard
+
+```bash
+python -m tubepilot serve --host 0.0.0.0 --port 8000
+```
+
+Open `http://YOUR-SERVER:8000`. On the first visit you create your password (do this right away).
+Five screens, reached from the floating dock:
+
+| Screen | What you do there |
+|---|---|
+| **Studio** | type a topic, choose AI voice or your voice, press *Make video*; see what is rendering |
+| **Ideas** | generate 10 AI ideas with strong hooks, add your own, turn one into a video in one tap |
+| **Review** | watch the video, Shorts and thumbnail; edit title, description and tags; approve or reject; record your voice scene by scene |
+| **Channels** | create and edit channels for any niche (topic, audience, tone, rules, style, voice, colour) |
+| **Settings** | paste your free API keys, test the AI, check the system, change password |
+
+Videos render one at a time in the background, so you can close the page. Recording in the browser needs
+an `https://` address (set up in phase 5); until then, use *Upload* with your phone's voice recorder.
 
 ## What it makes (per topic)
 
@@ -123,3 +143,8 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 | `tubepilot/render.py` | the editor (FFmpeg) |
 | `tubepilot/thumbnail.py` | thumbnails |
 | `tubepilot/pipeline.py` | runs all steps, saves progress, resumable |
+| `tubepilot/server.py` | the dashboard's web server, login and API |
+| `tubepilot/worker.py` | background renderer (one video at a time) |
+| `tubepilot/store.py` | channels, projects and ideas on disk |
+| `tubepilot/ideas.py` | AI idea generator |
+| `tubepilot/web/` | the dashboard interface (plain HTML/CSS/JS, no build step) |

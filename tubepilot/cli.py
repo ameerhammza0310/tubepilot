@@ -7,16 +7,19 @@ import shutil
 import sys
 from pathlib import Path
 
-from .config import ROOT, Channel, Settings
+from .config import Channel, Settings
 
 
-def _channel(path: str | None) -> Channel:
-    if path:
-        return Channel.load(path)
-    found = sorted((ROOT / "channels").glob("*.yaml"))
-    if not found:
-        return Channel()
-    return Channel.load(found[0])
+def _channel(ref: str | None) -> Channel:
+    """A channel id (as shown in the dashboard) or a path to a YAML file. Default: the first channel."""
+    from . import store
+
+    if ref and (ref.endswith((".yaml", ".yml")) or "/" in ref):
+        return Channel.load(ref)
+    if ref:
+        return store.get_channel(ref)
+    chans = store.list_channels()
+    return chans[0] if chans else Channel()
 
 
 def cmd_make(a):
@@ -71,18 +74,29 @@ def cmd_doctor(_a):
     print(f"\nData folder: {s.data_dir}")
 
 
+def cmd_serve(a):
+    import uvicorn
+
+    print(f"TubePilot dashboard on http://{a.host}:{a.port}  (Ctrl+C to stop)")
+    uvicorn.run("tubepilot.server:app", host=a.host, port=a.port, proxy_headers=True, forwarded_allow_ips="127.0.0.1", log_level="warning")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tubepilot", description="Free YouTube automation engine")
     ap.add_argument("-v", "--verbose", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("make", help="make a video (+ thumbnail + Shorts) from a topic")
     m.add_argument("topic", nargs="?")
-    m.add_argument("--channel", help="channel profile YAML (default: first file in channels/)")
+    m.add_argument("--channel", help="channel id or YAML file (default: your first channel)")
     m.add_argument("--no-shorts", action="store_true")
     m.add_argument("--voice", choices=["ai", "human"], help="override the channel's voice mode for this video")
     m.add_argument("--resume", help="continue an unfinished project folder")
     m.set_defaults(fn=cmd_make)
     sub.add_parser("doctor", help="check what is installed and configured").set_defaults(fn=cmd_doctor)
+    sv = sub.add_parser("serve", help="run the dashboard + background renderer")
+    sv.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to allow other devices")
+    sv.add_argument("--port", type=int, default=8000)
+    sv.set_defaults(fn=cmd_serve)
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     a.fn(a)

@@ -5,6 +5,7 @@ Channel profiles are YAML files in the `channels/` folder, one per channel/topic
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field, fields
@@ -44,21 +45,57 @@ class Settings:
 
     @classmethod
     def load(cls) -> "Settings":
-        data_dir = Path(_env("TUBEPILOT_DATA_DIR", str(ROOT / "data")))
-        data_dir.mkdir(parents=True, exist_ok=True)
+        data_dir = data_root()
+        saved = read_saved_settings(data_dir).get("keys", {})
+
+        def get(name: str, default: str = "") -> str:
+            # Keys saved from the dashboard win over .env / environment variables.
+            return str(saved.get(name) or _env(name, default)).strip()
+
         return cls(
             data_dir=data_dir,
-            llm_provider=_env("LLM_PROVIDER", "auto").lower(),
-            gemini_api_key=_env("GEMINI_API_KEY"),
-            gemini_model=_env("GEMINI_MODEL", "auto"),
-            groq_api_key=_env("GROQ_API_KEY"),
-            groq_model=_env("GROQ_MODEL", "auto"),
-            ollama_url=_env("OLLAMA_URL", "http://localhost:11434"),
-            ollama_model=_env("OLLAMA_MODEL", "llama3.1"),
-            pexels_api_key=_env("PEXELS_API_KEY"),
-            pixabay_api_key=_env("PIXABAY_API_KEY"),
-            youtube_api_key=_env("YOUTUBE_API_KEY"),
+            llm_provider=get("LLM_PROVIDER", "auto").lower(),
+            gemini_api_key=get("GEMINI_API_KEY"),
+            gemini_model=get("GEMINI_MODEL", "auto"),
+            groq_api_key=get("GROQ_API_KEY"),
+            groq_model=get("GROQ_MODEL", "auto"),
+            ollama_url=get("OLLAMA_URL", "http://localhost:11434"),
+            ollama_model=get("OLLAMA_MODEL", "llama3.1"),
+            pexels_api_key=get("PEXELS_API_KEY"),
+            pixabay_api_key=get("PIXABAY_API_KEY"),
+            youtube_api_key=get("YOUTUBE_API_KEY"),
         )
+
+
+# Keys that can be set from the dashboard (shown masked, never sent back in full).
+EDITABLE_KEYS = (
+    "GEMINI_API_KEY", "GROQ_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "YOUTUBE_API_KEY",
+    "LLM_PROVIDER", "GEMINI_MODEL", "GROQ_MODEL",
+)
+
+
+def data_root() -> Path:
+    d = Path(_env("TUBEPILOT_DATA_DIR", str(ROOT / "data")))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def read_saved_settings(data_dir: Path | None = None) -> dict:
+    f = (data_dir or data_root()) / "settings.json"
+    if f.exists():
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
+def write_saved_settings(data: dict, data_dir: Path | None = None):
+    f = (data_dir or data_root()) / "settings.json"
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(f)
 
 
 @dataclass
@@ -103,6 +140,12 @@ class Channel:
         if ch.id == "default":
             ch.id = slugify(ch.name)
         return ch
+
+    def to_dict(self) -> dict:
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
+    def save(self, path: str | Path):
+        Path(path).write_text(yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
 def slugify(text: str, max_len: int = 60) -> str:

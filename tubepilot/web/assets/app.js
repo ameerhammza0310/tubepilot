@@ -1,0 +1,679 @@
+// TubePilot dashboard. Plain JavaScript, no build step.
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+const app = $("#app");
+
+// ---------------------------------------------------------------- helpers
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, opts = {}) {
+  const o = { headers: {}, credentials: "same-origin", ...opts };
+  if (o.body && !(o.body instanceof FormData)) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(o.body); }
+  const r = await fetch(path, o);
+  if (r.status === 401 && !path.startsWith("/api/login")) { state.authed = false; renderAuth(false); throw new Error("Please log in"); }
+  const data = r.headers.get("content-type")?.includes("json") ? await r.json() : {};
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Error ${r.status}`);
+  return data;
+}
+
+function toast(msg, err = false) {
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : "");
+  t.textContent = msg;
+  $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), 4200);
+}
+
+const ago = (iso) => {
+  if (!iso) return "";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+};
+const mmss = (sec) => (sec ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}` : "");
+
+const I = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  idea: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/>',
+  review: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8.5 5 2.5-5 2.5z"/><path d="M8 21h8"/>',
+  channels: '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  back: '<path d="M19 12H5M11 18l-6-6 6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  film: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  play: '<path d="M8 5v14l11-7z"/>',
+};
+const icon = (n, extra = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n] || ""}</svg>`;
+
+const STATUS = {
+  queued: ["In queue", "chip-muted", false], created: ["Starting", "chip-gold", true], writing: ["Writing script", "chip-gold", true],
+  voice: ["Recording voice", "chip-gold", true], footage: ["Finding footage", "chip-gold", true], editing: ["Editing", "chip-gold", true],
+  thumbnail: ["Thumbnail", "chip-gold", true], shorts: ["Making Shorts", "chip-gold", true], ready: ["Ready", "chip-ok", false],
+  failed: ["Failed", "chip", false], needs_voice: ["Needs your voice", "chip-solid", false],
+};
+const BUSY = new Set(["queued", "created", "writing", "voice", "footage", "editing", "thumbnail", "shorts"]);
+function statusChip(p, light = false) {
+  if (p.status === "ready" && p.review === "approved") return `<span class="chip chip-ok">${icon("check", 'width="12" height="12"')}Approved</span>`;
+  if (p.status === "ready" && p.review === "rejected") return `<span class="chip chip-muted">Rejected</span>`;
+  const [label, cls, live] = STATUS[p.status] || [p.status, "chip-muted", false];
+  return `<span class="chip ${light && cls === "chip-muted" ? "chip-light" : cls}">${live ? '<span class="dot pulse"></span>' : ""}${esc(label)}</span>`;
+}
+
+// ---------------------------------------------------------------- state + router
+const state = { view: 0, authed: false, channels: [], styles: [], channel: localStorage.getItem("tp_channel") || "", timer: null, counts: {} };
+const currentChannel = () => state.channels.find((c) => c.id === state.channel) || state.channels[0];
+
+function poll(fn, ms = 4000) { clearInterval(state.timer); state.timer = setInterval(fn, ms); }
+function stopPoll() { clearInterval(state.timer); state.timer = null; }
+
+const routes = [
+  [/^#?\/?$/, viewStudio, "home"],
+  [/^#\/ideas$/, viewIdeas, "idea"],
+  [/^#\/review$/, viewReview, "review"],
+  [/^#\/p\/([\w.-]+)\/([\w.-]+)$/, viewProject, "review"],
+  [/^#\/channels$/, viewChannels, "channels"],
+  [/^#\/channels\/(new|[\w.-]+)$/, viewChannelEdit, "channels"],
+  [/^#\/settings$/, viewSettings, "settings"],
+];
+
+async function route() {
+  if (!state.authed) return;
+  stopPoll();
+  state.view++;
+  const hash = location.hash || "#/";
+  for (const [re, view, tab] of routes) {
+    const m = hash.match(re);
+    if (m) {
+      frame(tab);
+      try { await view(...m.slice(1)); } catch (e) { if (e.message !== "Please log in") $("#main").innerHTML = emptyState("info", "Something went wrong", esc(e.message)); }
+      window.scrollTo({ top: 0 });
+      return;
+    }
+  }
+  location.hash = "#/";
+}
+window.addEventListener("hashchange", route);
+
+function frame(tab) {
+  if (!$("#main")) {
+    app.innerHTML = `
+      <div class="shell">
+        <header class="topbar">
+          <a href="#/" class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24">${I.play}</svg></span>TubePilot</a>
+          <div class="topbar-right">
+            <select id="chan" class="select" style="width:auto;max-width:220px;height:38px;padding:6px 10px" aria-label="Channel"></select>
+          </div>
+        </header>
+        <main id="main"></main>
+      </div>
+      <nav class="dock" aria-label="Main">
+        ${[["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Review"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]]
+          .map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}" aria-label="${t}">${icon(ic)}<span class="tip">${t}</span></a>`).join("")}
+      </nav>`;
+    $("#chan").addEventListener("change", (e) => { state.channel = e.target.value; localStorage.setItem("tp_channel", state.channel); route(); });
+  }
+  $("#chan").innerHTML = state.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === currentChannel()?.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  $$(".dock a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+  $("#main").innerHTML = `<div class="skeleton" style="height:120px"></div>`;
+}
+
+function setBadge(n) {
+  const a = $('.dock a[data-tab="review"]');
+  if (!a) return;
+  a.querySelector(".badge")?.remove();
+  if (n > 0) a.insertAdjacentHTML("beforeend", `<span class="badge">${n}</span>`);
+}
+
+const emptyState = (ic, title, text, action = "") => `<div class="card empty fade-up">${icon(ic)}<h3>${title}</h3><p>${text}</p>${action ? `<div style="margin-top:16px">${action}</div>` : ""}</div>`;
+
+// ---------------------------------------------------------------- auth
+function renderAuth(setup) {
+  stopPoll();
+  app.innerHTML = `
+    <div class="auth">
+      <div class="card fade-up">
+        <span class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24">${I.play}</svg></span>TubePilot</span>
+        <h1>${setup ? "Create your password" : "Welcome back"}</h1>
+        <p class="muted">${setup ? "This protects your studio. Use at least 8 characters and keep it safe." : "Log in to your studio."}</p>
+        <form id="authf">
+          <label class="field">Password<input class="input" type="password" name="pw" autocomplete="${setup ? "new-password" : "current-password"}" required minlength="${setup ? 8 : 1}" autofocus></label>
+          ${setup ? '<label class="field">Repeat password<input class="input" type="password" name="pw2" autocomplete="new-password" required></label>' : ""}
+          <div class="error" id="autherr"></div>
+          <button class="btn btn-primary" type="submit">${setup ? "Create and enter" : "Log in"} ${icon("arrow")}</button>
+        </form>
+      </div>
+    </div>`;
+  $("#authf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target, err = $("#autherr");
+    if (setup && f.pw.value !== f.pw2.value) { err.textContent = "The passwords don't match."; return; }
+    try {
+      await api(setup ? "/api/setup" : "/api/login", { method: "POST", body: { password: f.pw.value } });
+      await boot();
+    } catch (x) { err.textContent = x.message; }
+  });
+}
+
+async function loadChannels() {
+  const d = await api("/api/channels");
+  state.channels = d.channels; state.styles = d.styles;
+  if (!state.channels.find((c) => c.id === state.channel)) state.channel = state.channels[0]?.id || "";
+}
+
+async function boot() {
+  const a = await api("/api/auth");
+  if (!a.logged_in) { state.authed = false; return renderAuth(a.setup_needed); }
+  state.authed = true;
+  app.innerHTML = "";
+  await loadChannels();
+  route();
+}
+
+// ---------------------------------------------------------------- Studio (overview)
+function projectCard(p) {
+  return `
+    <a class="card card-link pcard fade-up" href="#/p/${esc(p.channel)}/${esc(p.id)}">
+      <div class="pthumb">
+        ${p.thumbnail ? `<img src="${esc(p.thumbnail)}" alt="" loading="lazy">` : `<div class="placeholder">${icon(BUSY.has(p.status) ? "film" : "mic", 'width="34" height="34"')}</div>`}
+        ${statusChip(p, true)}
+        ${p.duration ? `<span class="dur">${mmss(p.duration)}</span>` : ""}
+      </div>
+      <div class="pbody">
+        <div class="ptitle">${esc(p.title)}</div>
+        <div class="pmeta">${BUSY.has(p.status) && p.detail ? esc(p.detail) + " · " : ""}${p.shorts ? `${p.shorts} Shorts · ` : ""}${p.voice_mode === "human" ? "Your voice · " : ""}${ago(p.created_at)}</div>
+        ${BUSY.has(p.status) && p.status !== "queued" ? '<div class="progress" style="margin-top:6px"></div>' : ""}
+      </div>
+    </a>`;
+}
+
+async function viewStudio() {
+  const ch = currentChannel();
+  if (!ch) return ($("#main").innerHTML = emptyState("channels", "No channel yet", "Create your first channel to start.", `<a class="btn btn-primary" href="#/channels/new">${icon("plus")}New channel</a>`));
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  $("#main").innerHTML = `
+    <div class="page-head fade-up">
+      <div><span class="kicker">Studio · ${esc(ch.name)}</span><h1>${greet}. What are we making?</h1>
+      <p>Type a topic. TubePilot plans the story, writes it, voices it, edits it, and makes the thumbnail and Shorts.</p></div>
+    </div>
+    <form class="card pad fade-up" id="newf">
+      <textarea class="textarea topic-input" name="topic" rows="2" maxlength="200" placeholder="e.g. Why your savings lose value every year" required></textarea>
+      <div class="row" style="margin-top:14px">
+        <div class="segmented" role="group" aria-label="Voice">
+          <button type="button" data-v="ai" class="${ch.voice_mode !== "human" ? "on" : ""}">${icon("bot")}AI voice</button>
+          <button type="button" data-v="human" class="${ch.voice_mode === "human" ? "on" : ""}">${icon("mic")}My voice</button>
+        </div>
+        <label class="check"><input type="checkbox" name="shorts" checked> Make ${ch.shorts_per_video} Shorts</label>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" type="submit">${icon("spark")}Make video</button>
+      </div>
+    </form>
+    <div class="grid grid-4 section" id="stats"></div>
+    <div id="workerline" class="muted small" style="margin-top:12px"></div>
+    <section class="section"><div class="section-title">Recent videos <a class="link small" href="#/review">See all</a></div><div class="grid grid-3" id="plist"></div></section>`;
+
+  let voice = ch.voice_mode === "human" ? "human" : "ai";
+  $$("#newf .segmented button").forEach((b) => b.addEventListener("click", () => { voice = b.dataset.v; $$("#newf .segmented button").forEach((x) => x.classList.toggle("on", x === b)); }));
+  $("#newf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, make_shorts: e.target.shorts.checked } });
+      toast(voice === "human" ? "Writing the script. You'll record it next." : "Started. You can leave this page.");
+      e.target.topic.value = "";
+      load();
+    } catch (x) { toast(x.message, true); } finally { btn.disabled = false; }
+  });
+
+  const me = state.view;
+  async function load() {
+    const d = await api(`/api/overview?channel=${encodeURIComponent(ch.id)}`);
+    if (me !== state.view) return;
+    const c = d.counts;
+    setBadge(c.ready + c.needs_voice);
+    $("#stats").innerHTML = [["Ready to review", c.ready], ["In progress", c.working], ["Need your voice", c.needs_voice], ["Approved", c.approved]]
+      .map(([l, n]) => `<div class="card stat fade-up"><span class="mini-bar"></span><div class="num">${n}</div><div class="label">${l}</div></div>`).join("");
+    $("#workerline").textContent = d.worker.current ? `Rendering now · ${d.worker.queued} waiting in queue` : d.worker.queued ? `${d.worker.queued} waiting in queue` : "";
+    $("#plist").innerHTML = d.projects.length ? d.projects.slice(0, 9).map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("film", "No videos yet", "Type a topic above, or pick one from Ideas.")}</div>`;
+    if (!d.projects.some((p) => BUSY.has(p.status))) stopPoll();
+    else if (!state.timer) poll(load);
+  }
+  await load();
+  poll(load);
+}
+
+// ---------------------------------------------------------------- Ideas
+async function viewIdeas() {
+  const ch = currentChannel();
+  if (!ch) return (location.hash = "#/channels/new");
+  $("#main").innerHTML = `
+    <div class="page-head fade-up">
+      <div><span class="kicker">Ideas · ${esc(ch.name)}</span><h1>Video ideas</h1><p>Generate ideas with AI or add your own. One tap turns an idea into a video.</p></div>
+      <button class="btn btn-primary" id="gen">${icon("spark")}Generate 10 ideas</button>
+    </div>
+    <form class="card pad fade-up row" id="addf" style="flex-wrap:nowrap">
+      <input class="input" name="topic" placeholder="Add your own idea…" maxlength="160" required>
+      <button class="btn btn-outline" type="submit">${icon("plus")}Add</button>
+    </form>
+    <div class="card section list" id="ilist"></div>`;
+
+  const draw = (ideas) => {
+    $("#ilist").innerHTML = ideas.length
+      ? ideas.map((i) => `
+        <div class="list-item ${i.status === "used" ? "used" : ""}">
+          <div class="score ${i.score >= 8 ? "hi" : ""}" title="AI score">${i.score ?? "–"}</div>
+          <div class="grow"><div class="idea-topic">${esc(i.topic)}</div>${i.angle ? `<div class="idea-angle">${esc(i.angle)}</div>` : ""}</div>
+          ${i.status === "used" ? `<a class="btn btn-ghost btn-sm" href="#/p/${esc(ch.id)}/${esc(i.project)}">Open</a>` : `<button class="btn btn-outline btn-sm" data-make="${esc(i.id)}">${icon("play")}<span class="hide-sm">Make video</span></button>`}
+          <button class="btn btn-ghost btn-sm" data-del="${esc(i.id)}" aria-label="Delete idea">${icon("trash")}</button>
+        </div>`).join("")
+      : emptyState("idea", "No ideas yet", "Press “Generate 10 ideas” and the AI will suggest topics with a strong hook.");
+    $$("[data-make]").forEach((b) => b.addEventListener("click", async () => {
+      const idea = ideas.find((i) => i.id === b.dataset.make);
+      b.disabled = true;
+      try {
+        const p = await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: idea.topic + (idea.angle ? `. Angle: ${idea.angle}` : ""), idea_id: idea.id } });
+        toast("Started making this video.");
+        location.hash = `#/p/${p.channel}/${p.id}`;
+      } catch (x) { toast(x.message, true); b.disabled = false; }
+    }));
+    $$("[data-del]").forEach((b) => b.addEventListener("click", async () => draw((await api(`/api/ideas/${ch.id}/${b.dataset.del}`, { method: "DELETE" })).ideas)));
+  };
+  draw((await api(`/api/ideas/${ch.id}`)).ideas);
+
+  $("#gen").addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true; b.innerHTML = `${icon("spark")}Thinking…`;
+    try { const d = await api(`/api/ideas/${ch.id}/generate`, { method: "POST" }); draw(d.ideas); toast(`${d.added} new ideas added.`); }
+    catch (x) { toast(x.message, true); }
+    finally { b.disabled = false; b.innerHTML = `${icon("spark")}Generate 10 ideas`; }
+  });
+  $("#addf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    draw((await api(`/api/ideas/${ch.id}`, { method: "POST", body: { topic: e.target.topic.value } })).ideas);
+    e.target.reset();
+  });
+}
+
+// ---------------------------------------------------------------- Review list
+async function viewReview() {
+  const ch = currentChannel();
+  let filter = sessionStorage.getItem("tp_filter") || "todo";
+  $("#main").innerHTML = `
+    <div class="page-head fade-up"><div><span class="kicker">Review · ${esc(ch?.name || "")}</span><h1>Your videos</h1><p>Nothing goes public until you approve it.</p></div></div>
+    <div class="tabs" id="ftabs"></div><div class="grid grid-3" id="rlist"></div>`;
+  const d = await api(`/api/overview?channel=${encodeURIComponent(ch?.id || "")}`);
+  const groups = {
+    todo: ["To review", (p) => (p.status === "ready" && p.review === "pending") || p.status === "needs_voice"],
+    working: ["In progress", (p) => BUSY.has(p.status)],
+    approved: ["Approved", (p) => p.review === "approved"],
+    rejected: ["Rejected", (p) => p.review === "rejected"],
+    failed: ["Failed", (p) => p.status === "failed"],
+    all: ["All", () => true],
+  };
+  const draw = () => {
+    $("#ftabs").innerHTML = Object.entries(groups).map(([k, [l, f]]) => `<button class="${k === filter ? "on" : ""}" data-f="${k}">${l}<span class="count">${d.projects.filter(f).length}</span></button>`).join("");
+    $$("#ftabs button").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.f; sessionStorage.setItem("tp_filter", filter); draw(); }));
+    const items = d.projects.filter(groups[filter][1]);
+    $("#rlist").innerHTML = items.length ? items.map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("review", "Nothing here", "Videos show up here as they are made.")}</div>`;
+  };
+  draw();
+}
+
+// ---------------------------------------------------------------- Project
+async function viewProject(cid, pid) {
+  const me = state.view;
+  const live = () => me === state.view;
+  let tab = "video";
+  let d = await api(`/api/projects/${cid}/${pid}`);
+  const recorder = { rec: null, chunks: [], scene: null, t0: 0, tick: null, stream: null };
+
+  const draw = () => {
+    if (!live()) return;
+    const p = d.project, s = d.summary;
+    const busy = BUSY.has(p.status);
+    const tabs = [["video", "Video"], ["shorts", `Shorts${d.media.shorts.length ? ` <span class="count">${d.media.shorts.length}</span>` : ""}`], ["thumb", "Thumbnail"], ["script", "Script"], ["voice", "Voice"]];
+    if (p.status === "needs_voice" && tab === "video") tab = "voice";
+    $("#main").innerHTML = `
+      <a class="btn btn-ghost btn-sm" href="#/review" style="margin-bottom:14px">${icon("back")}All videos</a>
+      <div class="page-head fade-up">
+        <div style="max-width:780px"><div class="row" style="margin-bottom:10px">${statusChip(s)}<span class="muted small">${esc(p.style || "")} style · ${p.voice_mode === "human" ? "your voice" : "AI voice"} · ${ago(p.created_at)}</span></div>
+        <h1 style="font-size:clamp(24px,3.2vw,34px)">${esc(p.title || p.topic)}</h1></div>
+      </div>
+      ${busy ? `<div class="card pad fade-up" style="margin-bottom:20px"><div class="row" style="justify-content:space-between"><strong>${esc((STATUS[p.status] || [p.status])[0])}</strong><span class="muted small">${esc(p.detail || "")}</span></div><div class="progress" style="margin-top:12px"></div></div>` : ""}
+      ${p.status === "failed" ? `<div class="banner fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>This render failed</strong><span class="small">${esc(p.detail || "")}</span></div><button class="btn btn-primary btn-sm" id="retry">${icon("refresh")}Try again</button></div>` : ""}
+      ${p.status === "needs_voice" ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("mic")}<div><strong>Your turn: record the voice-over</strong><span class="small">Record each scene below (or upload files). When every scene has a tick, press “Continue”.</span></div></div>` : ""}
+      <div class="split">
+        <div>
+          <div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div>
+          <div id="tabbody"></div>
+        </div>
+        <aside class="stack">${sidePanel()}</aside>
+      </div>`;
+    $$(".tabs button[data-t]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.t; draw(); }));
+    $("#tabbody").innerHTML = tabBody();
+    bind();
+  };
+
+  const sidePanel = () => {
+    const p = d.project;
+    const title = p.title || "", desc = p.description || "", tags = (p.tags || []).join(", ");
+    const ready = p.status === "ready";
+    return `
+      <div class="card pad fade-up">
+        <h3 style="margin-bottom:14px">Publishing details</h3>
+        <form id="metaf" class="stack">
+          <label class="field">Title<input class="input" name="title" value="${esc(title)}" maxlength="100"><span class="counter" id="tcount"></span></label>
+          <label class="field">Description<textarea class="textarea" name="description" rows="7">${esc(desc)}</textarea></label>
+          <label class="field">Tags <span class="hint">separated by commas</span><input class="input" name="tags" value="${esc(tags)}"></label>
+          <button class="btn btn-outline btn-sm" type="submit">Save details</button>
+        </form>
+      </div>
+      <div class="card pad fade-up">
+        <h3 style="margin-bottom:6px">Your decision</h3>
+        <p class="muted small" style="margin-bottom:14px">${ready ? "Watch it first. Approved videos will be published in phase 4." : "Available once the video is ready."}</p>
+        <div class="row">
+          <button class="btn ${p.review === "approved" ? "btn-ok" : "btn-primary"} btn-sm" data-review="approved" ${ready ? "" : "disabled"}>${icon("check")}${p.review === "approved" ? "Approved" : "Approve"}</button>
+          <button class="btn btn-outline btn-sm" data-review="rejected" ${ready ? "" : "disabled"}>${icon("x")}${p.review === "rejected" ? "Rejected" : "Reject"}</button>
+        </div>
+      </div>
+      <div class="card pad fade-up stack">
+        <h3>More</h3>
+        ${d.media.video ? `<a class="link small" href="${esc(d.media.video)}" download>${icon("download", 'width="14" height="14" style="display:inline;vertical-align:-2px"')} Download video</a>` : ""}
+        <button class="btn btn-outline btn-sm" id="fresh" ${BUSY.has(p.status) ? "disabled" : ""}>${icon("refresh")}Edit again from scratch</button>
+        <button class="btn btn-danger btn-sm" id="del" ${BUSY.has(p.status) && p.status !== "queued" ? "disabled" : ""}>${icon("trash")}Delete video</button>
+      </div>`;
+  };
+
+  const tabBody = () => {
+    const m = d.media, sc = d.script, p = d.project;
+    if (tab === "video") return m.video ? `<div class="player fade-up"><video src="${esc(m.video)}" poster="${esc(m.thumbnail || "")}" controls preload="metadata" playsinline></video></div>` + chaptersBlock() : emptyState("film", "Not ready yet", "The video appears here as soon as it is edited.");
+    if (tab === "shorts") return m.shorts.length ? `<div class="shorts-row">${m.shorts.map((x) => `<div class="short fade-up"><video src="${esc(x.url)}" controls preload="metadata" playsinline></video><div class="t">${esc(x.title)}</div></div>`).join("")}</div>` : emptyState("film", "No Shorts yet", "Shorts are cut from the strongest parts after the main video.");
+    if (tab === "thumb") return m.thumbnail ? `<div class="player fade-up"><img src="${esc(m.thumbnail)}" alt="Thumbnail" style="width:100%"></div><p class="small muted" style="margin-top:10px"><a class="link" href="${esc(m.thumbnail)}" download>Download thumbnail</a></p>` : emptyState("film", "No thumbnail yet", "");
+    if (tab === "script") {
+      if (!sc) return emptyState("idea", "Script not written yet", "");
+      const o = sc.outline || {};
+      return `
+        ${o.best_hook ? `<div class="card hook-card fade-up" style="margin-bottom:16px"><span class="kicker">The hook</span><div class="q">${esc(o.best_hook)}</div>${o.core_question ? `<p class="muted small" style="margin-top:8px">Core question: ${esc(o.core_question)}</p>` : ""}</div>` : ""}
+        <div class="card fade-up">${sc.scenes.map((x, i) => `
+          <div class="scene"><div class="scene-n">${i + 1}</div><div>
+            ${x.chapter ? `<div class="kicker" style="margin-bottom:4px">${esc(x.chapter)}</div>` : ""}
+            <div class="scene-text">${esc(x.narration)}</div>
+            <div class="scene-meta">${x.beat ? `<span class="chip">${esc(x.beat)}</span>` : ""}${x.graphic?.type ? `<span class="chip chip-gold">${esc(x.graphic.type)}${x.graphic.value ? ": " + esc(x.graphic.value) : ""}</span>` : ""}${(x.visuals || []).map((v) => `<span class="chip chip-muted">${esc(v)}</span>`).join("")}</div>
+          </div></div>`).join("")}</div>`;
+    }
+    if (tab === "voice") return voiceTab();
+    return "";
+  };
+
+  const chaptersBlock = () => {
+    const ch = d.project.chapters || [];
+    if (ch.length < 2) return "";
+    return `<div class="card pad fade-up" style="margin-top:16px"><h3 style="margin-bottom:10px">Chapters</h3>${ch.map((c) => `<button class="btn btn-ghost btn-sm" data-seek="${c.t}"><strong style="font-variant-numeric:tabular-nums">${mmss(c.t) || "0:00"}</strong>&nbsp; ${esc(c.title)}</button>`).join("")}</div>`;
+  };
+
+  const voiceTab = () => {
+    const p = d.project, sc = d.script;
+    if (p.voice_mode !== "human") {
+      return `<div class="card pad fade-up"><h3>This video uses the AI voice</h3><p class="muted" style="margin:6px 0 16px">Want to use your own voice instead? You'll get the script to read, scene by scene. Your recordings are cleaned up automatically.</p>
+        <button class="btn btn-primary" id="tohuman" ${BUSY.has(p.status) && p.status !== "queued" ? "disabled" : ""}>${icon("mic")}Use my voice</button></div>`;
+    }
+    if (!sc) return emptyState("mic", "The script is being written", "Your scenes to record will appear here in a moment.");
+    const done = d.voice.filter((v) => v.file).length, total = d.voice.length;
+    const secure = window.isSecureContext;
+    return `
+      <div class="card pad fade-up" style="margin-bottom:16px">
+        <div class="row"><div class="grow"><h3>${done} of ${total} scenes recorded</h3><p class="muted small">Quiet room, phone or headset mic close to your mouth, calm and confident. A slip is fine: pause and repeat the line.</p></div>
+        <button class="btn btn-primary" id="cont" ${done === total && !BUSY.has(p.status) ? "" : "disabled"}>${icon("arrow")}Continue</button></div>
+        ${secure ? "" : `<div class="banner gold" style="margin-top:14px">${icon("info")}<div class="small">Recording in the browser needs a secure (https) address. Until that is set up, use “Upload” to send recordings from your phone's voice recorder.</div></div>`}
+        ${p.status !== "needs_voice" ? `<div class="row" style="margin-top:14px"><button class="btn btn-ghost btn-sm" id="toai">${icon("bot")}Switch back to AI voice</button></div>` : ""}
+      </div>
+      <div class="card fade-up">${sc.scenes.map((x, i) => {
+        const v = d.voice[i];
+        return `<div class="voice-row" data-scene="${i + 1}">
+          <div class="scene-n">${i + 1}</div>
+          <div><div class="scene-text">${esc(x.narration)}</div>${v.file ? `<audio src="${esc(v.file)}" controls preload="none"></audio>` : ""}</div>
+          <div class="voice-actions">
+            ${v.file ? `<span class="done-tick">${icon("check")}Done</span>` : ""}
+            <span class="timer hidden"></span>
+            ${secure ? `<button class="btn btn-rec btn-sm" data-rec="${i + 1}">${icon("mic")}${v.file ? "Redo" : "Record"}</button>` : ""}
+            <label class="btn btn-outline btn-sm" title="Upload a recording">${icon("upload")}<span class="hide-sm">Upload</span><input type="file" accept="audio/*" data-up="${i + 1}" hidden></label>
+          </div></div>`;
+      }).join("")}</div>`;
+  };
+
+  async function refresh() { d = await api(`/api/projects/${cid}/${pid}`); draw(); if (!BUSY.has(d.project.status)) stopPoll(); }
+
+  async function upload(scene, blob, name) {
+    const fd = new FormData();
+    fd.append("file", blob, name);
+    await api(`/api/projects/${cid}/${pid}/voice/${scene}`, { method: "POST", body: fd });
+    toast(`Scene ${scene} saved.`);
+    d = await api(`/api/projects/${cid}/${pid}`);
+    draw();
+  }
+
+  async function startRec(scene, btn) {
+    if (recorder.rec) { recorder.rec.stop(); return; }
+    try {
+      recorder.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch { toast("Microphone permission was blocked.", true); return; }
+    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
+    const rec = new MediaRecorder(recorder.stream, type ? { mimeType: type } : {});
+    recorder.rec = rec; recorder.chunks = []; recorder.scene = scene; recorder.t0 = Date.now();
+    const timer = btn.parentElement.querySelector(".timer");
+    timer.classList.remove("hidden");
+    recorder.tick = setInterval(() => { const s = Math.floor((Date.now() - recorder.t0) / 1000); timer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 250);
+    btn.classList.add("recording"); btn.innerHTML = `${icon("stop")}Stop`;
+    $$("[data-rec]").forEach((b) => { if (b !== btn) b.disabled = true; });
+    rec.ondataavailable = (e) => e.data.size && recorder.chunks.push(e.data);
+    rec.onstop = async () => {
+      clearInterval(recorder.tick);
+      recorder.stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(recorder.chunks, { type: rec.mimeType || "audio/webm" });
+      recorder.rec = null;
+      const ext = (rec.mimeType || "").includes("mp4") ? "m4a" : "webm";
+      if (blob.size < 2000) { toast("That recording was empty. Try again.", true); draw(); return; }
+      try { await upload(scene, blob, `scene.${ext}`); } catch (x) { toast(x.message, true); draw(); }
+    };
+    rec.start(500);
+  }
+
+  function bind() {
+    const tf = $("#metaf");
+    const count = () => { const n = tf.title.value.length; const c = $("#tcount"); c.textContent = `${n}/100`; c.classList.toggle("over", n > 70); };
+    tf.title.addEventListener("input", count); count();
+    tf.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api(`/api/projects/${cid}/${pid}`, { method: "PATCH", body: { title: tf.title.value, description: tf.description.value, tags: tf.tags.value.split(",") } });
+        toast("Details saved.");
+      } catch (x) { toast(x.message, true); }
+    });
+    $$("[data-review]").forEach((b) => b.addEventListener("click", async () => {
+      const val = d.project.review === b.dataset.review ? "pending" : b.dataset.review;
+      await api(`/api/projects/${cid}/${pid}`, { method: "PATCH", body: { review: val } });
+      toast(val === "approved" ? "Approved." : val === "rejected" ? "Rejected." : "Back to review.");
+      refresh();
+    }));
+    $("#retry")?.addEventListener("click", async () => { await api(`/api/projects/${cid}/${pid}/render`, { method: "POST" }); toast("Trying again."); refresh(); poll(refresh); });
+    $("#fresh")?.addEventListener("click", async () => {
+      if (!confirm("Edit this video again from scratch? The script, voice and footage are kept.")) return;
+      try { await api(`/api/projects/${cid}/${pid}/render?fresh=true`, { method: "POST" }); toast("Queued for a fresh edit."); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }
+    });
+    $("#del")?.addEventListener("click", async () => {
+      if (!confirm("Delete this video and all its files? This can't be undone.")) return;
+      try { await api(`/api/projects/${cid}/${pid}`, { method: "DELETE" }); toast("Deleted."); location.hash = "#/review"; } catch (x) { toast(x.message, true); }
+    });
+    $$("[data-seek]").forEach((b) => b.addEventListener("click", () => { const v = $(".player video"); v.currentTime = +b.dataset.seek; v.play(); }));
+    $("#tohuman")?.addEventListener("click", async () => {
+      if (!confirm("Switch to your own voice? The current edit is replaced once you've recorded every scene.")) return;
+      try { await api(`/api/projects/${cid}/${pid}/voice-mode?mode=human`, { method: "POST" }); tab = "voice"; toast("Getting your script ready…"); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }
+    });
+    $("#toai")?.addEventListener("click", async () => {
+      if (!confirm("Go back to the AI voice? Your recordings stay saved.")) return;
+      try { await api(`/api/projects/${cid}/${pid}/voice-mode?mode=ai`, { method: "POST" }); toast("Switching to the AI voice."); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }
+    });
+    $("#cont")?.addEventListener("click", async () => {
+      try { await api(`/api/projects/${cid}/${pid}/render`, { method: "POST" }); tab = "video"; toast("Editing your video now."); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }
+    });
+    $$("[data-rec]").forEach((b) => b.addEventListener("click", () => startRec(+b.dataset.rec, b)));
+    $$("[data-up]").forEach((inp) => inp.addEventListener("change", async () => {
+      const f = inp.files[0];
+      if (f) { try { await upload(+inp.dataset.up, f, f.name); } catch (x) { toast(x.message, true); } }
+    }));
+  }
+
+  draw();
+  if (BUSY.has(d.project.status)) poll(async () => { if (!recorder.rec) await refresh(); });
+}
+
+// ---------------------------------------------------------------- Channels
+async function viewChannels() {
+  await loadChannels();
+  frame("channels");
+  $("#main").innerHTML = `
+    <div class="page-head fade-up"><div><span class="kicker">Channels</span><h1>Your channels</h1><p>Each channel has its own topic, audience, tone, voice and editing style. Add one for any niche.</p></div>
+    <a class="btn btn-primary" href="#/channels/new">${icon("plus")}New channel</a></div>
+    <div class="grid grid-3">${state.channels.map((c) => `
+      <a class="card card-link pad fade-up" href="#/channels/${esc(c.id)}">
+        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="chip">${esc(c.style)}</span><span class="chip chip-gold">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span></div>
+        <h3>${esc(c.name)}</h3><p class="muted small" style="margin-top:4px">${esc(c.niche)}</p>
+        <p class="small" style="margin-top:12px;color:var(--text-2)">${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each</p>
+      </a>`).join("")}</div>`;
+}
+
+async function viewChannelEdit(cid) {
+  const isNew = cid === "new";
+  const c = isNew
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", seed_keywords: [] }
+    : state.channels.find((x) => x.id === cid);
+  if (!c) return (location.hash = "#/channels");
+  const opt = (vals, cur) => vals.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("");
+  $("#main").innerHTML = `
+    <a class="btn btn-ghost btn-sm" href="#/channels" style="margin-bottom:14px">${icon("back")}Channels</a>
+    <div class="page-head fade-up"><div><span class="kicker">${isNew ? "New channel" : "Edit channel"}</span><h1>${isNew ? "Create a channel" : esc(c.name)}</h1></div></div>
+    <form class="card pad fade-up" id="chf">
+      <div class="form-grid">
+        <label class="field">Channel name<input class="input" name="name" value="${esc(c.name)}" required maxlength="60"></label>
+        <label class="field">Language<input class="input" name="language" value="${esc(c.language)}" maxlength="10"><span class="hint">e.g. en, hi, ur</span></label>
+        <label class="field full">Niche<input class="input" name="niche" value="${esc(c.niche)}" required placeholder="e.g. Money, economics and financial history explained simply"></label>
+        <label class="field full">Audience<input class="input" name="audience" value="${esc(c.audience)}" placeholder="Who watches, and what they want"></label>
+        <label class="field full">Tone<textarea class="textarea" name="tone" rows="3">${esc(c.tone)}</textarea></label>
+        <label class="field full">Rules for the writer <span class="hint">one per line, e.g. "Never give investment advice"</span><textarea class="textarea" name="rules" rows="4">${esc((c.rules || []).join("\n"))}</textarea></label>
+        <label class="field">Editing style<select class="select" name="style">${opt([["documentary", "Documentary: story explainers"], ["punchy", "Punchy: fast business style"]], c.style)}</select></label>
+        <label class="field">Voice<select class="select" name="voice_mode">${opt([["ai", "AI voice (automatic)"], ["human", "My voice (I record)"]], c.voice_mode)}</select></label>
+        <label class="field">AI voice name<input class="input" name="voice" value="${esc(c.voice)}"><span class="hint">e.g. en-US-AndrewMultilingualNeural, en-GB-RyanNeural, en-IN-PrabhatNeural</span></label>
+        <label class="field">Voice speed<input class="input" name="voice_rate" value="${esc(c.voice_rate)}"><span class="hint">e.g. +5% or -5%</span></label>
+        <label class="field">Video length (minutes)<input class="input" type="number" name="target_minutes" value="${c.target_minutes}" min="1" max="30" step="0.5"></label>
+        <label class="field">Shorts per video<input class="input" type="number" name="shorts_per_video" value="${c.shorts_per_video}" min="0" max="6"></label>
+        <label class="field">Accent colour<input class="input" type="color" name="accent_color" value="${esc(c.accent_color)}" style="height:44px;padding:4px"></label>
+        <label class="field">Music volume<input class="input" type="number" name="music_volume" value="${c.music_volume}" min="0" max="0.5" step="0.01"></label>
+        <label class="field full">Description footer <span class="hint">added to every description</span><textarea class="textarea" name="description_footer" rows="2">${esc(c.description_footer)}</textarea></label>
+        <label class="field full">Research keywords <span class="hint">one per line, used in phase 3</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
+      </div>
+      <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button></div>
+    </form>`;
+  $("#chf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target, lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
+    const body = {
+      ...c, name: f.name.value, language: f.language.value, niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
+      rules: lines(f.rules.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
+      target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
+      music_volume: +f.music_volume.value, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
+    };
+    if (isNew) delete body.id;
+    try {
+      const saved = await api(isNew ? "/api/channels" : `/api/channels/${cid}`, { method: isNew ? "POST" : "PUT", body });
+      toast(isNew ? "Channel created." : "Saved.");
+      state.channel = saved.id; localStorage.setItem("tp_channel", saved.id);
+      await loadChannels();
+      location.hash = "#/channels";
+    } catch (x) { toast(x.message, true); }
+  });
+}
+
+// ---------------------------------------------------------------- Settings
+async function viewSettings() {
+  const [s, sys] = await Promise.all([api("/api/settings"), api("/api/system")]);
+  const K = [
+    ["GEMINI_API_KEY", "Gemini (AI writer)", "https://aistudio.google.com/apikey", true],
+    ["PEXELS_API_KEY", "Pexels (stock footage)", "https://www.pexels.com/api/", true],
+    ["GROQ_API_KEY", "Groq (backup AI writer)", "https://console.groq.com/keys", false],
+    ["PIXABAY_API_KEY", "Pixabay (more footage)", "https://pixabay.com/api/docs/", false],
+    ["YOUTUBE_API_KEY", "YouTube Data API (research)", "https://console.cloud.google.com/apis/library/youtube.googleapis.com", false],
+  ];
+  $("#main").innerHTML = `
+    <div class="page-head fade-up"><div><span class="kicker">Settings</span><h1>Settings</h1><p>Free keys, system health and your password.</p></div></div>
+    <div class="split">
+      <div class="stack">
+        <form class="card pad fade-up" id="keyf">
+          <h3>Free API keys</h3><p class="muted small" style="margin:4px 0 18px">Keys are stored only on your server. Saved keys show their last 4 characters.</p>
+          <div class="stack">${K.map(([k, l, url, req]) => `
+            <label class="field"><span class="row" style="gap:8px">${l} ${req ? '<span class="chip" style="height:20px">needed</span>' : '<span class="hint">optional</span>'}</span>
+              <div class="row" style="flex-wrap:nowrap"><input class="input" type="password" name="${k}" placeholder="${esc(s.keys[k].value || "Paste key here")}" autocomplete="off">
+              ${s.keys[k].set ? `<button type="button" class="btn btn-ghost btn-sm" data-clear="${k}" title="Remove">${icon("trash")}</button>` : ""}</div>
+              <a class="hint link" href="${url}" target="_blank" rel="noopener">Get a free key →</a></label>`).join("")}
+            <label class="field">AI provider<select class="select" name="LLM_PROVIDER">${["auto", "gemini", "groq", "ollama"].map((v) => `<option ${s.keys.LLM_PROVIDER.value === v ? "selected" : ""}>${v}</option>`).join("")}</select><span class="hint">auto = Gemini first, Groq as backup</span></label>
+          </div>
+          <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save keys</button><button class="btn btn-outline" type="button" id="testai">${icon("spark")}Test AI</button><span class="small muted" id="testres"></span></div>
+        </form>
+        <form class="card pad fade-up" id="pwf">
+          <h3>Change password</h3>
+          <div class="form-grid" style="margin-top:14px">
+            <label class="field">Current password<input class="input" type="password" name="current" required autocomplete="current-password"></label>
+            <label class="field">New password<input class="input" type="password" name="new" minlength="8" required autocomplete="new-password"></label>
+          </div>
+          <div class="row" style="margin-top:16px"><button class="btn btn-outline" type="submit">Change password</button></div>
+        </form>
+      </div>
+      <aside class="stack">
+        <div class="card pad fade-up"><h3 style="margin-bottom:8px">System check</h3>${sys.checks.map((c) => `
+          <div class="check-row"><span class="tick ${c.ok ? "ok" : c.required ? "no" : "opt"}">${icon(c.ok ? "check" : "x")}</span><span class="grow small">${esc(c.name)}</span>${!c.ok && !c.required ? '<span class="hint small muted">optional</span>' : ""}</div>`).join("")}
+          <p class="small muted" style="margin-top:12px">Disk: ${sys.disk.free_gb} GB free of ${sys.disk.total_gb} GB · v${esc(sys.version)}</p></div>
+        <div class="card pad fade-up"><h3>Session</h3><p class="muted small" style="margin:4px 0 14px">Log out of this device.</p><button class="btn btn-outline btn-sm" id="logout">${icon("logout")}Log out</button></div>
+      </aside>
+    </div>`;
+  $("#keyf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const keys = {};
+    K.forEach(([k]) => { const v = e.target[k].value.trim(); if (v) keys[k] = v; });
+    keys.LLM_PROVIDER = e.target.LLM_PROVIDER.value;
+    try { await api("/api/settings", { method: "PUT", body: { keys } }); toast("Keys saved."); viewSettings(); } catch (x) { toast(x.message, true); }
+  });
+  $$("[data-clear]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Remove this key?")) return;
+    await api("/api/settings", { method: "PUT", body: { keys: { [b.dataset.clear]: null } } });
+    toast("Key removed."); viewSettings();
+  }));
+  $("#testai").addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true; $("#testres").textContent = "Testing…";
+    const r = await api("/api/system/test-ai", { method: "POST" });
+    $("#testres").textContent = r.message; $("#testres").style.color = r.ok ? "var(--ok)" : "var(--accent)";
+    e.currentTarget.disabled = false;
+  });
+  $("#pwf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try { await api("/api/password", { method: "POST", body: { current: e.target.current.value, new: e.target.new.value } }); toast("Password changed. Other devices were logged out."); e.target.reset(); }
+    catch (x) { toast(x.message, true); }
+  });
+  $("#logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }); location.hash = "#/"; boot(); });
+}
+
+boot().catch((e) => { app.innerHTML = `<div class="auth"><div class="card pad">Can't reach the server: ${esc(e.message)}</div></div>`; });
