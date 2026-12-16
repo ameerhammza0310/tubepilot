@@ -52,3 +52,17 @@ def has_video_stream(path: Path) -> bool:
 # Shared encoder settings so segments can be joined without re-encoding.
 FPS = 30
 VIDEO_ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+
+
+def make_preview(src: Path, dst: Path, height: int = 720) -> Path:
+    """A light copy for watching in the browser (about 2 Mbit/s instead of 6-10).
+    The full-quality file is still what gets downloaded and published."""
+    tmp = dst.with_suffix(".tmp.mp4")
+    run([
+        "-i", str(src),
+        "-vf", f"scale=-2:{height}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+        "-maxrate", "2500k", "-bufsize", "5000k", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(tmp),
+    ])
+    tmp.replace(dst)
+    return dst

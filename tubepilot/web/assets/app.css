@@ -275,3 +275,6 @@ label.field .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
   .pub-row { flex-wrap: wrap; }
   .pub-row .grow { min-width: 60%; }
 }
+.dl-row { margin-top: 12px; gap: 12px; align-items: center; flex-wrap: wrap; }
+.dl-row .small { flex: 1; min-width: 200px; }
+.short .btn { margin-top: 8px; width: 100%; justify-content: center; }

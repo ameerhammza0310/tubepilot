@@ -10,6 +10,7 @@ import hmac
 import logging
 import secrets
 import shutil
+import threading
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -23,7 +24,7 @@ from pydantic import BaseModel
 from . import __version__, publish, store
 from .config import (
     EDITABLE_KEYS, OWNER, Settings, account_exists, data_root, list_accounts, migrate_legacy_layout,
-    read_account, read_system, write_account, write_system,
+    read_account, read_system, slugify, write_account, write_system,
 )
 from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available, write_teleprompter
 from .pipeline import Project, new_project
@@ -277,10 +278,37 @@ def create_project(body: NewProject, aid: str = Depends(account)):
     return _summary(p.data)
 
 
+_previews_tried: set[str] = set()  # one attempt per video per server start
+
+
+def _backfill_preview(d: Path, data: dict):
+    """Videos made before previews existed get one, built once in the background."""
+    out = data.get("outputs", {})
+    key = str(d)
+    if not out.get("video") or out.get("preview") or data.get("status") != "ready" or key in _previews_tried:
+        return
+    _previews_tried.add(key)
+
+    def go():
+        try:
+            from .media_tools import make_preview
+            make_preview(d / out["video"], d / "preview.mp4")
+            pr = Project(d)
+            if pr.data.get("outputs", {}).get("video") == out["video"]:
+                pr.data["outputs"]["preview"] = "preview.mp4"
+                pr.save()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Preview for %s failed: %s", d.name, e)
+
+    threading.Thread(target=go, daemon=True).start()
+
+
 @app.get("/api/projects/{channel}/{pid}")
 def get_project(channel: str, pid: str, aid: str = Depends(account)):
     d = _dir(aid, channel, pid)
     data = store.read_project(d)
+    if data:
+        _backfill_preview(d, data)
     script = None
     sf = d / "script.json"
     if sf.exists():
@@ -296,6 +324,7 @@ def get_project(channel: str, pid: str, aid: str = Depends(account)):
     v = data.get("updated_at", "")
     media = {
         "video": base + out["video"] + f"?v={v}" if out.get("video") else None,
+        "preview": base + out["preview"] + f"?v={v}" if out.get("preview") and (d / out["preview"]).exists() else None,
         "thumbnail": base + out["thumbnail"] + f"?v={v}" if out.get("thumbnail") else None,
         "shorts": [{**s, "url": base + s["file"] + f"?v={v}"} for s in out.get("shorts", [])],
     }
@@ -399,15 +428,19 @@ def remove_project(channel: str, pid: str, aid: str = Depends(account)):
 
 
 @app.get("/media/{channel}/{pid}/{path:path}")
-def media(channel: str, pid: str, path: str, aid: str = Depends(account)):
+def media(channel: str, pid: str, path: str, download: int = 0, aid: str = Depends(account)):
     d = _dir(aid, channel, pid)
     parts = Path(path).parts
-    allowed = (len(parts) == 1 and (parts[0] in ("video.mp4", "thumbnail.jpg", "teleprompter.txt") or (parts[0].startswith("short_") and parts[0].endswith(".mp4")))) or (
+    allowed = (len(parts) == 1 and (parts[0] in ("video.mp4", "preview.mp4", "thumbnail.jpg", "teleprompter.txt") or (parts[0].startswith("short_") and parts[0].endswith(".mp4")))) or (
         len(parts) == 2 and parts[0] == "voice_in" and store.SAFE.match(parts[1])
     )
     f = (d / path).resolve()
     if not allowed or not f.is_file() or d.resolve() not in f.parents:
         raise HTTPException(404, "Not found")
+    if download:  # "Save as" with a readable name, e.g. why-inflation-happens-short-2.mp4
+        title = (store.read_project(d) or {}).get("title") or pid
+        stem = slugify(title, 70) + ("" if parts[0] == "video.mp4" else "-" + Path(parts[-1]).stem.replace("_", "-"))
+        return FileResponse(f, filename=stem + f.suffix, headers={"Cache-Control": "private, max-age=3600"})
     return FileResponse(f, headers={"Cache-Control": "private, max-age=3600"})
 
 

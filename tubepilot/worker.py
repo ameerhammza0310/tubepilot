@@ -143,7 +143,7 @@ def enqueue(d: Path, make_shorts: bool | None = None):
 def reset_render(d: Path):
     """Throw away the edit (not the script, voice or footage) so it can be rendered again."""
     pr = Project(d)
-    for f in [d / "video.mp4", d / "thumbnail.jpg", *d.glob("short_*.mp4")]:
+    for f in [d / "video.mp4", d / "preview.mp4", d / "thumbnail.jpg", *d.glob("short_*.mp4")]:
         f.unlink(missing_ok=True)
     work = d / "work"
     for sub in [work / "long", *work.glob("short_*")]:

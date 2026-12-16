@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .config import Channel, Settings, slugify
 from .llm import get_llm
-from .media_tools import require_ffmpeg
+from .media_tools import make_preview, require_ffmpeg
 from .render import LANDSCAPE, PORTRAIT, SCENE_PAUSE, TimelineScene, render_video
 from .styles import Style, for_shorts, get_style
 from . import human_voice
@@ -125,6 +125,12 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             progress=lambda a, b: project.status("editing", f"long video scene {a}/{b}"),
         )
         project.data["outputs"]["video"] = long_mp4.name
+        try:
+            project.status("editing", "making a light copy for smooth playback")
+            make_preview(long_mp4, d / "preview.mp4")
+            project.data["outputs"]["preview"] = "preview.mp4"
+        except Exception as e:  # noqa: BLE001 - the player falls back to the full file
+            log.warning("Preview failed: %s", e)
         project.data["duration"] = round(info.duration, 1)
         project.data["chapters"] = [{"t": round(t, 1), "title": c} for t, c in info.chapters]
         project.data["description"] = _description(script, channel, project.data["credits"], info.chapters)

@@ -4,6 +4,7 @@ const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const app = $("#app");
 
 // ---------------------------------------------------------------- helpers
+const dl = (url) => url + (url.includes("?") ? "&" : "?") + "download=1";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 async function api(path, opts = {}) {
@@ -423,7 +424,8 @@ async function viewProject(cid, pid) {
       </div>
       <div class="card pad fade-up stack">
         <h3>More</h3>
-        ${d.media.video ? `<a class="link small" href="${esc(d.media.video)}" download>${icon("download", 'width="14" height="14" style="display:inline;vertical-align:-2px"')} Download video</a>` : ""}
+        ${d.media.video ? `<a class="btn btn-outline btn-sm" href="${esc(dl(d.media.video))}">${icon("download")}Download video (full HD)</a>` : ""}
+        ${d.media.thumbnail ? `<a class="btn btn-outline btn-sm" href="${esc(dl(d.media.thumbnail))}">${icon("download")}Download thumbnail</a>` : ""}
         <button class="btn btn-outline btn-sm" id="fresh" ${BUSY.has(p.status) ? "disabled" : ""}>${icon("refresh")}Edit again from scratch</button>
         <button class="btn btn-danger btn-sm" id="del" ${BUSY.has(p.status) && p.status !== "queued" ? "disabled" : ""}>${icon("trash")}Delete video</button>
       </div>`;
@@ -431,9 +433,11 @@ async function viewProject(cid, pid) {
 
   const tabBody = () => {
     const m = d.media, sc = d.script, p = d.project;
-    if (tab === "video") return m.video ? `<div class="player fade-up"><video src="${esc(m.video)}" poster="${esc(m.thumbnail || "")}" controls preload="metadata" playsinline></video></div>` + chaptersBlock() : emptyState("film", "Not ready yet", "The video appears here as soon as it is edited.");
-    if (tab === "shorts") return m.shorts.length ? `<div class="shorts-row">${m.shorts.map((x) => `<div class="short fade-up"><video src="${esc(x.url)}" controls preload="metadata" playsinline></video><div class="t">${esc(x.title)}</div></div>`).join("")}</div>` : emptyState("film", "No Shorts yet", "Shorts are cut from the strongest parts after the main video.");
-    if (tab === "thumb") return m.thumbnail ? `<div class="player fade-up"><img src="${esc(m.thumbnail)}" alt="Thumbnail" style="width:100%"></div><p class="small muted" style="margin-top:10px"><a class="link" href="${esc(m.thumbnail)}" download>Download thumbnail</a></p>` : emptyState("film", "No thumbnail yet", "");
+    if (tab === "video") return m.video ? `<div class="player fade-up"><video src="${esc(m.preview || m.video)}" poster="${esc(m.thumbnail || "")}" controls preload="metadata" playsinline></video></div>
+      <div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.video))}">${icon("download")}Download video</a>
+      <span class="small muted">${m.preview ? "You are watching a lighter copy so it plays smoothly. The download is full HD, the same file that gets published." : "Full HD file."}</span></div>` + chaptersBlock() : emptyState("film", "Not ready yet", "The video appears here as soon as it is edited.");
+    if (tab === "shorts") return m.shorts.length ? `<div class="shorts-row">${m.shorts.map((x) => `<div class="short fade-up"><video src="${esc(x.url)}" controls preload="metadata" playsinline></video><div class="t">${esc(x.title)}</div><a class="btn btn-outline btn-sm" href="${esc(dl(x.url))}">${icon("download")}Download</a></div>`).join("")}</div>` : emptyState("film", "No Shorts yet", "Shorts are cut from the strongest parts after the main video.");
+    if (tab === "thumb") return m.thumbnail ? `<div class="player fade-up"><img src="${esc(m.thumbnail)}" alt="Thumbnail" style="width:100%"></div><div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.thumbnail))}">${icon("download")}Download thumbnail</a></div>` : emptyState("film", "No thumbnail yet", "");
     if (tab === "script") {
       if (!sc) return emptyState("idea", "Script not written yet", "");
       const o = sc.outline || {};
