@@ -19,6 +19,13 @@ log = logging.getLogger(__name__)
 
 SCENE_PAUSE = 0.35  # breathing room after each scene
 CHAPTER_LEAD = 1.9  # silent chapter card before a new section
+# Scene-to-scene transitions (FFmpeg xfade). Each scene's last shot runs a little longer so the
+# next scene can blend in without shifting the voice or captions by a single frame.
+TRANSITIONS = {
+    "documentary": (("fade", "hblur", "fade", "fadeblack"), 0.6),
+    "punchy": (("smoothleft", "zoomin", "slideleft", "smoothup"), 0.35),
+}
+MAX_TRANSITIONS = 80  # very long videos: keep the final pass light
 LANDSCAPE = (1920, 1080)
 PORTRAIT = (1080, 1920)
 
@@ -122,6 +129,17 @@ def render_video(
     pause = _silence(workdir / "pause.wav", SCENE_PAUSE)
     lead = _silence(workdir / "lead.wav", CHAPTER_LEAD)
 
+    kinds, tr = TRANSITIONS.get(style.name, TRANSITIONS["punchy"])
+    tr = round(tr * FPS) / FPS
+    durs = [(CHAPTER_LEAD if (sc.chapter and style.chapter_cards and i > 0) else 0.0) + sc.audio_seconds + SCENE_PAUSE for i, sc in enumerate(scenes)]
+    # blend into the next scene only when both scenes are long enough to show it
+    blend = [i + 1 < len(scenes) and durs[i] > 3 * tr and durs[i + 1] > 3 * tr for i in range(len(scenes))]
+    if sum(blend) > MAX_TRANSITIONS:
+        blend = [False] * len(scenes)
+    groups: list[list[Path]] = [[]]  # runs of shots joined by plain cuts; groups are blended together
+    group_start: list[float] = [0.0]
+    vt = 0.0  # where the picture is (frame-exact)
+
     segments: list[Path] = []
     audio_parts: list[Path] = []
     events: list[tuple[float, str]] = []
@@ -141,10 +159,12 @@ def render_video(
         cuts = [round(dur * i / n_vis * FPS) / FPS for i in range(n_vis + 1)]
         for vi in range(n_vis):
             asset = sc.assets[vi % len(sc.assets)]
-            seg = workdir / f"seg_{tag}_{si:03d}_{vi}.mp4"
+            tail = tr if (blend[si] and vi == n_vis - 1) else 0.0
+            seg = workdir / f"seg_{tag}_{si:03d}_{vi}{'t' if tail else ''}.mp4"
             if not seg.exists():
-                render_segment(asset, cuts[vi + 1] - cuts[vi], size, seg, style, shot, seed + si * 7 + vi)
+                render_segment(asset, cuts[vi + 1] - cuts[vi] + tail, size, seg, style, shot, seed + si * 7 + vi)
             segments.append(seg)
+            groups[-1].append(seg)
             if vi > 0 and style.flash_cuts and vi % 2 == 0:
                 events.append((t + cuts[vi] - 0.05, "swish"))
             shot += 1
@@ -192,10 +212,16 @@ def render_video(
             ass.card(Card("keyword", s0, s1, {"text": sc.on_screen}))
             events.append((s0, "pop"))
 
-        if style.flash_cuts and si > 0:
+        if si > 0 and blend[si - 1]:
+            events.append((t - 0.1, "whoosh" if style.flash_cuts else "swish"))
+        elif style.flash_cuts and si > 0:
             ass.flash(t)
             events.append((t, "whoosh"))
 
+        vt += cuts[-1]
+        if blend[si]:
+            groups.append([])
+            group_start.append(vt)
         t += dur
         if progress:
             progress(si + 1, len(scenes))
@@ -204,28 +230,45 @@ def render_video(
         ass.card(Card("hook", 0.0, 2.6, {"text": hook_text}))
         events.append((0.0, "whoosh"))
 
-    silent = workdir / f"video_{tag}.mp4"
+    silent = workdir / f"video_{tag}.mp4"  # all shots back to back, no text (the thumbnail is taken from it)
     narration = workdir / f"narration_{tag}.wav"
     _concat(segments, silent, workdir, f"segments_{tag}")
+    parts = []
+    if len(groups) > 1:
+        for gi, g in enumerate(groups):
+            part = workdir / f"part_{tag}_{gi:03d}.mp4"
+            _concat(g, part, workdir, f"part_{tag}_{gi:03d}")
+            parts.append(part)
     _concat(audio_parts, narration, workdir, f"audio_{tag}")
     effects = sfx.build_track(events, t, workdir / f"sfx_{tag}.wav", style.sfx_volume)
     ass_file = workdir / f"overlay_{tag}.ass"
     ass_file.write_text(ass.render(), encoding="utf-8")
 
     fonts_rel = os.path.relpath(FONT_DIR, workdir).replace("\\", "/")
-    inputs = ["-i", silent.name, "-i", narration.name, "-i", effects.name]
+    pics = parts or [silent]
+    inputs = [x for f in pics for x in ("-i", f.name)] + ["-i", narration.name, "-i", effects.name]
+    n, e = len(pics), len(pics) + 1  # input numbers of the narration and the sound effects
     music = _pick_music(music_dir, seed)
     if music:
         inputs += ["-stream_loop", "-1", "-i", str(music.resolve())]
         afilter = (
-            "[1:a]loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000,asplit=2[nar][key];"
-            f"[3:a]aresample=48000,aformat=channel_layouts=mono,volume={music_volume * 2.2:.3f},afade=t=in:d=2[m0];"
+            f"[{n}:a]loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000,asplit=2[nar][key];"
+            f"[{n + 2}:a]aresample=48000,aformat=channel_layouts=mono,volume={music_volume * 2.2:.3f},afade=t=in:d=2[m0];"
         )
         afilter += "[m0][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=450[mus];" if style.music_duck else "[key]anullsink;[m0]anull[mus];"
-        afilter += "[nar][2:a][mus]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[a]"
+        afilter += f"[nar][{e}:a][mus]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[a]"
     else:
-        afilter = "[1:a]loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000[nar];[nar][2:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"
-    vfilter = f"[0:v]ass={ass_file.name}:fontsdir={fonts_rel}[v]"
+        afilter = f"[{n}:a]loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000[nar];[nar][{e}:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"
+    if parts:
+        chain = [f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS,fps={FPS},format=yuv420p[p{i}]" for i in range(n)]
+        cur = "p0"
+        for i in range(1, n):
+            kind = kinds[(i - 1) % len(kinds)]
+            chain.append(f"[{cur}][p{i}]xfade=transition={kind}:duration={tr:.4f}:offset={group_start[i]:.4f}[x{i}]")
+            cur = f"x{i}"
+        vfilter = ";".join(chain) + f";[{cur}]ass={ass_file.name}:fontsdir={fonts_rel}[v]"
+    else:
+        vfilter = f"[0:v]ass={ass_file.name}:fontsdir={fonts_rel}[v]"
     out.parent.mkdir(parents=True, exist_ok=True)
     run(
         [*inputs, "-filter_complex", f"{vfilter};{afilter}", "-map", "[v]", "-map", "[a]",

@@ -61,6 +61,16 @@ class AssBuilder:
         a = f"&H{alpha:02X}&"
         self._ev(layer, start, end, "Box", f"{{\\an7\\pos(0,0)\\1c{color}\\1a{a}{extra}\\p1}}m {x1:.0f} {y1:.0f} l {x2:.0f} {y1:.0f} {x2:.0f} {y2:.0f} {x1:.0f} {y2:.0f}{{\\p0}}")
 
+    def sweep(self, start, end, x1, y1, x2, y2, color, ms=600, layer=16, from_centre=False, alpha=0x00):
+        """A bar that draws itself (animated clip), then fades out with the card."""
+        if from_centre:
+            cx = (x1 + x2) / 2
+            clip0 = f"\\clip({cx:.0f},{y1 - 2:.0f},{cx + 1:.0f},{y2 + 2:.0f})"
+        else:
+            clip0 = f"\\clip({x1:.0f},{y1 - 2:.0f},{x1 + 1:.0f},{y2 + 2:.0f})"
+        anim = f"\\t(0,{ms},0.5,\\clip({x1:.0f},{y1 - 2:.0f},{x2:.0f},{y2 + 2:.0f}))\\fad(0,250)"
+        self.box(start, end, x1, y1, x2, y2, color, alpha, layer, clip0 + anim)
+
     def dim(self, start, end, alpha=0x70, layer=4):
         self.box(start, end, 0, 0, self.w, self.h, "&H000000&", alpha, layer, "\\fad(220,220)")
 
@@ -125,7 +135,12 @@ class AssBuilder:
 
     def _card_keyword(self, s, e, d):
         y = self.h * (0.2 if self.vertical else 0.14)
-        self._ev(20, s, e, "Title", f"{{\\an5\\pos({self.w / 2:.0f},{y:.0f})\\c{self.acc}\\fscx120\\fscy120\\t(0,150,\\fscx100\\fscy100)\\fad(100,200)}}{_esc(d['text']).upper()}")
+        text = _esc(d['text']).upper()
+        self._ev(20, s, e, "Title", f"{{\\an5\\pos({self.w / 2:.0f},{y:.0f})\\c{self.acc}\\fscx120\\fscy120\\t(0,150,\\fscx100\\fscy100)\\fad(100,200)}}{text}")
+        size = self.h * (0.075 if self.vertical else 0.11)
+        half = min(self.w * 0.42, len(text) * size * 0.46 / 2)
+        uy = y + size * 0.62
+        self.sweep(s + 0.2, e, self.w / 2 - half, uy, self.w / 2 + half, uy + max(4, size * 0.07), WHITE, 450, 19)
 
     def _card_chapter(self, s, e, d):
         W, H = self.w, self.h
@@ -134,16 +149,35 @@ class AssBuilder:
         self._ev(16, s + 0.1, e, "Kicker", f"{{\\an5\\pos({W / 2:.0f},{H * 0.38:.0f})\\c{self.acc}\\fsp{H * 0.008:.0f}\\fad(250,300)}}{kicker}")
         self._ev(16, s + 0.2, e, "Title", f"{{\\an5\\move({W / 2:.0f},{H * 0.52:.0f},{W / 2:.0f},{H * 0.5:.0f},0,400)\\fad(300,300)}}{_wrap(d['title'].upper(), 22, 2)}")
         lw = W * 0.12
-        self.box(s + 0.35, e, W / 2 - lw / 2, H * 0.62, W / 2 + lw / 2, H * 0.62 + max(4, H * 0.006), self.acc, 0, 16, "\\fad(200,300)")
+        self.sweep(s + 0.35, e, W / 2 - lw / 2, H * 0.62, W / 2 + lw / 2, H * 0.62 + max(4, H * 0.006), self.acc, 500, 16, from_centre=True)
 
     def _card_stat(self, s, e, d):
         W, H = self.w, self.h
         self.dim(s, e, 0x80)
         sy = H * (0.36 if self.vertical else 0.44)
-        self._ev(16, s, e, "Stat", f"{{\\an5\\pos({W / 2:.0f},{sy:.0f})\\c{self.acc}\\fscx135\\fscy135\\t(0,200,\\fscx100\\fscy100)\\fad(120,250)}}{_esc(d['value'])}")
+        value = _esc(d["value"])
+        num = parse_number(value)
+        pos = f"\\an5\\pos({W / 2:.0f},{sy:.0f})\\c{self.acc}"
+        count = 0.9 if num and not num.is_year else 0.0
+        if count:  # the number counts up to its value
+            steps = 22
+            for k in range(steps):
+                t0, t1 = s + count * k / steps, s + count * (k + 1) / steps
+                f = 1 - (1 - (k + 1) / steps) ** 3  # ease out
+                intro = "\\fscx135\\fscy135\\t(0,200,\\fscx100\\fscy100)\\fad(120,0)" if k == 0 else ""
+                self._ev(16, t0, t1, "Stat", f"{{{pos}{intro}}}{num.format(num.value * f)}")
+            self._ev(16, s + count, e, "Stat", f"{{{pos}\\fad(0,250)}}{value}")
+        else:
+            self._ev(16, s, e, "Stat", f"{{{pos}\\fscx135\\fscy135\\t(0,200,\\fscx100\\fscy100)\\fad(120,250)}}{value}")
+        ly = H * (0.43 if self.vertical else 0.58)
+        if num and num.suffix.startswith("%") and 0 < num.value <= 100:  # a bar fills to the percentage
+            bw, bh = W * (0.6 if self.vertical else 0.36), max(8, H * 0.014)
+            x1, by = W / 2 - bw / 2, ly
+            self.box(s + 0.1, e, x1, by, x1 + bw, by + bh, WHITE, 0xB0, 16, "\\fad(200,250)")
+            self.sweep(s + 0.1, e, x1, by, x1 + bw * num.value / 100, by + bh, self.acc, int(count * 1000) or 800, 17)
+            ly += bh + H * 0.03
         if d.get("label"):
             chars = int(W * 0.75 / (H * (0.034 if self.vertical else 0.052) * 0.55))
-            ly = H * (0.43 if self.vertical else 0.58)
             self._ev(16, s + 0.25, e, "Body", f"{{\\an8\\move({W / 2:.0f},{ly + 25:.0f},{W / 2:.0f},{ly:.0f},0,350)\\fad(250,250)}}{_wrap(d['label'], chars, 2)}")
 
     def _card_quote(self, s, e, d):
@@ -189,6 +223,13 @@ class AssBuilder:
         self._ev(16, s, e, "Body", f"{{\\an5\\move({lx - 60:.0f},{y:.0f},{lx:.0f},{y:.0f},0,300)\\fad(200,250)\\fs{H * 0.075:.0f}}}{_wrap(d.get('left', ''), chars, 3)}")
         self._ev(16, s + 0.35, e, "Body", f"{{\\an5\\move({rx + 60:.0f},{y:.0f},{rx:.0f},{y:.0f},0,300)\\fad(200,250)\\fs{H * 0.075:.0f}}}{_wrap(d.get('right', ''), chars, 3)}")
         self._ev(17, s + 0.2, e, "Title", f"{{\\an5\\pos({W / 2:.0f},{y:.0f})\\c{self.acc}\\fscx150\\fscy150\\t(0,180,\\fscx100\\fscy100)\\fad(100,250)}}VS")
+        a, b = parse_number(str(d.get("left", ""))), parse_number(str(d.get("right", "")))
+        if a and b and a.value > 0 and b.value > 0 and not (a.is_year or b.is_year):
+            top, bh, full = max(a.value, b.value), max(10, H * 0.022), W * 0.3
+            by = H * 0.66
+            for (cx, n, col, delay) in ((lx, a, WHITE, 0.5), (rx, b, self.acc, 0.85)):
+                bw = max(bh, full * n.value / top)
+                self.sweep(s + delay, e, cx - full / 2, by, cx - full / 2 + bw, by + bh, col, 700, 16)
 
     def flash(self, t):
         self.box(t, t + 0.16, 0, 0, self.w, self.h, "&HFFFFFF&", 0x50, 30, "\\fad(0,150)")
@@ -239,3 +280,33 @@ def _chunk(words: list[Word], max_words: int, max_gap: float = 0.6) -> list[list
     if cur:
         chunks.append(cur)
     return chunks
+
+
+@dataclass
+class Number:
+    prefix: str
+    value: float
+    suffix: str
+    decimals: int
+    commas: bool
+    is_year: bool
+
+    def format(self, v: float) -> str:
+        body = f"{v:,.{self.decimals}f}" if self.commas else f"{v:.{self.decimals}f}"
+        return f"{self.prefix}{body}{self.suffix}"
+
+
+def parse_number(text: str) -> Number | None:
+    """'$2.5 trillion' -> Number('$', 2.5, ' trillion', 1, ...). None when there is no single number to animate."""
+    m = re.fullmatch(r"\s*([$€£¥₹~+]{0,2}\s?)(-?\d[\d,]*(?:\.\d+)?)(.{0,24})", text or "")
+    if not m or re.search(r"\d", m.group(3)):
+        return None
+    raw = m.group(2)
+    try:
+        value = float(raw.replace(",", ""))
+    except ValueError:
+        return None
+    decimals = len(raw.split(".")[1]) if "." in raw else 0
+    suffix = m.group(3).strip().lower()
+    is_year = not m.group(1).strip() and decimals == 0 and "," not in raw and 1000 <= value <= 2100 and not suffix.startswith(("%", "x", "×"))
+    return Number(m.group(1), value, m.group(3), decimals, "," in raw or value >= 10000, is_year)
