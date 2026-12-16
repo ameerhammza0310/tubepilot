@@ -219,6 +219,10 @@ class Channel:
     autopilot: bool = False
     auto_days: list[str] = field(default_factory=lambda: ["mon", "wed", "fri"])
     auto_time: str = "17:00"
+    # Full autopilot: approve and post autopilot videos by itself when the quality checks pass
+    auto_publish: bool = False
+    post_time: str = "18:00"  # the long video goes up at this time (one per day)
+    short_times: list[str] = field(default_factory=lambda: ["09:00", "13:00", "21:00"])  # one Short per slot
     # Publishing: default YouTube visibility and Instagram hashtags (without #)
     yt_privacy: str = "public"
     hashtags: list[str] = field(default_factory=list)
@@ -242,6 +246,14 @@ class Channel:
         self.auto_days = [d for d in (x.lower()[:3] for x in self.auto_days) if d in days]
         if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", self.auto_time or ""):
             raise ValueError("Autopilot time must look like 17:00")
+        hhmm = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+        if not hhmm.match(self.post_time or ""):
+            raise ValueError("Posting time must look like 18:00")
+        times = [t.strip() for t in self.short_times if str(t).strip()]
+        bad = [t for t in times if not hhmm.match(t)]
+        if bad:
+            raise ValueError(f"Shorts times must look like 09:00 (got {bad[0]})")
+        self.short_times = sorted(set(times))[:8]
         if self.voice_mode not in ("ai", "human"):
             raise ValueError("voice_mode must be ai or human")
         if not 1 <= float(self.target_minutes) <= 30:

@@ -54,7 +54,19 @@ problems to the assistant.
 full HD file (the same one that gets published). Shorts and thumbnails have their own Download buttons.
 
 **Autopilot** (per channel): pick days and a time. At that time TubePilot takes the best unused idea
-(or writes new ones), makes the video and puts it in Review for you. Nothing is published without you.
+(writing new ones when fewer than 3 are left), makes the video and its Shorts, and puts them in Review.
+
+**Full autopilot** (per channel, "Post automatically, no review needed"): when an autopilot video passes the
+quality checks, TubePilot approves it and schedules it on YouTube: the long video at the daily posting time,
+each Short in the next free Shorts slot after it (default 09:00, 13:00, 21:00). A video that fails a check
+waits in Videos with the reason. When 3 days of videos are already waiting, autopilot pauses making new ones.
+
+**Analytics and learning** (Analytics page): every 6 hours TubePilot reads each published video's views,
+likes, average % watched and subscribers gained, plus channel subscribers. Every 3 days the AI compares the
+best and worst performers and writes lessons (delete any you disagree with); new ideas and scripts follow
+them. Every 3 days it also searches YouTube for your research keywords to see what is getting views in the
+niche right now (YouTube API key in Settings, or the YouTube connection). Free quota: one video + 3 Shorts a
+day plus research and analytics fits inside YouTube's free daily limit.
 
 **Accounts.** Everything (channels, videos, ideas, keys) belongs to an account, stored in
 `data/accounts/<id>/`. Yours is `owner`. Another person gets their own account and sees only their own work

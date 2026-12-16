@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import publish, store
+from . import analytics, autopost, learn, publish, store
 from .config import Settings, list_accounts
 from .pipeline import Project, new_project, run_project
 from .tts import VoiceUnavailable
@@ -95,6 +95,11 @@ class Worker:
                     autopilot_tick()
                 except Exception:  # noqa: BLE001
                     log.exception("Autopilot check failed")
+                for job in (analytics.refresh_all, learn.learn_all):
+                    try:
+                        job()
+                    except Exception:  # noqa: BLE001
+                        log.exception("%s failed", job.__name__)
             q = self.queue(due_only=True)
             if not q:
                 self._wake.wait(timeout=20)
@@ -110,6 +115,11 @@ class Worker:
                 pr.data.pop("voice_retries", None)
                 pr.data.pop("not_before", None)
                 pr.save()
+                try:
+                    autopost.after_render(aid, d)
+                    self._pub_wake.set()
+                except Exception:  # noqa: BLE001
+                    log.exception("Automatic posting failed for %s", self.current)
             except VoiceUnavailable as e:
                 pr = Project(d)
                 tries = pr.data.get("voice_retries", 0) + 1
@@ -174,6 +184,11 @@ def autopilot_tick(now: datetime | None = None) -> list[str]:
             if state.get(ch.id, {}).get("last_date") == today:
                 continue
             entry = {"last_date": today, "at": local.isoformat(timespec="minutes")}
+            if ch.auto_publish and autopost.backlog_days(aid, ch, settings) >= autopost.BACKLOG_DAYS:
+                entry["note"] = f"Skipped: {autopost.BACKLOG_DAYS} days of videos are already waiting to be posted."
+                state[ch.id] = entry
+                store.write_autopilot(aid, state)
+                continue
             try:
                 idea = _best_idea(aid, ch, settings)
                 if not idea:
@@ -194,16 +209,21 @@ def autopilot_tick(now: datetime | None = None) -> list[str]:
     return started
 
 
+IDEA_POOL = 3  # keep at least this many fresh ideas, so new ones keep using the latest data and lessons
+
+
 def _best_idea(aid: str, ch, settings: Settings) -> dict | None:
     fresh = [i for i in store.list_ideas(aid, ch.id) if i.get("status") == "new"]
-    if not fresh:
-        from .ideas import generate_ideas
+    if len(fresh) < IDEA_POOL:
+        from .ideas import generate_ideas, idea_context
         from .llm import Offline, get_llm
 
         llm = get_llm(settings)
-        if isinstance(llm, Offline):
-            return None
-        existing = [i["topic"] for i in store.list_ideas(aid, ch.id)] + [p.get("topic", "") for p in store.list_projects(aid, ch.id)]
-        store.add_ideas(aid, ch.id, generate_ideas(ch, llm, existing))
-        fresh = [i for i in store.list_ideas(aid, ch.id) if i.get("status") == "new"]
+        if not isinstance(llm, Offline):
+            existing = [i["topic"] for i in store.list_ideas(aid, ch.id)] + [p.get("topic", "") for p in store.list_projects(aid, ch.id)]
+            try:
+                store.add_ideas(aid, ch.id, generate_ideas(ch, llm, existing, context=idea_context(aid, ch, settings)))
+            except Exception as e:  # noqa: BLE001 - fall back to the ideas we have
+                log.warning("Could not make new ideas: %s", e)
+            fresh = [i for i in store.list_ideas(aid, ch.id) if i.get("status") == "new"]
     return max(fresh, key=lambda i: (i.get("score") or 0, i.get("created_at", ""))) if fresh else None

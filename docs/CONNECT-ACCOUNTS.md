@@ -22,13 +22,14 @@ Use the copy buttons; they must match exactly.
 
 1. Go to **console.cloud.google.com** and sign in with the Google account that owns your YouTube channel.
 2. Top bar → project picker → **New project**. Name: `TubePilot`. **Create**, then make sure it is selected.
-3. Search bar → **YouTube Data API v3** → **Enable**.
+3. Search bar → **YouTube Data API v3** → **Enable**. Then search **YouTube Analytics API** → **Enable**
+   (lets TubePilot read how much of each video people watch, so it can learn what works).
 4. Menu ☰ → **Google Auth Platform** (older screens: *APIs & Services → OAuth consent screen*) → **Get started**:
    - App name: `TubePilot`, support email: yours → **Next**
    - Audience: **External** → **Next**
    - Contact email: yours → **Next** → agree → **Create**
 5. **Data Access** → **Add or remove scopes** → tick
-   `.../auth/youtube.upload` and `.../auth/youtube.readonly` → **Update** → **Save**.
+   `.../auth/youtube.upload`, `.../auth/youtube.readonly` and `.../auth/yt-analytics.readonly` → **Update** → **Save**.
 6. **Audience** → under *Publishing status* click **Publish app** → **Confirm**.
    This matters: while the app is in "Testing", Google disconnects you every 7 days.
    You don't need Google's verification for your own use; you will just see a
@@ -39,7 +40,7 @@ Use the copy buttons; they must match exactly.
    - **Create**. Copy the **Client ID** and **Client secret**.
 8. In TubePilot: **Settings → Publishing** → paste them into *Google client ID* and *Google client secret* → **Save publishing settings**.
 9. **Channels → your channel → YouTube → Connect**. Choose your account. On "Google hasn't verified this app"
-   click **Advanced → Go to TubePilot (unsafe)**. It is your own app, so this is expected. Tick both permissions → **Continue**.
+   click **Advanced → Go to TubePilot (unsafe)**. It is your own app, so this is expected. Tick all the permissions → **Continue**.
    You land back in TubePilot with "YouTube connected".
 
 **Custom thumbnails:** YouTube only accepts them from phone-verified channels. Verify once at

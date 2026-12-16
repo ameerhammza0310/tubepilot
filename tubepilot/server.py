@@ -554,8 +554,11 @@ def gen_ideas(cid: str, aid: str = Depends(account)):
     except (KeyError, ValueError):
         raise HTTPException(404, "Channel not found") from None
     existing = [i["topic"] for i in store.list_ideas(aid, cid)] + [p.get("topic", "") for p in store.list_projects(aid, cid)]
+    from .ideas import idea_context
+
+    settings = Settings.load(aid)
     try:
-        new = generate_ideas(ch, get_llm(Settings.load(aid)), existing)
+        new = generate_ideas(ch, get_llm(settings), existing, context=idea_context(aid, ch, settings))
     except LLMError as e:
         raise HTTPException(502, f"The AI could not answer: {e}") from None
     return {"ideas": store.add_ideas(aid, cid, new), "added": len(new)}
@@ -564,6 +567,72 @@ def gen_ideas(cid: str, aid: str = Depends(account)):
 @app.delete("/api/ideas/{cid}/{iid}")
 def remove_idea(cid: str, iid: str, aid: str = Depends(account)):
     return {"ideas": store.delete_idea(aid, cid, iid)}
+
+
+# ------------------------------------------------------------------ analytics + learning
+def _channel_or_404(aid: str, cid: str):
+    try:
+        return store.get_channel(aid, cid)
+    except (KeyError, ValueError):
+        raise HTTPException(404, "Channel not found") from None
+
+
+def _analytics_view(aid: str, cid: str) -> dict:
+    from . import analytics, autopost
+
+    ch = _channel_or_404(aid, cid)
+    data = analytics.read(aid, cid)
+    s = Settings.load(aid)
+    state = store.read_autopilot(aid).get(cid, {})
+    return {
+        "connected": publish.connection_summary(aid, cid)["youtube"]["connected"],
+        "channel": data.get("channel"), "history": data.get("history", []), "updated_at": data.get("updated_at"),
+        "error": data.get("error", ""), "permission_missing": bool(data.get("analytics_permission_missing")),
+        "videos": analytics.rows(aid, cid), "lessons": data.get("lessons", []), "directions": data.get("directions", []),
+        "learned": data.get("learned"), "learn_note": data.get("learn_note", ""), "research": data.get("research"),
+        "has_research_key": bool(s.youtube_api_key), "upcoming": autopost.upcoming(aid, cid, s.timezone),
+        "autopilot": {"on": ch.autopilot, "auto_publish": ch.auto_publish, "days": ch.auto_days, "make_time": ch.auto_time,
+                      "post_time": ch.post_time, "short_times": ch.short_times, "last": state},
+    }
+
+
+@app.get("/api/analytics/{cid}")
+def analytics_get(cid: str, aid: str = Depends(account)):
+    return _analytics_view(aid, cid)
+
+
+@app.post("/api/analytics/{cid}/{action}")
+def analytics_action(cid: str, action: str, aid: str = Depends(account)):
+    from . import analytics, learn, research
+    from .llm import LLMError, get_llm
+
+    ch = _channel_or_404(aid, cid)
+    s = Settings.load(aid)
+    try:
+        if action == "refresh":
+            analytics.refresh(aid, cid)
+        elif action == "learn":
+            learn.learn(aid, ch, get_llm(s), force=True)
+        elif action == "research":
+            research.run(aid, ch, s)
+        else:
+            raise HTTPException(404)
+    except HTTPException:
+        raise
+    except (ValueError, LLMError) as e:
+        raise HTTPException(400, str(e)) from None
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"YouTube did not answer: {e}"[:300]) from None
+    return _analytics_view(aid, cid)
+
+
+@app.delete("/api/analytics/{cid}/lessons/{index}")
+def analytics_forget(cid: str, index: int, aid: str = Depends(account)):
+    from . import learn
+
+    _channel_or_404(aid, cid)
+    learn.remove(aid, cid, index)
+    return _analytics_view(aid, cid)
 
 
 # ------------------------------------------------------------------ settings + system

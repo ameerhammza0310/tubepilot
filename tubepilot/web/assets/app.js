@@ -63,6 +63,7 @@ const I = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   yt: '<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/>',
   ig: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>',
 };
 const icon = (n, extra = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n] || ""}</svg>`;
@@ -92,6 +93,7 @@ const routes = [
   [/^#?\/?$/, viewStudio, "home"],
   [/^#\/ideas$/, viewIdeas, "idea"],
   [/^#\/review$/, viewReview, "review"],
+  [/^#\/analytics$/, viewAnalytics, "chart"],
   [/^#\/p\/([\w.-]+)\/([\w.-]+)$/, viewProject, "review"],
   [/^#\/channels$/, viewChannels, "channels"],
   [/^#\/channels\/(new|[\w.-]+)$/, viewChannelEdit, "channels"],
@@ -126,7 +128,7 @@ function frame(tab) {
         <a href="#/" class="brand">${mark}</a>
         <div class="side-label">Workspace</div>
         <nav class="dock" aria-label="Main">
-          ${[["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Videos"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]]
+          ${[["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Videos"], ["#/analytics", "chart", "Analytics"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]]
             .map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}">${icon(ic)}<span class="lbl">${t}</span></a>`).join("")}
         </nav>
         <div class="side-foot">YouTube &amp; Instagram automation</div>
@@ -428,7 +430,8 @@ async function viewProject(cid, pid) {
       </div>` : ""}
       <div class="card pad fade-up">
         <h3 style="margin-bottom:6px">Your decision</h3>
-        <p class="muted small" style="margin-bottom:14px">${ready ? (p.review === "approved" ? "Approved. Open the Publish tab to post it." : "Watch it first. Once approved, you can publish it.") : "Available once the video is ready."}</p>
+        <p class="muted small" style="margin-bottom:14px">${ready ? (p.review === "approved" ? (p.approved_by === "autopilot" ? "Approved by Autopilot (quality checks passed) and scheduled. See the Publish tab." : "Approved. Open the Publish tab to post it.") : "Watch it first. Once approved, you can publish it.") : "Available once the video is ready."}</p>
+        ${p.auto_hold && p.review !== "approved" ? `<p class="small" style="margin:-6px 0 14px;color:var(--gold)">${esc(p.auto_hold)}</p>` : ""}
         <div class="row">
           <button class="btn ${p.review === "approved" ? "btn-ok" : "btn-primary"} btn-sm" data-review="approved" ${ready ? "" : "disabled"}>${icon("check")}${p.review === "approved" ? "Approved" : "Approve"}</button>
           <button class="btn btn-outline btn-sm" data-review="rejected" ${ready ? "" : "disabled"}>${icon("x")}${p.review === "rejected" ? "Rejected" : "Reject"}</button>
@@ -685,6 +688,86 @@ async function viewProject(cid, pid) {
   if (BUSY.has(d.project.status)) poll(async () => { if (!recorder.rec) await refresh(); });
 }
 
+// ---------------------------------------------------------------- analytics
+const num = (n) => (n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(Math.round(n)));
+const DAYN = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+
+async function viewAnalytics() {
+  const ch = currentChannel();
+  if (!ch) return (location.hash = "#/channels/new");
+  const v0 = state.view;
+  const draw = (a) => {
+    if (v0 !== state.view) return;
+    const ap = a.autopilot, last = ap.last || {};
+    const subsNow = a.channel?.subscribers, first = a.history?.[0];
+    const growth = first && subsNow != null ? subsNow - first.subscribers : null;
+    const longs = a.videos.filter((r) => !r.short), shorts = a.videos.filter((r) => r.short);
+    const avg = (rs, k) => { const xs = rs.map((r) => r[k]).filter((x) => x != null); return xs.length ? Math.round(xs.reduce((p, c) => p + c, 0) / xs.length) : null; };
+    const plan = !ap.on ? `<span class="chip chip-muted">Autopilot off</span>`
+      : `<span class="chip chip-ok"><span class="dot pulse"></span>${ap.auto_publish ? "Fully automatic" : "Makes videos, you approve"}</span>`;
+    const table = (rs) => rs.length ? `<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Video</th><th>Age</th><th>Views</th><th>Per day</th><th title="Average % of the video people watched">Watched</th><th>Subs</th><th title="Views per day compared with this channel's typical video of the same kind">Score</th></tr></thead><tbody>
+      ${rs.map((r) => `<tr><td class="t"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${r.autopilot ? ' <span class="chip chip-muted" style="height:18px">auto</span>' : ""}</td>
+        <td>${r.age_days < 1 ? Math.round(r.age_days * 24) + " h" : Math.round(r.age_days) + " d"}</td><td>${num(r.views)}</td><td>${num(r.per_day)}</td>
+        <td>${r.avg_view_pct != null ? Math.round(r.avg_view_pct) + "%" : "–"}</td><td>${r.subs_gained != null ? "+" + r.subs_gained : "–"}</td>
+        <td>${r.score == null ? "–" : `<span class="chip ${r.score >= 1.5 ? "chip-ok" : r.score < 0.6 ? "chip" : "chip-muted"}">${r.score}×</span>`}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="muted small">Nothing published yet.</p>`;
+    $("#main").innerHTML = `
+      <div class="page-head fade-up">
+        <div><span class="kicker">Analytics · ${esc(ch.name)}</span><h1>How the channel is doing</h1><p>Numbers update every 6 hours. Every few days the AI studies them and writes lessons that the next ideas and scripts follow.</p></div>
+        <button class="btn btn-outline" id="arefresh" ${a.connected ? "" : "disabled"}>${icon("refresh")}Update numbers</button>
+      </div>
+      ${!a.connected ? `<div class="banner gold fade-up" style="margin-bottom:16px">${icon("info")}<div><strong>Connect YouTube to see numbers</strong><span class="small">Channels → ${esc(ch.name)} → YouTube → Connect. Until then the AI learns from niche research only.</span></div></div>` : ""}
+      ${a.permission_missing ? `<div class="banner gold fade-up" style="margin-bottom:16px">${icon("info")}<div><strong>Watch-time numbers are missing</strong><span class="small">Turn on the "YouTube Analytics API" in Google Cloud, then disconnect and connect YouTube again so TubePilot can read how much of each video people watch.</span></div></div>` : ""}
+      ${a.error ? `<div class="banner fade-up" style="margin-bottom:16px">${icon("info")}<div class="small">${esc(a.error)}</div></div>` : ""}
+      <div class="grid grid-4 fade-up">
+        ${[["Subscribers", num(subsNow), growth ? `${growth > 0 ? "+" : ""}${growth} since ${first.date}` : ""], ["Channel views", num(a.channel?.views), ""],
+           ["Avg. video watched", avg(longs, "avg_view_pct") != null ? avg(longs, "avg_view_pct") + "%" : "–", "long videos"], ["Published by TubePilot", `${longs.length} + ${shorts.length}`, "videos + Shorts"]]
+          .map(([l, n, sub]) => `<div class="card stat"><div class="mini-bar"></div><div class="num">${n}</div><div class="label">${l}${sub ? ` · ${esc(sub)}` : ""}</div></div>`).join("")}
+      </div>
+      <div class="split section">
+        <div class="stack">
+          <div class="card pad fade-up"><div class="section-title" style="margin-bottom:8px">Long videos</div>${table(longs)}</div>
+          <div class="card pad fade-up"><div class="section-title" style="margin-bottom:8px">Shorts</div>${table(shorts)}</div>
+          <div class="card pad fade-up">
+            <div class="section-title" style="margin-bottom:6px">Getting views in your niche <button class="btn btn-ghost btn-sm" id="aresearch">${icon("refresh")}Research now</button></div>
+            <p class="muted small" style="margin-bottom:10px">${a.research ? `Recent YouTube videos for: ${a.research.queries.map(esc).join(", ")} · ${ago(a.research.at)}. The AI uses these to spot demand, never to copy.` : a.has_research_key || a.connected ? "No research yet. It runs by itself every 3 days, or press Research now." : "Add a YouTube API key in Settings (or connect YouTube) so TubePilot can see what is trending in your niche."}</p>
+            ${a.research?.videos?.length ? `<div class="list">${a.research.videos.slice(0, 12).map((x) => `<div class="list-item" style="padding:9px 0"><div class="grow"><a class="small" href="https://youtu.be/${esc(x.id)}" target="_blank" rel="noopener"><strong>${esc(x.title)}</strong></a><div class="small muted">${esc(x.channel)}</div></div><div class="small" style="text-align:right;white-space:nowrap"><strong>${num(x.per_day)}</strong>/day<div class="muted">${num(x.views)} views</div></div></div>`).join("")}</div>` : ""}
+          </div>
+        </div>
+        <div class="stack">
+          <div class="card pad fade-up">
+            <div class="row" style="justify-content:space-between"><h3>Autopilot</h3>${plan}</div>
+            ${ap.on ? `<p class="small" style="margin-top:8px;color:var(--text-2)">Makes a video on ${ap.days.length === 7 ? "every day" : ap.days.map((d) => DAYN[d]).join(", ")} at ${esc(ap.make_time)}.${ap.auto_publish ? ` Posts the video at ${esc(ap.post_time)} and Shorts at ${ap.short_times.map(esc).join(", ")}.` : " Videos wait for your approval."}</p>` : `<p class="muted small" style="margin-top:8px">Turn it on in the channel settings.</p>`}
+            ${last.at ? `<p class="small muted" style="margin-top:6px">Last run ${esc(last.at.replace("T", " "))}${last.note ? ` · ${esc(last.note)}` : last.project ? " · started a video" : ""}</p>` : ""}
+            <a class="btn btn-outline btn-sm" href="#/channels/${esc(ch.id)}" style="margin-top:12px">Autopilot settings</a>
+          </div>
+          <div class="card pad fade-up">
+            <h3>Coming up</h3>
+            ${a.upcoming.length ? `<div class="list" style="margin-top:6px">${a.upcoming.slice(0, 10).map((u) => `<div class="list-item" style="padding:8px 0"><span class="chip ${u.short ? "chip-muted" : "chip-gold"}">${u.short ? "Short" : "Video"}</span><div class="grow small"><a href="#/p/${esc(ch.id)}/${esc(u.project)}"><strong>${esc(u.title)}</strong></a><div class="muted">${esc(u.local)}${u.status === "running" ? " · uploading" : ""}</div></div></div>`).join("")}</div>` : `<p class="muted small" style="margin-top:6px">Nothing scheduled.</p>`}
+          </div>
+          <div class="card pad fade-up">
+            <div class="row" style="justify-content:space-between"><h3>What the AI learned</h3><button class="btn btn-ghost btn-sm" id="alearn">${icon("spark")}Learn now</button></div>
+            <p class="muted small" style="margin:6px 0 10px">${a.learned ? `Updated ${ago(new Date(a.learned * 1000).toISOString())}. ` : ""}Used for every new idea and script. Delete any you disagree with; your own rules always come first.${a.learn_note ? `<br><span style="color:var(--gold)">${esc(a.learn_note)}</span>` : ""}</p>
+            ${a.lessons.length ? a.lessons.map((l, i) => `<div class="qc" style="margin-bottom:8px"><span class="qc-dot" style="background:${l.confidence === "high" ? "var(--ok)" : l.confidence === "low" ? "var(--muted)" : "var(--gold)"}"></span><div class="grow">${esc(l.text)}</div><button class="btn btn-ghost btn-sm" data-forget="${i}" aria-label="Delete lesson">${icon("x")}</button></div>`).join("")
+              : `<p class="small muted">No lessons yet. They appear after 3 videos or Shorts have been online for 2 days.</p>`}
+            ${a.directions.length ? `<div class="kicker" style="margin-top:12px">Try next</div>${a.directions.map((d) => `<div class="small" style="margin-bottom:4px">• ${esc(d)}</div>`).join("")}` : ""}
+          </div>
+        </div>
+      </div>`;
+    const act = (id, path, busy, done) => $(id)?.addEventListener("click", async (e) => {
+      const b = e.currentTarget, html = b.innerHTML;
+      b.disabled = true; b.innerHTML = busy;
+      try { draw(await api(path, { method: "POST" })); toast(done); }
+      catch (x) { toast(x.message, true); b.disabled = false; b.innerHTML = html; }
+    });
+    act("#arefresh", `/api/analytics/${ch.id}/refresh`, "Updating…", "Numbers updated.");
+    act("#aresearch", `/api/analytics/${ch.id}/research`, "Searching YouTube…", "Research updated.");
+    act("#alearn", `/api/analytics/${ch.id}/learn`, "Studying the numbers…", "Lessons updated.");
+    $$("[data-forget]").forEach((b) => b.addEventListener("click", async () => draw(await api(`/api/analytics/${ch.id}/lessons/${b.dataset.forget}`, { method: "DELETE" }))));
+  };
+  draw(await api(`/api/analytics/${ch.id}`));
+}
+
 // ---------------------------------------------------------------- Channels
 async function viewChannels() {
   await loadChannels();
@@ -704,7 +787,7 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "17:00", yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_time: "18:00", short_times: ["09:00", "13:00", "21:00"], yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -733,19 +816,34 @@ async function viewChannelEdit(cid) {
         <label class="field full check-row"><input type="checkbox" name="subscribe_prompt" ${c.subscribe_prompt !== false ? "checked" : ""}> Show an animated subscribe button in videos <span class="hint">the voice never asks viewers to subscribe</span></label>
         <label class="field full">Description footer <span class="hint">added to every description</span><textarea class="textarea" name="description_footer" rows="2">${esc(c.description_footer)}</textarea></label>
         <div class="full card pad" style="background:var(--tile);box-shadow:none">
-          <div class="row"><div class="grow"><h3>Autopilot</h3><p class="muted small">On these days, at this time, TubePilot makes a video by itself from your best unused idea (and asks the AI for new ideas when they run out). Videos still wait for your approval.</p></div>
+          <div class="row"><div class="grow"><h3>Autopilot</h3><p class="muted small">On these days TubePilot picks the best idea (writing new ones from your analytics and what is trending in the niche), then makes the video and its Shorts by itself.</p></div>
           <label class="check"><input type="checkbox" name="autopilot" ${c.autopilot ? "checked" : ""}> On</label></div>
           <div class="row" style="margin-top:14px">${["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((dname) => `<label class="check chip ${c.auto_days.includes(dname) ? "chip-solid" : "chip-muted"}" style="height:32px;padding:0 12px"><input type="checkbox" name="day" value="${dname}" ${c.auto_days.includes(dname) ? "checked" : ""} style="display:none">${dname[0].toUpperCase() + dname.slice(1)}</label>`).join("")}
-          <input class="input" type="time" name="auto_time" value="${esc(c.auto_time)}" style="width:auto"><span class="hint small muted">your timezone (Settings)</span></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="everyday">Every day</button></div>
+          <div class="form-grid" style="margin-top:14px">
+            <label class="field">Start making the video at <span class="hint">making takes up to an hour or two; night is good</span><input class="input" type="time" name="auto_time" value="${esc(c.auto_time)}"></label>
+            <div></div>
+          </div>
+          <div class="check-row" style="margin-top:16px;border-top:1px solid var(--border-2);padding-top:16px;align-items:flex-start">
+            <input type="checkbox" name="auto_publish" id="auto_publish" ${c.auto_publish ? "checked" : ""} style="margin-top:3px">
+            <label for="auto_publish" class="grow" style="cursor:pointer"><strong style="color:var(--text)">Post automatically, no review needed</strong>
+              <span class="muted small" style="display:block">When a video passes the quality checks, TubePilot approves it and posts it to YouTube at the times below. If a check fails, it waits in Videos for you instead. Turn this off any time.</span></label>
+          </div>
+          <div class="form-grid" style="margin-top:12px">
+            <label class="field">Long video goes up at <span class="hint">one per day</span><input class="input" type="time" name="post_time" value="${esc(c.post_time || "18:00")}"></label>
+            <label class="field">Shorts go up at <span class="hint">one Short per time, separated by commas</span><input class="input" name="short_times" value="${esc((c.short_times || ["09:00", "13:00", "21:00"]).join(", "))}" placeholder="09:00, 13:00, 21:00"></label>
+          </div>
+          <p class="hint small muted" style="margin-top:8px">All times are in your timezone (Settings). For 1 video + 3 Shorts a day: tick every day, 3 Shorts per video, three Shorts times.</p>
         </div>
         <label class="field">YouTube visibility <span class="hint">default when publishing</span><select class="select" name="yt_privacy">${opt([["public", "Public"], ["unlisted", "Unlisted"], ["private", "Private"]], c.yt_privacy || "public")}</select></label>
         <label class="field">Instagram hashtags <span class="hint">separated by commas, without #</span><input class="input" name="hashtags" value="${esc((c.hashtags || []).join(", "))}" placeholder="economics, money, finance"></label>
-        <label class="field full">Research keywords <span class="hint">one per line, used in phase 3</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
+        <label class="field full">Research keywords <span class="hint">one per line; TubePilot searches YouTube for these to see what is getting views</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
       </div>
       <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button></div>
     </form>`;
   bindConnect(c);
   $$('#chf input[name="day"]').forEach((x) => x.addEventListener("change", () => (x.parentElement.classList.toggle("chip-muted", !x.checked), x.parentElement.classList.toggle("chip-solid", x.checked))));
+  $("#everyday").addEventListener("click", () => $$('#chf input[name="day"]').forEach((x) => { x.checked = true; x.dispatchEvent(new Event("change")); }));
   $("#chf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target, lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -756,6 +854,8 @@ async function viewChannelEdit(cid) {
       music_volume: +f.music_volume.value, subscribe_prompt: f.subscribe_prompt.checked, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
       yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
       autopilot: f.autopilot.checked, auto_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "17:00",
+      auto_publish: f.auto_publish.checked, post_time: f.post_time.value || "18:00",
+      short_times: f.short_times.value.split(",").map((x) => x.trim()).filter(Boolean).map((x) => (x.length === 4 ? "0" + x : x)),
     };
     if (isNew) delete body.id;
     try {

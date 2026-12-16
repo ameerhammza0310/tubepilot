@@ -91,7 +91,14 @@ mention "this channel" or "this video". Just explain. (A small animated subscrib
 by the editor; the voice never asks for it.)"""
 
 
-def _outline_prompt(topic: str, ch: Channel) -> str:
+def _learned_text(learned: list[str] | None) -> str:
+    if not learned:
+        return ""
+    return ("\nWHAT WORKS ON THIS CHANNEL (learned from its analytics; follow it unless it conflicts with the rules):\n"
+            + "\n".join(f"- {x}" for x in learned) + "\n")
+
+
+def _outline_prompt(topic: str, ch: Channel, learned: list[str] | None = None) -> str:
     rules = "\n".join(f"- {r}" for r in [*ch.rules, *ch.guidelines]) or "- (none)"
     return f"""Plan the story for a YouTube video before it is written.
 
@@ -100,7 +107,7 @@ NICHE: {ch.niche}
 AUDIENCE: {ch.audience}
 CHANNEL RULES:
 {rules}
-
+{_learned_text(learned)}
 VIDEO TOPIC: {topic}
 
 {STORY_FRAMEWORK}
@@ -117,7 +124,7 @@ Reply with JSON only:
   "twist": "", "payoff": "", "takeaway": "one memorable line"}}"""
 
 
-def _prompt(topic: str, ch: Channel, outline: dict | None = None) -> str:
+def _prompt(topic: str, ch: Channel, outline: dict | None = None, learned: list[str] | None = None) -> str:
     words = int(ch.target_minutes * WORDS_PER_MINUTE)
     n_scenes = max(6, round(words / 55))
     rules = "\n".join(f"- {r}" for r in [*ch.rules, *ch.guidelines]) or "- (none)"
@@ -136,7 +143,7 @@ TONE: {ch.tone}
 LANGUAGE: {ch.language}
 CHANNEL RULES:
 {rules}
-
+{_learned_text(learned)}
 VIDEO TOPIC: {topic}
 
 {STORY_FRAMEWORK}
@@ -171,16 +178,16 @@ Reply with JSON only, exactly this shape:
   "shorts": [{{"title": "", "start": 0, "end": 2, "hook": ""}}]}}"""
 
 
-def write_script(topic: str, ch: Channel, llm: LLM) -> VideoScript:
+def write_script(topic: str, ch: Channel, llm: LLM, learned: list[str] | None = None) -> VideoScript:
     if isinstance(llm, Offline):
         return _offline_script(topic, ch)
     outline = {}
     try:
-        outline = llm.complete_json(_outline_prompt(topic, ch), system=SYSTEM, temperature=0.9)
+        outline = llm.complete_json(_outline_prompt(topic, ch, learned), system=SYSTEM, temperature=0.9)
         log.info("Hook chosen: %s", outline.get("best_hook", "")[:120])
     except Exception as e:  # noqa: BLE001 - the plan helps but is not required
         log.warning("Story plan failed (%s); writing without it", e)
-    data = llm.complete_json(_prompt(topic, ch, outline), system=SYSTEM, temperature=0.85)
+    data = llm.complete_json(_prompt(topic, ch, outline, learned), system=SYSTEM, temperature=0.85)
     script = _parse(topic, data)
     script.outline = outline if isinstance(outline, dict) else {}
     log.info("Script: %d scenes, %d words, %d shorts", len(script.scenes), script.word_count, len(script.shorts))

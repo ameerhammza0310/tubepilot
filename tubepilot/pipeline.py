@@ -85,7 +85,9 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             project.status("writing", "AI is writing the script")
             llm = get_llm(settings)
             project.data["ai"] = llm.name
-            script = write_script(project.data["topic"], channel, llm)
+            from .learn import lessons
+
+            script = write_script(project.data["topic"], channel, llm, lessons(settings.account_id, channel.id))
             script_file.write_text(json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
         project.data["title"] = script.title
         project.data["description"] = _description(script, channel)
