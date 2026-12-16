@@ -1,0 +1,9 @@
+.env
+data/
+__pycache__/
+*.pyc
+.venv/
+music/*
+!music/README.txt
+client_secret*.json
+token*.json
