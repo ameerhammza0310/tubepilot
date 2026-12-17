@@ -53,6 +53,16 @@ problems to the assistant.
 **Downloads.** The player shows a lighter 720p copy so it plays smoothly; *Download video* gives the
 full HD file (the same one that gets published). Shorts and thumbnails have their own Download buttons.
 
+### Thumbnails
+
+Each channel has a **Thumbnail style** (Channels → edit): describe the look in plain words, choose the
+text position and colour, and whether the picture comes from AI or from the video. On a video's
+**Thumbnail** tab you can type an idea ("a cracked piggy bank on a dark table, gold coins spilling
+out"), change the words, and press *Make a new picture*, or *Update words only* to keep the picture.
+Every version is kept; click one to use it. AI pictures are free: Pollinations works with no key;
+a free Cloudflare account (Settings → AI pictures) is faster and steadier. If the AI service fails,
+TubePilot uses the best video frame instead.
+
 **Autopilot** (per channel): pick days and a time. At that time TubePilot takes the best unused idea
 (writing new ones when fewer than 3 are left), makes the video and its Shorts, and puts them in Review.
 
@@ -79,7 +89,7 @@ and keys: `python -m tubepilot accounts --create their-name`, then they sign in 
 |---|---|
 | `video.mp4` | 1920×1080 long video (~8 min): word-by-word captions synced to the voice, animated numbers, bars and keyword underlines, scene transitions, music if you add some |
 | `preview.mp4` | light 720p copy for watching in the browser |
-| `thumbnail.jpg` | 1280×720 thumbnail: best frame + big bold text |
+| `thumbnail.jpg` | 1280×720 thumbnail: an AI picture (or the best video frame) + big bold text; every version is kept in `thumbs/` |
 | `short_1.mp4` … | 1080×1920 Shorts/Reels (under 58 s) made from the strongest parts |
 | `project.json` | title, description, tags, footage credits, status |
 
@@ -203,7 +213,8 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 | `tubepilot/sfx.py` | generated sound effects |
 | `tubepilot/human_voice.py` | optional human voice-over: teleprompter, clean-up, timing |
 | `tubepilot/render.py` | the editor (FFmpeg) |
-| `tubepilot/thumbnail.py` | thumbnails |
+| `tubepilot/thumbnail.py` | thumbnail designer (layouts, versions) |
+| `tubepilot/imagegen.py` | free AI pictures (Cloudflare Workers AI, Pollinations) |
 | `tubepilot/pipeline.py` | runs all steps, saves progress, resumable |
 | `tubepilot/server.py` | the dashboard's web server, login and API |
 | `tubepilot/worker.py` | background renderer (one video at a time) and autopilot scheduler |

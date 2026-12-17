@@ -53,6 +53,10 @@ class Settings:
     google_client_secret: str
     instagram_app_id: str  # publishing to Instagram (Meta app, Instagram Login)
     instagram_app_secret: str
+    image_provider: str  # AI thumbnail images: auto | cloudflare | pollinations | off
+    cloudflare_account_id: str
+    cloudflare_api_token: str
+    pollinations_api_key: str
     timezone: str
 
     @classmethod
@@ -86,6 +90,10 @@ class Settings:
             google_client_secret=get("GOOGLE_CLIENT_SECRET"),
             instagram_app_id=get("INSTAGRAM_APP_ID"),
             instagram_app_secret=get("INSTAGRAM_APP_SECRET"),
+            image_provider=get("IMAGE_PROVIDER", "auto").lower(),
+            cloudflare_account_id=get("CLOUDFLARE_ACCOUNT_ID"),
+            cloudflare_api_token=get("CLOUDFLARE_API_TOKEN"),
+            pollinations_api_key=get("POLLINATIONS_API_KEY"),
             timezone=acc.get("timezone") or "UTC",
         )
 
@@ -95,6 +103,7 @@ EDITABLE_KEYS = (
     "GEMINI_API_KEY", "GROQ_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "YOUTUBE_API_KEY",
     "LLM_PROVIDER", "GEMINI_MODEL", "GROQ_MODEL",
     "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET",
+    "IMAGE_PROVIDER", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY",
 )
 ACCOUNT_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 
@@ -207,6 +216,13 @@ class Channel:
     # Look
     accent_color: str = "#FFD400"
     style: str = "documentary"  # documentary | punchy  (see tubepilot/styles.py)
+    # Thumbnails: where the picture comes from (auto = AI picture when set up, else a video frame),
+    # how they should look (plain words, e.g. "dark background, one glowing gold coin, red arrow"),
+    # where the text goes (left | right | center | bottom | none) and the text colour
+    thumb_source: str = "auto"
+    thumb_style: str = ""
+    thumb_layout: str = "left"
+    thumb_text_color: str = "#FFFFFF"
     music_dir: str = ""  # folder with royalty-free music you own the rights to
     music_volume: float = 0.08
     # Shorts
@@ -264,6 +280,14 @@ class Channel:
             raise ValueError("YouTube visibility must be private, unlisted or public")
         self.hashtags = [h.strip().lstrip("#") for h in self.hashtags if h.strip().lstrip("#")][:15]
         self.guidelines = [g.strip()[:300] for g in self.guidelines if g and g.strip()][:40]
+        if self.thumb_source not in ("auto", "ai", "footage"):
+            raise ValueError("Thumbnail picture must be auto, ai or footage")
+        if self.thumb_layout not in ("left", "right", "center", "bottom", "none"):
+            raise ValueError("Thumbnail text position must be left, right, center, bottom or none")
+        for name, col in (("Accent colour", self.accent_color), ("Thumbnail text colour", self.thumb_text_color)):
+            if not re.match(r"^#[0-9a-fA-F]{6}$", col or ""):
+                raise ValueError(f"{name} must look like #FFD400")
+        self.thumb_style = (self.thumb_style or "").strip()[:600]
 
     def to_dict(self) -> dict:
         return {f.name: getattr(self, f.name) for f in fields(self)}

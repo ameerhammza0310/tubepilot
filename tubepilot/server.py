@@ -328,7 +328,10 @@ def get_project(channel: str, pid: str, aid: str = Depends(account)):
         "preview": base + out["preview"] + f"?v={v}" if out.get("preview") and (d / out["preview"]).exists() else None,
         "thumbnail": base + out["thumbnail"] + f"?v={v}" if out.get("thumbnail") else None,
         "shorts": [{**s, "url": base + s["file"] + f"?v={v}"} for s in out.get("shorts", [])],
+        "thumbs": [{**t, "url": base + t["file"]} for t in data.get("thumbs", []) if (d / t["file"]).exists()],
     }
+    from . import imagegen
+    media["thumb_ai"] = imagegen.providers(Settings.load(aid))
     return {"project": data, "summary": _summary(data), "script": script, "voice": voice, "media": media,
             "full_take": any((input_dir(d) / f"full{e}").exists() for e in AUDIO_EXT)}
 
@@ -428,12 +431,74 @@ def remove_project(channel: str, pid: str, aid: str = Depends(account)):
     return {"ok": True}
 
 
+class ThumbIn(BaseModel):
+    text: str | None = None
+    idea: str = ""
+    layout: str | None = None
+    source: str | None = None
+    text_color: str | None = None
+    new_picture: bool = True
+    from_version: int | None = None
+
+
+_thumb_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
+@app.post("/api/projects/{channel}/{pid}/thumbnail")
+def make_thumb(channel: str, pid: str, body: ThumbIn, aid: str = Depends(account)):
+    """Make a new thumbnail version: new words/position keep the picture; new_picture makes a new one."""
+    from . import thumbnail
+
+    d = _dir(aid, channel, pid)
+    if worker.is_current(aid, channel, pid):
+        raise HTTPException(409, "This video is being edited right now. Change the thumbnail when it is finished.")
+    _no_active_publish(d)
+    text = None if body.text is None else " ".join(body.text.split()).upper()[:60]
+    if body.layout is not None and body.layout not in thumbnail.LAYOUTS:
+        raise HTTPException(400, "Unknown text position")
+    if body.source is not None and body.source not in thumbnail.SOURCES:
+        raise HTTPException(400, "Unknown picture source")
+    if body.text_color and not __import__("re").match(r"^#[0-9a-fA-F]{6}$", body.text_color):
+        raise HTTPException(400, "Text colour must look like #FFFFFF")
+    lock = _thumb_locks[str(d)]
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "A thumbnail for this video is already being made")
+    try:
+        rec = thumbnail.remake(d, Settings.load(aid), _channel_or_404(aid, channel), text=text, idea=body.idea[:400],
+                               layout=body.layout, source=body.source, text_color=body.text_color,
+                               new_picture=body.new_picture, from_version=body.from_version)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    finally:
+        lock.release()
+    if text is not None:  # remember the words for the next re-edit
+        sf = d / "script.json"
+        if sf.exists():
+            js = __import__("json")
+            sc = js.loads(sf.read_text(encoding="utf-8"))
+            sc["thumbnail_text"] = text
+            sf.write_text(js.dumps(sc, indent=1, ensure_ascii=False), encoding="utf-8")
+    return rec
+
+
+@app.post("/api/projects/{channel}/{pid}/thumbnail/{n}")
+def pick_thumb(channel: str, pid: str, n: int, aid: str = Depends(account)):
+    from . import thumbnail
+
+    d = _dir(aid, channel, pid)
+    _no_active_publish(d)
+    try:
+        return thumbnail.use_version(d, n)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from None
+
+
 @app.get("/media/{channel}/{pid}/{path:path}")
 def media(channel: str, pid: str, path: str, download: int = 0, aid: str = Depends(account)):
     d = _dir(aid, channel, pid)
     parts = Path(path).parts
     allowed = (len(parts) == 1 and (parts[0] in ("video.mp4", "preview.mp4", "thumbnail.jpg", "teleprompter.txt") or (parts[0].startswith("short_") and parts[0].endswith(".mp4")))) or (
-        len(parts) == 2 and parts[0] == "voice_in" and store.SAFE.match(parts[1])
+        len(parts) == 2 and parts[0] in ("voice_in", "thumbs") and store.SAFE.match(parts[1])
     )
     f = (d / path).resolve()
     if not allowed or not f.is_file() or d.resolve() not in f.parents:
@@ -539,7 +604,7 @@ def assistant_apply(body: ApplyIn, aid: str = Depends(account)):
         if worker.is_current(aid, body.channel, body.project):
             raise HTTPException(409, "This video is being edited right now. Apply the changes when it is finished.")
         _no_active_publish(d)
-    res = assistant.apply_actions(aid, ch, d, body.actions)
+    res = assistant.apply_actions(aid, ch, d, body.actions, Settings.load(aid))
     if res["rerender"] and d is not None:
         reset_render(d)
         enqueue(d)
@@ -673,8 +738,10 @@ def get_settings(request: Request, aid: str = Depends(account)):
         "LLM_PROVIDER": s.llm_provider, "GEMINI_MODEL": s.gemini_model, "GROQ_MODEL": s.groq_model,
         "GOOGLE_CLIENT_ID": s.google_client_id, "GOOGLE_CLIENT_SECRET": s.google_client_secret,
         "INSTAGRAM_APP_ID": s.instagram_app_id, "INSTAGRAM_APP_SECRET": s.instagram_app_secret,
+        "IMAGE_PROVIDER": s.image_provider, "CLOUDFLARE_ACCOUNT_ID": s.cloudflare_account_id,
+        "CLOUDFLARE_API_TOKEN": s.cloudflare_api_token, "POLLINATIONS_API_KEY": s.pollinations_api_key,
     }
-    secret = lambda k: k.endswith(("_KEY", "_SECRET"))  # noqa: E731
+    secret = lambda k: k.endswith(("_KEY", "_SECRET", "_TOKEN"))  # noqa: E731
     acc = read_account(aid)
     base = _base_url(request)
     return {"keys": {k: {"set": bool(v), "value": _mask(v) if secret(k) else v} for k, v in values.items()},

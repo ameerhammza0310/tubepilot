@@ -128,11 +128,14 @@ function statusChip(p, light = false) {
 // Containers get .anim when a page or tab opens, never on the 4-second refreshes, so nothing flickers.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// a <form> with a field named "style" hides form.style, so read it from the prototype
+const STYLE_GET = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "style").get;
+const styleOf = (el) => STYLE_GET.call(el);
 function enter(el) {
   if (!el) return () => {};
   let n = 0;
   const tag = (root) => [...(root.matches?.(".fade-up") ? [root] : []), ...(root.querySelectorAll?.(".fade-up") || [])]
-    .forEach((x) => x.style.setProperty("--i", Math.min(n++, 9)));
+    .forEach((x) => styleOf(x).setProperty("--i", Math.min(n++, 9)));
   clearTimeout(el._animT); el._animObs?.disconnect();
   el.classList.remove("anim"); void el.offsetWidth; el.classList.add("anim");
   tag(el);
@@ -523,6 +526,7 @@ async function viewProject(cid, pid) {
     $("#tabbody").innerHTML = tabBody();
     bind();
     if (tab === "publish") bindPub();
+    if (tab === "thumb") bindThumb();
     if (busy) updateProgress(p);
   };
 
@@ -570,7 +574,7 @@ async function viewProject(cid, pid) {
       <div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.video))}">${icon("download")}Download video</a>
       <span class="small muted">${m.preview ? "You are watching a lighter copy so it plays smoothly. The download is full HD, the same file that gets published." : "Full HD file."}</span></div>` + chaptersBlock() : emptyState("film", "Not ready yet", "The video appears here as soon as it is edited.");
     if (tab === "shorts") return m.shorts.length ? `<div class="shorts-row">${m.shorts.map((x) => `<div class="short fade-up"><video src="${esc(x.url)}" controls preload="metadata" playsinline></video><div class="t">${esc(x.title)}</div><a class="btn btn-outline btn-sm" href="${esc(dl(x.url))}">${icon("download")}Download</a></div>`).join("")}</div>` : emptyState("film", "No Shorts yet", "Shorts are cut from the strongest parts after the main video.");
-    if (tab === "thumb") return m.thumbnail ? `<div class="player fade-up"><img src="${esc(m.thumbnail)}" alt="Thumbnail" style="width:100%"></div><div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.thumbnail))}">${icon("download")}Download thumbnail</a></div>` : emptyState("film", "No thumbnail yet", "");
+    if (tab === "thumb") return thumbTab();
     if (tab === "script") {
       if (!sc) return emptyState("idea", "Script not written yet", "");
       const o = sc.outline || {};
@@ -587,6 +591,76 @@ async function viewProject(cid, pid) {
     if (tab === "publish") return publishTab();
     return "";
   };
+
+  const LAYOUT_NAMES = [["left", "Text left"], ["right", "Text right"], ["center", "Text centre"], ["bottom", "Text bottom"], ["none", "No text"]];
+  const SRC_NAMES = { ai: "AI picture", footage: "Video frame" };
+  const thumbTab = () => {
+    const m = d.media, p = d.project, ch = state.channels.find((c) => c.id === cid) || {};
+    const versions = (m.thumbs || []).slice().reverse();
+    const cur = versions.find((v) => v.n === p.thumb_current);
+    const curText = cur ? cur.text : (d.script?.thumbnail_text || "");
+    const layout = cur?.layout || ch.thumb_layout || "left";
+    const ai = (m.thumb_ai || []).length > 0;
+    const canEdit = !!m.video && !BUSY.has(p.status);
+    return `
+      ${m.thumbnail ? `<div class="player fade-up thumb-main" id="thmain"><img src="${esc(m.thumbnail)}" alt="Thumbnail"></div>
+      <div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.thumbnail))}">${icon("download")}Download thumbnail</a>
+        ${cur ? `<span class="small muted">${esc(SRC_NAMES[cur.source] || "Picture")}${cur.provider ? ` · ${esc(cur.provider)}` : ""}${cur.idea ? ` · “${esc(cur.idea.slice(0, 80))}”` : ""}</span>` : ""}</div>
+      ${cur?.note ? `<p class="small" style="color:var(--gold);margin:-4px 0 12px">${esc(cur.note)}</p>` : ""}` : emptyState("film", "No thumbnail yet", "It is made right after the video is edited.")}
+      <form class="card pad fade-up" id="thf" style="margin-top:16px">
+        <h3>Design the thumbnail</h3>
+        <p class="muted small" style="margin:4px 0 16px">Describe what the picture should show, or only change the words. Every version is kept below, so you can always go back.</p>
+        <div class="form-grid">
+          <label class="field full">Picture idea <span class="hint">optional · e.g. “a cracked piggy bank on a dark table, gold coins spilling out, red light”</span>
+            <textarea class="textarea" name="idea" rows="3" maxlength="400" placeholder="Leave empty and TubePilot invents one from the topic and your channel's thumbnail style">${esc(cur?.idea || "")}</textarea></label>
+          <label class="field">Words on the thumbnail <span class="hint">2–4 big words work best</span><input class="input" name="text" maxlength="40" value="${esc(curText)}"></label>
+          <label class="field">Text position<select class="select" name="layout">${LAYOUT_NAMES.map(([v, l]) => `<option value="${v}" ${v === layout ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field">Picture from<select class="select" name="source">
+            <option value="ai" ${ai ? "" : "disabled"}>AI picture (made from the idea)${ai ? "" : " · set up in Settings"}</option>
+            <option value="footage">A frame from the video</option></select></label>
+          <label class="field">Text colour<input class="input" type="color" name="text_color" value="${esc(cur?.text_color || ch.thumb_text_color || "#FFFFFF")}" style="height:44px;padding:4px"></label>
+        </div>
+        <div class="row" style="margin-top:18px">
+          <button class="btn btn-primary" type="submit" id="thnew" ${canEdit ? "" : "disabled"}>${icon("spark")}Make a new picture</button>
+          <button class="btn btn-outline" type="button" id="thwords" ${canEdit && cur ? "" : "disabled"} title="Keep this picture, change only the words, position or colour">${icon("check")}Update words only</button>
+          <span class="small muted" id="thmsg">${canEdit ? (ai ? "An AI picture takes about 10–60 seconds." : "") : "Available once the video is edited."}</span>
+        </div>
+      </form>
+      ${versions.length > 1 ? `<div class="fade-up" style="margin-top:20px"><h3 style="margin-bottom:10px">Versions <span class="count">${versions.length}</span></h3>
+        <div class="thumb-grid">${versions.map((v) => `<button type="button" class="thumb-v ${v.n === p.thumb_current ? "on" : ""}" data-tv="${v.n}" title="${esc((SRC_NAMES[v.source] || "") + (v.idea ? ": " + v.idea : ""))}">
+          <img src="${esc(v.url)}" alt="Version ${v.n}" loading="lazy"><span class="thumb-v-tag">${v.n === p.thumb_current ? "In use" : esc(SRC_NAMES[v.source] || "")}</span></button>`).join("")}</div>
+        <p class="hint small muted" style="margin-top:8px">Click a version to use it. The one “In use” is what gets published.</p></div>` : ""}`;
+  };
+
+  function bindThumb() {
+    const f = $("#thf");
+    if (!f) return;
+    const go = async (btn, newPicture) => {
+      const body = { text: f.text.value, layout: f.layout.value, text_color: f.text_color.value, new_picture: newPicture };
+      if (newPicture) { body.idea = f.idea.value.trim(); body.source = f.source.value; }
+      busyBtn(btn, newPicture ? (body.source === "ai" ? "Painting the picture…" : "Picking a frame…") : "Updating…");
+      $("#thmain")?.classList.add("working");
+      try {
+        const r = await api(`/api/projects/${cid}/${pid}/thumbnail`, { method: "POST", body });
+        d = await api(`/api/projects/${cid}/${pid}`);
+        if (!live()) return;
+        draw(); enter($("#tabbody"));
+        toast(r.note ? r.note : "New thumbnail ready. Older versions are below.", !!r.note);
+      } catch (x) { toast(x.message, true); idleBtn(btn); $("#thmain")?.classList.remove("working"); }
+    };
+    const curSrc = (d.media.thumbs || []).find((v) => v.n === d.project.thumb_current)?.source;
+    f.source.value = !(d.media.thumb_ai || []).length || curSrc === "footage" ? "footage" : "ai";
+    f.addEventListener("submit", (e) => { e.preventDefault(); go($("#thnew"), true); });
+    $("#thwords").addEventListener("click", (e) => go(e.currentTarget, false));
+    $$("[data-tv]").forEach((b) => b.addEventListener("click", async () => {
+      if (b.classList.contains("on")) return;
+      try {
+        await api(`/api/projects/${cid}/${pid}/thumbnail/${b.dataset.tv}`, { method: "POST" });
+        d = await api(`/api/projects/${cid}/${pid}`);
+        if (live()) { draw(); toast("Thumbnail switched."); }
+      } catch (x) { toast(x.message, true); }
+    }));
+  }
 
   async function loadPub() {
     try { pub = await api(`/api/projects/${cid}/${pid}/publish`); } catch (x) { toast(x.message, true); return; }
@@ -920,7 +994,7 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_time: "18:00", short_times: ["09:00", "13:00", "21:00"], yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_time: "18:00", short_times: ["09:00", "13:00", "21:00"], yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -946,6 +1020,15 @@ async function viewChannelEdit(cid) {
         <label class="field">Shorts per video<input class="input" type="number" name="shorts_per_video" value="${c.shorts_per_video}" min="0" max="6"></label>
         <label class="field">Accent colour<input class="input" type="color" name="accent_color" value="${esc(c.accent_color)}" style="height:44px;padding:4px"></label>
         <label class="field">Music volume<input class="input" type="number" name="music_volume" value="${c.music_volume}" min="0" max="0.5" step="0.01"></label>
+        <div class="full card pad" style="background:var(--tile);box-shadow:none">
+          <h3>Thumbnail style</h3><p class="muted small" style="margin:4px 0 14px">How every thumbnail of this channel should look. You can still change any single thumbnail on its video page, with your own idea.</p>
+          <div class="form-grid">
+            <label class="field full">Look and feel <span class="hint">in plain words</span><textarea class="textarea" name="thumb_style" rows="3" maxlength="600" placeholder="e.g. Dark moody background, one big glowing object in the middle (a coin, a chart, a banknote), red and gold colours, dramatic light, very simple">${esc(c.thumb_style || "")}</textarea></label>
+            <label class="field">Picture from<select class="select" name="thumb_source">${opt([["auto", "AI picture when possible, else a video frame"], ["ai", "Always an AI picture"], ["footage", "Always a frame from the video"]], c.thumb_source || "auto")}</select></label>
+            <label class="field">Text position<select class="select" name="thumb_layout">${opt([["left", "Left"], ["right", "Right"], ["center", "Centre"], ["bottom", "Bottom"], ["none", "No text"]], c.thumb_layout || "left")}</select></label>
+            <label class="field">Text colour <span class="hint">the last line uses the accent colour</span><input class="input" type="color" name="thumb_text_color" value="${esc(c.thumb_text_color || "#FFFFFF")}" style="height:44px;padding:4px"></label>
+          </div>
+        </div>
         <label class="field full check-row"><input type="checkbox" name="subscribe_prompt" ${c.subscribe_prompt !== false ? "checked" : ""}> Show an animated subscribe button in videos <span class="hint">the voice never asks viewers to subscribe</span></label>
         <label class="field full">Description footer <span class="hint">added to every description</span><textarea class="textarea" name="description_footer" rows="2">${esc(c.description_footer)}</textarea></label>
         <div class="full card pad" style="background:var(--tile);box-shadow:none">
@@ -995,7 +1078,8 @@ async function viewChannelEdit(cid) {
       ...c, name: f.name.value, language: f.language.value, niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
       rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
-      music_volume: +f.music_volume.value, subscribe_prompt: f.subscribe_prompt.checked, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
+      music_volume: +f.music_volume.value, subscribe_prompt: f.subscribe_prompt.checked,
+      thumb_style: f.thumb_style.value.trim(), thumb_source: f.thumb_source.value, thumb_layout: f.thumb_layout.value, thumb_text_color: f.thumb_text_color.value, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
       yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
       autopilot: f.autopilot.checked, auto_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "17:00",
       auto_publish: f.auto_publish.checked, post_time: f.post_time.value || "18:00",
@@ -1063,6 +1147,16 @@ async function viewSettings() {
           </div>
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save keys</button><button class="btn btn-outline" type="button" id="testai">${icon("spark")}Test AI</button><span class="small muted" id="testres"></span></div>
         </form>
+        <form class="card pad fade-up" id="imgf">
+          <h3>AI pictures for thumbnails</h3><p class="muted small" style="margin:4px 0 16px">Free. Without any key TubePilot uses Pollinations (slower, one picture at a time). For faster, steadier pictures add a free Cloudflare account: <strong>dash.cloudflare.com</strong> → copy your <em>Account ID</em> → My Profile → API Tokens → Create token → “Workers AI” template.</p>
+          <div class="stack">
+            <label class="field">Picture service<select class="select" name="IMAGE_PROVIDER">${[["auto", "auto: Cloudflare if set up, else Pollinations"], ["cloudflare", "Cloudflare only"], ["pollinations", "Pollinations only"], ["off", "off: always use a video frame"]].map(([v, l]) => `<option value="${v}" ${(s.keys.IMAGE_PROVIDER?.value || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            ${[["CLOUDFLARE_ACCOUNT_ID", "Cloudflare account ID", false], ["CLOUDFLARE_API_TOKEN", "Cloudflare API token (Workers AI)", true], ["POLLINATIONS_API_KEY", "Pollinations key (optional, from enter.pollinations.ai)", true]].map(([k, l, sec]) => `
+              <label class="field">${l}<div class="row" style="flex-wrap:nowrap"><input class="input ${sec ? "secret-input" : ""}" type="text" name="${k}" placeholder="${esc(s.keys[k]?.value || "Paste here")}" ${NOFILL}>
+              ${s.keys[k]?.set ? `<button type="button" class="btn btn-ghost btn-sm" data-clear="${k}" title="Remove">${icon("trash")}</button>` : ""}</div></label>`).join("")}
+          </div>
+          <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save picture settings</button></div>
+        </form>
         <form class="card pad fade-up" id="pubkf">
           <h3>Publishing</h3><p class="muted small" style="margin:4px 0 16px">Your own free Google and Instagram “apps” let TubePilot post for you. Follow <strong>docs/CONNECT-ACCOUNTS.md</strong> in your GitHub repository, step by step. Then connect each channel on its Channels page.</p>
           ${s.publishing.public_problem ? `<div class="banner gold" style="margin-bottom:14px">${icon("info")}<div class="small">${esc(s.publishing.public_problem)} Connecting works only from your https:// address.</div></div>` : ""}
@@ -1116,6 +1210,12 @@ async function viewSettings() {
     const r = await api("/api/system/test-ai", { method: "POST" });
     $("#testres").textContent = r.message; $("#testres").style.color = r.ok ? "var(--ok)" : "var(--accent)";
     e.currentTarget.disabled = false;
+  });
+  $("#imgf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const keys = { IMAGE_PROVIDER: e.target.IMAGE_PROVIDER.value };
+    ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY"].forEach((k) => { const v = e.target[k].value.trim(); if (v) keys[k] = v; });
+    try { await api("/api/settings", { method: "PUT", body: { keys } }); toast("Picture settings saved."); viewSettings(); } catch (x) { toast(x.message, true); }
   });
   $("#pubkf").addEventListener("submit", async (e) => {
     e.preventDefault();

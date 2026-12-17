@@ -21,6 +21,7 @@ from .styles import Style, for_shorts, get_style
 from . import human_voice
 from .script import VideoScript, write_script
 from .stock import Asset, StockLibrary
+from . import thumbnail
 from .thumbnail import make_thumbnail
 from .tts import NATURAL, Speech, VoiceUnavailable, Word, synthesize
 
@@ -140,9 +141,21 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
 
         # 4. Thumbnail ----------------------------------------------------------
         project.status("thumbnail")
+        project.save()
         clean = work / "long" / f"video_h_{style.name}.mp4"  # no captions burned in
-        thumb = make_thumbnail(clean if clean.exists() else long_mp4, script.thumbnail_text, d / "thumbnail.jpg", channel.accent_color)
-        project.data["outputs"]["thumbnail"] = thumb.name
+        try:
+            # Edited again: keep an AI picture already made for this video (only the words may change);
+            # a video frame is picked again because the video changed.
+            cur = next((v for v in project.data.get("thumbs", []) if v["n"] == project.data.get("thumb_current")), None)
+            keep = bool(cur and cur.get("source") == "ai")
+            thumbnail.remake(d, settings, channel, text=script.thumbnail_text, new_picture=not keep,
+                                   idea=(cur or {}).get("idea", ""))
+            project.data = Project(d).data  # design() saved its versions into project.json
+        except Exception as e:  # noqa: BLE001 - a plain thumbnail is always possible
+            log.warning("Thumbnail designer failed, using a plain one: %s", e)
+            thumb = make_thumbnail(clean if clean.exists() else long_mp4, script.thumbnail_text, d / "thumbnail.jpg",
+                                   channel.accent_color, layout=channel.thumb_layout, text_color=channel.thumb_text_color)
+            project.data["outputs"]["thumbnail"] = thumb.name
 
         # 5. Shorts -------------------------------------------------------------
         if make_shorts and script.shorts:
