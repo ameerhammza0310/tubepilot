@@ -30,7 +30,10 @@ log = logging.getLogger(__name__)
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 GEMINI_PAUSE = 6 * 3600  # after "no image allowance on this key", skip Gemini for this long
-CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"  # pictures without words (cheap)
+# Whole thumbnails, words included (free daily Cloudflare allowance: 10,000 "neurons"):
+CF_LUCID = "@cf/leonardo/lucid-origin"  # Leonardo Lucid Origin: "renders text with accuracy"; ~2,700 neurons at 1024x576
+CF_KLEIN = "@cf/black-forest-labs/flux-2-klein-9b"  # FLUX.2 klein 9B: good text, native 1280x720, ~1,400 neurons
 POLLINATIONS_KEYLESS = "https://image.pollinations.ai/prompt/"
 POLLINATIONS_KEYED = "https://gen.pollinations.ai/image/"
 TIMEOUT = 150
@@ -71,12 +74,107 @@ def providers(s: Settings) -> list[str]:
         return ["cloudflare"] if cf_ready else []
     if choice == "pollinations":
         return ["pollinations"]
-    return (["gemini"] if gemini_ready(s) else []) + (["cloudflare"] if cf_ready else []) + ["pollinations"]
+    # keyless Pollinations now gives small (768 px), messy pictures: a clean video frame is better than that,
+    # so on auto it is only used with a Pollinations key
+    return ((["gemini"] if gemini_ready(s) else []) + (["cloudflare"] if cf_ready else []) +
+            (["pollinations"] if s.pollinations_api_key else []))
+
+
+def word_engines(s: Settings) -> list[str]:
+    """Services that can draw a whole thumbnail with readable words, best first."""
+    order = providers(s)
+    out = ["gemini"] if "gemini" in order else []
+    if "cloudflare" in order:
+        out += ["cf-lucid", "cf-klein"]
+    return out
 
 
 def can_draw_words(s: Settings) -> bool:
-    """Only Gemini writes readable words into a picture."""
-    return "gemini" in providers(s)
+    return bool(word_engines(s))
+
+
+def _cf_error(r: requests.Response) -> str:
+    try:
+        errs = r.json().get("errors") or []
+        msg = "; ".join(str(e.get("message", e)) for e in errs) or r.text[:200]
+    except ValueError:
+        msg = r.text[:200]
+    low = msg.lower()
+    if r.status_code == 429 or "daily free allocation" in low or "neurons" in low and "limit" in low:
+        return "Cloudflare: today's free allowance is used up (it resets every day)"
+    return f"Cloudflare: {msg} (HTTP {r.status_code})"
+
+
+def _cf_image(r: requests.Response) -> Image.Image:
+    if r.status_code != 200:
+        raise ImageGenError(_cf_error(r))
+    if r.headers.get("content-type", "").startswith("image/"):
+        return Image.open(BytesIO(r.content)).convert("RGB")
+    img = (r.json().get("result") or {}).get("image")
+    if not img:
+        raise ImageGenError("Cloudflare returned no image")
+    return Image.open(BytesIO(base64.b64decode(img))).convert("RGB")
+
+
+def _cf_url(s: Settings, model: str) -> str:
+    return f"https://api.cloudflare.com/client/v4/accounts/{s.cloudflare_account_id}/ai/run/{model}"
+
+
+def draw(s: Settings, engine: str, prompt: str, size: tuple[int, int] = (1280, 720), seed: int | None = None) -> Image.Image:
+    """A whole thumbnail (words included) from one engine of word_engines(), fitted to `size`."""
+    seed = seed if seed is not None else random.randint(1, 2**31 - 1)
+    auth = {"Authorization": f"Bearer {s.cloudflare_api_token}"}
+    if engine == "gemini":
+        img = gemini_image(s, prompt)
+    elif engine == "cf-lucid":
+        r = requests.post(_cf_url(s, CF_LUCID), headers=auth, timeout=TIMEOUT,
+                          json={"prompt": prompt[:2500], "width": 1024, "height": 576, "steps": 16, "guidance": 4.5, "seed": seed})
+        img = _cf_image(r)
+    elif engine == "cf-klein":
+        form = {"prompt": (None, prompt[:2500]), "width": (None, "1280"), "height": (None, "720"), "seed": (None, str(seed))}
+        r = requests.post(_cf_url(s, CF_KLEIN), headers=auth, files=form, timeout=TIMEOUT)
+        img = _cf_image(r)
+    else:
+        raise ImageGenError(f"unknown engine {engine}")
+    return cover(img, size)
+
+
+def check_words(s: Settings, img: Image.Image, words: str) -> tuple[bool, str]:
+    """Gemini (free text model, it can see pictures) checks the words are spelled exactly and the thumbnail is clean.
+
+    Returns (ok, problems). Without a Gemini key, or when the check itself fails, the picture is accepted."""
+    if not s.gemini_api_key:
+        return True, "not checked (no Gemini key)"
+    try:
+        from .llm import Gemini
+
+        model = s.gemini_model if s.gemini_model not in ("", "auto") else Gemini(s.gemini_api_key).model
+        buf = BytesIO()
+        img.convert("RGB").resize((768, 432)).save(buf, "JPEG", quality=88)
+        ask = (f"This is a YouTube thumbnail. Its words must read exactly: \"{words}\" (capital letters do not matter).\n"
+               "Check it strictly. text_ok = every one of those words is there, spelled exactly right, readable, and there "
+               "are no other words, letters or numbers anywhere (no garbled or fake letters). clean = it looks professional "
+               "and clear (no logos, watermarks, borders, duplicated or melted words, broken faces or hands).\n"
+               'Reply with JSON only: {"text_ok": true/false, "clean": true/false, "problems": "short"}' if words else
+               "This is a YouTube thumbnail that must contain NO words. text_ok = there are no letters, words or numbers "
+               "anywhere. clean = it looks professional (no logos, watermarks, borders, broken faces or hands).\n"
+               'Reply with JSON only: {"text_ok": true/false, "clean": true/false, "problems": "short"}')
+        body = {"contents": [{"role": "user", "parts": [
+                    {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}},
+                    {"text": ask}]}],
+                "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
+        r = requests.post(f"{GEMINI_BASE}/models/{model}:generateContent", params={"key": s.gemini_api_key}, json=body, timeout=90)
+        if r.status_code != 200:
+            return True, f"not checked (Gemini HTTP {r.status_code})"
+        import json as _json
+
+        txt = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"] if not p.get("thought"))
+        v = _json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
+        ok = bool(v.get("text_ok")) and bool(v.get("clean"))
+        return ok, str(v.get("problems", ""))[:200]
+    except Exception as e:  # noqa: BLE001 - never block a thumbnail because the checker failed
+        log.warning("Thumbnail check failed: %s", e)
+        return True, "not checked"
 
 
 def _gemini_image_models(key: str) -> list[str]:
@@ -166,23 +264,9 @@ def available(s: Settings) -> bool:
 
 
 def _cloudflare(s: Settings, prompt: str, seed: int) -> Image.Image:
-    url = f"https://api.cloudflare.com/client/v4/accounts/{s.cloudflare_account_id}/ai/run/{CF_MODEL}"
-    r = requests.post(url, json={"prompt": prompt[:2000], "steps": 8, "seed": seed},
+    r = requests.post(_cf_url(s, CF_MODEL), json={"prompt": prompt[:2000], "steps": 8, "seed": seed},
                       headers={"Authorization": f"Bearer {s.cloudflare_api_token}"}, timeout=TIMEOUT)
-    if r.status_code != 200:
-        try:
-            errs = r.json().get("errors") or []
-            msg = "; ".join(str(e.get("message", e)) for e in errs) or r.text[:200]
-        except ValueError:
-            msg = r.text[:200]
-        raise ImageGenError(f"Cloudflare: {msg} (HTTP {r.status_code})")
-    if r.headers.get("content-type", "").startswith("image/"):
-        return Image.open(BytesIO(r.content)).convert("RGB")
-    body = r.json()
-    img = (body.get("result") or {}).get("image")
-    if not img:
-        raise ImageGenError("Cloudflare returned no image")
-    return Image.open(BytesIO(base64.b64decode(img))).convert("RGB")
+    return _cf_image(r)
 
 
 LOGO_STRIP = 0.12  # Pollinations without a key stamps its logo along the bottom; ask taller and cut it off

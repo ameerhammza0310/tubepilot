@@ -959,12 +959,15 @@ def test_picture(aid: str = Depends(account)):
     if not order:
         return {"ok": False, "message": "AI pictures are off, or the chosen service has no key."}
     tried = []
-    for name in order:
+    words = imagegen.word_engines(s)
+    for name in words + [p for p in order if p not in ("gemini", "cloudflare")] + (["cloudflare"] if "cloudflare" in order else []):
         try:
-            if name == "gemini":
-                img = imagegen.cover(imagegen.gemini_image(
-                    s, "A YouTube thumbnail, 16:9: a shiny gold coin on a dark blue table, dramatic light. "
-                       "Write the word \"TEST\" big in white, top left. No other text, no logos."), (640, 360))
+            if name in words:
+                img = imagegen.draw(s, name, "A YouTube thumbnail, 16:9: a shiny gold coin on a dark blue table, dramatic "
+                                    "light. Write the words \"GOLD TEST\" very big in white bold letters on the left. "
+                                    "No other text, no logos.", (640, 360))
+                ok, problems = imagegen.check_words(s, img, "GOLD TEST")
+                name = f"{name} ({'words checked: OK' if ok else 'words check: ' + problems})"
             else:
                 img, _ = imagegen.generate(s, "a shiny gold coin on a dark blue table, dramatic light, no text",
                                            (640, 360), skip=tuple(p for p in order if p != name))

@@ -72,18 +72,19 @@ yourself, then press *Make a new picture*, or *Keep picture, update text*. The N
 the idea, words and look up front.
 Every version is kept; click one to use it.
 
-**Make it with Gemini or ChatGPT** (best looking, free): on the Thumbnail tab press *Write my prompt*.
-TubePilot writes one prompt from your channel's fixed style (Channels → Thumbnail style), the video's
-topic, your words and text style, and the YouTube size (1280×720). Copy it into Gemini or ChatGPT,
-download the picture, and upload it: it is fitted to 1280×720 and kept as a version (and kept when
-the video is edited again).
+**Fully automatic AI thumbnails** (free): add a free Cloudflare account in Settings → AI pictures.
+For every video TubePilot writes one prompt: your channel's fixed style (Channels → Thumbnail style),
+the topic, a picture idea, your words and text style, and the size (1280×720). Cloudflare's Lucid
+Origin (then FLUX.2 klein) draws the whole thumbnail, words included. Your free Gemini key then looks
+at the picture and checks every word is spelled right and it looks clean; if not, TubePilot draws
+again (3 tries at most), and if it still fails it places the words itself on a clean AI picture, so
+a thumbnail is never broken. Cloudflare's free daily allowance (10,000 "neurons") covers about 3
+thumbnails a day. Gemini pictures are used too if Google allows them on your key. With no AI service
+set up, TubePilot uses the best video frame. Keyless Pollinations is no longer used on auto (it now
+returns small, low-quality pictures); it is used only with a Pollinations key.
 
-**Gemini pictures** (best quality): with *Picture service* on auto or Gemini, TubePilot asks Gemini
-first, using your Gemini key. Gemini can also write the words into the picture itself (tick
-*Gemini writes the words*), and changing only the words then asks Gemini to edit its own picture.
-Google may give a free key no picture allowance; press *Test pictures* in Settings to check. If
-Gemini refuses, TubePilot pauses it for 6 hours and uses the free services: Pollinations (no key)
-or a free Cloudflare account (faster, steadier). If every AI service fails, it uses the best video frame.
+Optional: *Or make it yourself in Gemini or ChatGPT* writes the same prompt for you to paste there;
+upload the picture and it becomes the thumbnail.
 
 **Autopilot** (per channel): pick days and a time. At that time TubePilot takes the best unused idea
 (writing new ones when fewer than 3 are left), makes the video and its Shorts, and puts them in Review.

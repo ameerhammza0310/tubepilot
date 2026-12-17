@@ -662,8 +662,30 @@ async function viewProject(cid, pid) {
       <div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.thumbnail))}">${icon("download")}Download thumbnail</a>
         ${cur ? `<span class="small muted">${esc(SRC_NAMES[cur.source] || "Picture")}${cur.provider ? ` · ${esc(cur.provider)}` : ""}${cur.idea ? ` · “${esc(cur.idea.slice(0, 80))}”` : ""}</span>` : ""}</div>
       ${cur?.note ? `<p class="small" style="color:var(--gold);margin:-4px 0 12px">${esc(cur.note)}</p>` : ""}` : emptyState("film", "No thumbnail yet", "It is made right after the video is edited.")}
-      <div class="card pad fade-up chat-thumb" id="thchat" style="margin-top:16px">
-        <h3>Make it with Gemini or ChatGPT <span class="chip chip-gold" style="vertical-align:middle">best looking · free</span></h3>
+<form class="card pad fade-up" id="thf" style="margin-top:16px">
+        <h3>Design the thumbnail</h3>
+        <p class="muted small" style="margin:4px 0 16px">Say what the picture should show, write your words, and style them. Every version is kept below, so you can always go back.</p>
+        <div class="form-grid">
+          <label class="field full">Picture idea <span class="hint">optional · e.g. “a cracked piggy bank on a dark table, gold coins spilling out, red light”</span>
+            <textarea class="textarea" name="idea" rows="3" maxlength="400" placeholder="Leave empty and TubePilot invents one from the topic and your channel's thumbnail style">${esc(cur?.idea || "")}</textarea></label>
+          <label class="field">Picture from<select class="select" name="source">
+            <option value="ai" ${ai ? "" : "disabled"}>AI picture (made from the idea)${ai ? "" : " · set up in Settings"}</option>
+            <option value="footage">A frame from the video</option></select></label>
+          ${(m.thumb_ai || []).some((x) => x === "gemini" || x === "cloudflare") ? `<label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="ai_words" ${(cur && cur.source === "ai" ? !!cur.words_in_picture : ch.thumb_ai_words !== false) ? "checked" : ""}> AI draws the words into the picture (best looking, checked for spelling)</label>` : `<p class="small muted" style="align-self:end">Tip: add a free Cloudflare account in Settings → AI pictures, and the AI draws the whole thumbnail, words included.</p>`}
+          <label class="field full">Words on the thumbnail <span class="hint">any length, new lines allowed · put *stars* around words to highlight them, e.g. “Why *gold* never dies”</span>
+            <textarea class="textarea" name="text" rows="2" maxlength="200">${esc(curText)}</textarea></label>
+        </div>
+        <h3 style="margin:20px 0 12px">Text style</h3>
+        ${lookEditor(cur?.look || ch.thumb_look, cur?.look_words || "")}
+        <div class="row" style="margin-top:18px">
+          <button class="btn btn-primary" type="submit" id="thnew" ${canEdit ? "" : "disabled"}>${icon("spark")}Make a new picture</button>
+          <button class="btn btn-outline" type="button" id="thwords" ${canEdit && cur && cur.source !== "upload" ? "" : "disabled"} title="Keep this picture, change only the words and their style">${icon("check")}Keep picture, update text</button>
+          <span class="small muted" id="thmsg">${canEdit ? (ai ? "An AI picture takes about 10–60 seconds." : "") : "Available once the video is edited."}</span>
+        </div>
+      </form>
+      <details class="pub-more fade-up" style="margin-top:16px"><summary><h3 style="display:inline">Or make it yourself in Gemini or ChatGPT</h3> <span class="muted small">TubePilot writes the prompt, you upload the picture</span></summary>
+      <div class="card pad chat-thumb" id="thchat" style="margin-top:12px">
+        <h3>Make it yourself in Gemini or ChatGPT</h3>
         <p class="muted small" style="margin:4px 0 16px">TubePilot writes the prompt: your channel's fixed thumbnail style + this video's topic + your words + the YouTube size (1280×720). You paste it into Gemini or ChatGPT, download the picture, and upload it here.</p>
         <div class="chat-steps">
           <div class="chat-step"><span class="chat-n">1</span><div class="grow">
@@ -691,28 +713,7 @@ async function viewProject(cid, pid) {
           </div></div>
         </div>
       </div>
-      <details class="pub-more fade-up" style="margin-top:16px" ${cur && cur.source !== "upload" && !ai ? "" : ""}><summary><h3 style="display:inline">Or let TubePilot make it automatically</h3> <span class="muted small">picture + words placed by TubePilot</span></summary>
-      <form class="card pad" id="thf" style="margin-top:12px">
-        <h3>Design the thumbnail</h3>
-        <p class="muted small" style="margin:4px 0 16px">Say what the picture should show, write your words, and style them. Every version is kept below, so you can always go back.</p>
-        <div class="form-grid">
-          <label class="field full">Picture idea <span class="hint">optional · e.g. “a cracked piggy bank on a dark table, gold coins spilling out, red light”</span>
-            <textarea class="textarea" name="idea" rows="3" maxlength="400" placeholder="Leave empty and TubePilot invents one from the topic and your channel's thumbnail style">${esc(cur?.idea || "")}</textarea></label>
-          <label class="field">Picture from<select class="select" name="source">
-            <option value="ai" ${ai ? "" : "disabled"}>AI picture (made from the idea)${ai ? "" : " · set up in Settings"}</option>
-            <option value="footage">A frame from the video</option></select></label>
-          ${(m.thumb_ai || []).includes("gemini") ? `<label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="ai_words" ${(cur && cur.provider === "gemini" ? !!cur.words_in_picture : ch.thumb_ai_words !== false) ? "checked" : ""}> Gemini writes the words into the picture (best looking)</label>` : `<p class="small muted" style="align-self:end">Tip: with a Gemini key that allows pictures, Gemini can draw the whole thumbnail, words included (Settings → AI pictures).</p>`}
-          <label class="field full">Words on the thumbnail <span class="hint">any length, new lines allowed · put *stars* around words to highlight them, e.g. “Why *gold* never dies”</span>
-            <textarea class="textarea" name="text" rows="2" maxlength="200">${esc(curText)}</textarea></label>
-        </div>
-        <h3 style="margin:20px 0 12px">Text style</h3>
-        ${lookEditor(cur?.look || ch.thumb_look, cur?.look_words || "")}
-        <div class="row" style="margin-top:18px">
-          <button class="btn btn-primary" type="submit" id="thnew" ${canEdit ? "" : "disabled"}>${icon("spark")}Make a new picture</button>
-          <button class="btn btn-outline" type="button" id="thwords" ${canEdit && cur && cur.source !== "upload" ? "" : "disabled"} title="Keep this picture, change only the words and their style">${icon("check")}Keep picture, update text</button>
-          <span class="small muted" id="thmsg">${canEdit ? (ai ? "An AI picture takes about 10–60 seconds." : "") : "Available once the video is edited."}</span>
-        </div>
-      </form></details>
+      </details>
       ${versions.length > 1 ? `<div class="fade-up" style="margin-top:20px"><h3 style="margin-bottom:10px">Versions <span class="count">${versions.length}</span></h3>
         <div class="thumb-grid">${versions.map((v) => `<button type="button" class="thumb-v ${v.n === p.thumb_current ? "on" : ""}" data-tv="${v.n}" title="${esc((SRC_NAMES[v.source] || "") + (v.idea ? ": " + v.idea : ""))}">
           <img src="${esc(v.url)}" alt="Version ${v.n}" loading="lazy"><span class="thumb-v-tag">${v.n === p.thumb_current ? "In use" : esc(SRC_NAMES[v.source] || "")}</span></button>`).join("")}</div>
@@ -1177,7 +1178,7 @@ async function viewChannelEdit(cid) {
           <div class="form-grid">
             <label class="field full">Look and feel <span class="hint">your fixed style, written into every thumbnail prompt for Gemini / ChatGPT, so all thumbnails match</span><textarea class="textarea" name="thumb_style" rows="3" maxlength="600" placeholder="e.g. Dark moody background, one big glowing object in the middle (a coin, a chart, a banknote), red and gold colours, dramatic light, very simple">${esc(c.thumb_style || "")}</textarea></label>
             <label class="field">Picture from<select class="select" name="thumb_source">${opt([["auto", "AI picture when possible, else a video frame"], ["ai", "Always an AI picture"], ["footage", "Always a frame from the video"]], c.thumb_source || "auto")}</select></label>
-            <label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="thumb_ai_words" ${c.thumb_ai_words !== false ? "checked" : ""}> With Gemini pictures, Gemini writes the words too (best looking)</label>
+            <label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="thumb_ai_words" ${c.thumb_ai_words !== false ? "checked" : ""}> AI draws the words into the picture (best looking; spelling is checked, else TubePilot places them)</label>
             <div class="full"><h3 style="margin:8px 0 12px;font-size:15px">Text style for every thumbnail</h3>${lookEditor(c.thumb_look, c.thumb_text_look)}</div>
           </div>
         </div>
@@ -1307,9 +1308,9 @@ async function viewSettings() {
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save keys</button><button class="btn btn-outline" type="button" id="testai">${icon("spark")}Test AI</button><span class="small muted" id="testres"></span></div>
         </form>
         <form class="card pad fade-up" id="imgf">
-          <h3>AI pictures for thumbnails</h3><p class="muted small" style="margin:4px 0 16px"><strong>Gemini</strong> makes the best thumbnails and can write the words into the picture. It uses the Gemini key above, but Google may not allow pictures on a free key: press <em>Test pictures</em> to see. The free backups: Pollinations (no key, slower) and Cloudflare (<strong>dash.cloudflare.com</strong> → copy your <em>Account ID</em> → My Profile → API Tokens → Create token → “Workers AI” template).</p>
+          <h3>AI pictures for thumbnails</h3><p class="muted small" style="margin:4px 0 16px">For fully automatic thumbnails, add a <strong>free Cloudflare account</strong> (about 3 thumbnails a day free): <strong>dash.cloudflare.com</strong> → sign up → copy your <em>Account ID</em> (right side of the Account home) → My Profile → API Tokens → Create token → “Workers AI” template → Create. The AI draws the whole thumbnail with your words; your free Gemini key then checks the spelling, and TubePilot tries again or places the words itself. Gemini pictures are used too if Google allows them on your key.</p>
           <div class="stack">
-            <label class="field">Picture service<select class="select" name="IMAGE_PROVIDER">${[["auto", "auto: Gemini, then Cloudflare, then Pollinations"], ["gemini", "Gemini only"], ["cloudflare", "Cloudflare only"], ["pollinations", "Pollinations only"], ["off", "off: always use a video frame"]].map(([v, l]) => `<option value="${v}" ${(s.keys.IMAGE_PROVIDER?.value || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label class="field">Picture service<select class="select" name="IMAGE_PROVIDER">${[["auto", "auto: Gemini (if allowed), then Cloudflare"], ["gemini", "Gemini only"], ["cloudflare", "Cloudflare only"], ["pollinations", "Pollinations only"], ["off", "off: always use a video frame"]].map(([v, l]) => `<option value="${v}" ${(s.keys.IMAGE_PROVIDER?.value || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
             ${[["CLOUDFLARE_ACCOUNT_ID", "Cloudflare account ID", false], ["CLOUDFLARE_API_TOKEN", "Cloudflare API token (Workers AI)", true], ["POLLINATIONS_API_KEY", "Pollinations key (optional, from enter.pollinations.ai)", true]].map(([k, l, sec]) => `
               <label class="field">${l}<div class="row" style="flex-wrap:nowrap"><input class="input ${sec ? "secret-input" : ""}" type="text" name="${k}" placeholder="${esc(s.keys[k]?.value || "Paste here")}" ${NOFILL}>
               ${s.keys[k]?.set ? `<button type="button" class="btn btn-ghost btn-sm" data-clear="${k}" title="Remove">${icon("trash")}</button>` : ""}</div></label>`).join("")}

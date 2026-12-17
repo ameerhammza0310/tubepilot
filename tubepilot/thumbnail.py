@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
+import requests
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageStat
 
 from .config import FONT_DIR, hex_to_rgb
@@ -372,19 +373,22 @@ _PLACE_WORDS = {"top-left": "in the top-left area", "top": "across the top", "to
                 "bottom-right": "in the bottom-right area"}
 
 
-def words_prompt(scene: str, text: str, look: dict, look_words: str = "") -> str:
-    """A prompt asking Gemini to draw the whole thumbnail, the words included, exactly as typed."""
+def words_prompt(scene: str, text: str, look: dict, look_words: str = "", style: str = "") -> str:
+    """A prompt asking an AI to draw the whole thumbnail, the words included, exactly as typed.
+
+    `style` is the channel's fixed thumbnail style, repeated in every prompt so all thumbnails match."""
     L = normalize_look(look)
+    style_txt = f"\n\nCHANNEL STYLE (the same on every thumbnail of this channel): {style.strip()}" if style.strip() else ""
     lines = _parse(text, L["case"])
     if not lines or L["position"] == "none":
-        return (f"Create a professional, eye-catching YouTube thumbnail picture, 16:9. {scene} "
+        return (f"Create a professional, eye-catching YouTube thumbnail picture, 16:9. {scene}{style_txt}\n\n"
                 "Do not write any text, letters, numbers, logos or watermarks anywhere in the picture.")
     shown = " / ".join(" ".join(w for w, _ in ln) for ln in lines)
     hot = [w for ln in lines for w, h in ln if h]
     hot_txt = (f" Make the word{'s' if len(hot) > 1 else ''} {', '.join(chr(34) + w + chr(34) for w in hot)} stand out "
-               f"in {L['accent_color']} and the other words in {L['text_color']}." if hot else
-               f" Words in {L['text_color']}, with the most important word in {L['accent_color']}.")
-    box = f" The boxes are {L['box_color']}." if L["effect"] == "box" else ""
+               f"in {_colour_name(L['accent_color'])} and the other words in {_colour_name(L['text_color'])}." if hot else
+               f" Words in {_colour_name(L['text_color'])}, with the most important word in {_colour_name(L['accent_color'])}.")
+    box = f" The boxes are {_colour_name(L['box_color'])}." if L["effect"] == "box" else ""
     tilt = " Tilt the text block slightly." if L["tilt"] else ""
     extra = f" How the person wants the words to look: {look_words.strip()}." if look_words.strip() else ""
     return (f"Create a professional, high-click-rate YouTube thumbnail, 16:9, like the best finance and education "
@@ -392,7 +396,7 @@ def words_prompt(scene: str, text: str, look: dict, look_words: str = "") -> str
             f"Write this headline on the thumbnail, spelled EXACTLY as given, letter for letter, with these line breaks "
             f"(\" / \" = new line): \"{shown}\". Big and readable on a phone, {_PLACE_WORDS.get(L['position'], 'on the left side')}, "
             f"in {_FONT_WORDS[L['font']]}, {_EFFECT_WORDS[L['effect']]}.{hot_txt}{box}{tilt}{extra} Leave the text area "
-            "uncluttered so the words are easy to read, and keep the main subject clear of the words.\n\n"
+            f"uncluttered so the words are easy to read, and keep the main subject clear of the words.{style_txt}\n\n"
             "No other text anywhere: no extra words, no numbers, no captions, no logos, no brand names, no watermarks, "
             "no signatures, no UI, no real or famous people. Do not add borders or a frame.")
 
@@ -581,7 +585,7 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
 
     if ai_words is None:
         ai_words = bool(getattr(ch, "thumb_ai_words", True))
-    drawn = _gemini_with_words(d, settings, ch, rec, cur, L, new_picture=new_picture, source=source,
+    drawn = _ai_with_words(d, settings, ch, rec, cur, L, new_picture=new_picture, source=source,
                                ai_words=ai_words, llm=llm, topic=topic, title=title, idea=idea, look_words=look_words)
     if drawn is not None:
         return _finish(d, pr, versions, rec, drawn)
@@ -600,10 +604,8 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
             prompt = picture_prompt(llm, topic, title, text, ch.thumb_style, idea, layout, ch.niche)
             try:
                 bg, provider = imagegen.generate(settings, prompt, SIZE,
-                                                 skip=("gemini",) if rec.get("_gemini_note") else ())
+                                                 skip=("gemini",) if "_ai_note" in rec else ())
                 rec.update(source="ai", provider=provider, prompt=prompt)
-                if rec.pop("_gemini_note", ""):
-                    rec["note"] = f"Gemini could not draw it, so {provider} made the picture"
             except imagegen.ImageGenError as e:
                 if source == "ai":
                     raise ValueError(f"The AI picture could not be made: {e}") from None
@@ -621,38 +623,82 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
         rec["bg"] = f"thumbs/bg_{n}.jpg"
         bg.resize(SIZE, Image.LANCZOS).save(d / rec["bg"], "JPEG", quality=90)
 
-    rec.pop("_gemini_note", None)
+    note, why = rec.pop("_ai_note", ""), rec.pop("_ai_why", "")
+    if note or why:
+        rec["note"] = (note or "The AI could not draw the whole thumbnail") + (f" ({why})" if why else "")
+        if rec.get("source") == "footage":
+            rec["note"] = rec["note"].replace("on an AI picture", "on a video frame")
     return _finish(d, pr, versions, rec, compose(bg, rec["text"], look=L))
 
 
-def _gemini_with_words(d: Path, settings, ch, rec: dict, cur: dict | None, L: dict, *, new_picture: bool, source: str,
-                       ai_words: bool, llm, topic: str, title: str, idea: str, look_words: str) -> Image.Image | None:
-    """The whole thumbnail drawn by Gemini, words included; None to use the normal picture + text path."""
+MAX_TRIES = 3  # whole-thumbnail attempts before TubePilot places the words itself
+
+
+def _shown_words(text: str, case: str) -> str:
+    return " ".join(w for ln in _parse(text, case) for w, _ in ln)
+
+
+def _ai_with_words(d: Path, settings, ch, rec: dict, cur: dict | None, L: dict, *, new_picture: bool, source: str,
+                   ai_words: bool, llm, topic: str, title: str, idea: str, look_words: str) -> Image.Image | None:
+    """The whole thumbnail drawn by an AI, words included, checked by Gemini and retried when the words are wrong.
+
+    None means: use the normal path (AI picture without words + TubePilot places the words, always spelled right)."""
     from . import imagegen
 
-    if not ai_words or source == "footage" or not imagegen.can_draw_words(settings):
+    engines = imagegen.word_engines(settings)
+    if not ai_words or source == "footage" or not engines:
         return None
-    try:
-        if not new_picture:
-            # change only the words of a thumbnail Gemini drew: Gemini edits its own picture
-            if not (cur and cur.get("words_in_picture") and cur.get("bg") and (d / cur["bg"]).exists()):
-                return None
+    redraw = cur and cur.get("words_in_picture") and cur.get("prompt")
+    if not new_picture and not redraw:
+        return None
+    if not new_picture and "gemini" in engines and cur.get("bg") and (d / cur["bg"]).exists():
+        # change only the words of an AI-drawn thumbnail: Gemini edits that picture
+        try:
             old = Image.open(d / cur["bg"]).convert("RGB")
             prompt = ("Edit this YouTube thumbnail. Keep the picture, composition and colours exactly the same; "
-                      "change ONLY the headline text. " + words_prompt("(keep the picture as it is)", rec["text"], L, look_words))
+                      "change ONLY the headline text. " + words_prompt("(keep the picture as it is)", rec["text"], L, look_words, ch.thumb_style))
             img = imagegen.cover(imagegen.gemini_image(settings, prompt, image=old), SIZE)
-            rec.update(source="ai", provider="gemini", prompt=cur.get("prompt", ""), idea=rec["idea"] or cur.get("idea", ""))
-        else:
-            scene = picture_prompt(llm, topic, title, rec["text"], ch.thumb_style, idea, L["position"], ch.niche, ai_words=True)
-            prompt = words_prompt(scene, rec["text"], L, look_words)
-            img = imagegen.cover(imagegen.gemini_image(settings, prompt), SIZE)
-            rec.update(source="ai", provider="gemini", prompt=scene)
-    except (imagegen.ImageGenError, OSError, ValueError) as e:
-        log.warning("Gemini thumbnail with words failed: %s", e)
-        if not new_picture:
-            raise ValueError(f"Gemini could not change the words: {str(e)[:200]}") from None
-        rec["_gemini_note"] = str(e)[:200]
-        return None
+            ok, _ = imagegen.check_words(settings, img, _shown_words(rec["text"], L["case"]))
+            if ok:
+                rec.update(source="ai", provider="gemini", prompt=cur.get("prompt", ""), idea=rec["idea"] or cur.get("idea", ""))
+                return _keep_drawn(d, rec, img)
+        except (imagegen.ImageGenError, OSError, ValueError) as e:
+            log.info("Gemini edit failed, drawing again: %s", e)
+    # a new drawing (for a words-only change: the same scene, new words)
+    scene = cur.get("prompt") if not new_picture else picture_prompt(
+        llm, topic, title, rec["text"], ch.thumb_style, idea, L["position"], ch.niche, ai_words=True)
+    prompt = words_prompt(scene, rec["text"], L, look_words, ch.thumb_style)
+    plan = [e for e in engines for _ in range(2 if e in ("gemini", "cf-klein") else 1)]
+    drawn = 0
+    words = _shown_words(rec["text"], L["case"]) if L["position"] != "none" else ""
+    notes, dead = [], set()
+    for eng in plan:
+        if eng in dead or drawn >= MAX_TRIES:
+            continue
+        try:
+            img = imagegen.draw(settings, eng, prompt, SIZE)
+            drawn += 1
+        except (imagegen.ImageGenError, requests.RequestException, OSError, ValueError) as e:
+            log.warning("Thumbnail from %s failed: %s", eng, e)
+            notes.append(str(e)[:140])
+            dead.add(eng)
+            if "allowance" in str(e) and eng.startswith("cf-"):
+                dead.update({"cf-lucid", "cf-klein"})
+            continue
+        ok, problems = imagegen.check_words(settings, img, words)
+        if ok:
+            rec.update(source="ai", provider=eng, prompt=scene, check=problems or "ok")
+            if not new_picture:
+                rec["idea"] = rec["idea"] or cur.get("idea", "")
+            return _keep_drawn(d, rec, img)
+        log.info("Thumbnail from %s rejected by the check: %s", eng, problems)
+        notes.append(f"{eng}: {problems}")
+    rec["_ai_note"] = "The AI could not write the words cleanly, so TubePilot placed them on an AI picture"
+    rec["_ai_why"] = " | ".join(notes)[:300]
+    return None
+
+
+def _keep_drawn(d: Path, rec: dict, img: Image.Image) -> Image.Image:
     rec["words_in_picture"] = True
     rec["bg"] = f"thumbs/bg_{rec['n']}.jpg"
     img.save(d / rec["bg"], "JPEG", quality=92)
