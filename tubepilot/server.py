@@ -1189,6 +1189,25 @@ def terms_page():
     return HTMLResponse(_PAGE.format(title="Terms", body=_TERMS))
 
 
+# install as a phone/desktop app ("Add to Home screen"): the manifest and a service worker that only
+# passes requests through (nothing is cached, so the app always shows live data)
+_SW = """self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", () => {});
+"""
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest():
+    return FileResponse(WEB / "assets" / "manifest.webmanifest", media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return Response(_SW, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/{full_path:path}", include_in_schema=False)
 def spa(full_path: str):
     if full_path.startswith(("api/", "media/", "pub/")):
