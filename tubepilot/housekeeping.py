@@ -135,6 +135,35 @@ def trim_stock(cap_gb: float = STOCK_CAP_GB) -> int:
     return freed
 
 
+YT_DATA_DAYS = 30  # YouTube API policy: stored YouTube data is refreshed, or deleted, within 30 days
+
+
+def purge_stale_youtube_data(aid: str, now: float | None = None) -> int:
+    """Delete stored YouTube statistics that could not be refreshed for YT_DATA_DAYS (e.g. access was revoked)."""
+    from . import analytics
+
+    now = now or time.time()
+    purged = 0
+    for ch in store.list_channels(aid):
+        data = analytics.read(aid, ch.id)
+        if not data:
+            continue
+        last = _ts(data.get("updated_at"))
+        if now - last < YT_DATA_DAYS * 86400:
+            continue
+        if data.get("channel") or data.get("history"):
+            analytics.update(aid, ch.id, channel={}, history=[], purged_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            purged += 1
+        for f in (store.projects_root(aid) / store.safe(ch.id)).glob("*/publish.json"):
+            for j in publish.list_jobs(f.parent):
+                if j.get("stats") or j.get("history"):
+                    publish.update_job(f.parent, j["id"], stats={}, history=[])
+                    purged += 1
+    if purged:
+        log.info("Deleted YouTube statistics older than %s days for %s (%s items)", YT_DATA_DAYS, aid, purged)
+    return purged
+
+
 def run(force: bool = False, busy: tuple | None = None, now: float | None = None) -> dict:
     """One cleaning pass over every account. `busy` = (account, channel, project) being edited right now."""
     now = now or time.time()
@@ -142,6 +171,10 @@ def run(force: bool = False, busy: tuple | None = None, now: float | None = None
     report = {"freed_mb": 0, "cleaned": [], "low_space": low}
     freed = 0
     for aid in list_accounts():
+        try:
+            purge_stale_youtube_data(aid, now)
+        except Exception:  # noqa: BLE001
+            log.exception("Purging old YouTube data failed for %s", aid)
         days = keep_days(aid)
         for p in store.list_projects(aid):
             if busy and busy == (aid, p.get("channel"), p.get("id")):

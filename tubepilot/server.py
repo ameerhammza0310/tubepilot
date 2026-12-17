@@ -1223,7 +1223,9 @@ app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 # ------------------------------------------------------------------ public pages (Google asks for these)
 _PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · TubePilot</title><style>body{{font:16px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#e8e8ea;background:#0e0f12}}
-h1{{font-size:28px}}h2{{font-size:19px;margin-top:28px}}a{{color:#ff7268}}footer{{margin-top:40px;color:#9a9aa3;font-size:14px}}</style></head>
+h1{{font-size:28px}}h2{{font-size:19px;margin-top:28px}}a{{color:#ff7268}}
+.yt{{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;margin:24px 0;border:1px solid #2a2b31;border-radius:14px;background:#16171b}}
+.yt-badge{{flex:none;width:44px;height:30px;border-radius:8px;background:#ff0000;color:#fff;display:grid;place-items:center;font-size:14px}}footer{{margin-top:40px;color:#9a9aa3;font-size:14px}}</style></head>
 <body>{body}<footer><a href="/about">About</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms</a></footer></body></html>"""
 
 _ABOUT = """<h1>TubePilot</h1>
@@ -1231,37 +1233,71 @@ _ABOUT = """<h1>TubePilot</h1>
 it writes scripts, records an AI voice-over, edits the video with stock footage, makes a thumbnail and Shorts,
 and uploads them to the creator's own channel at the times the creator chooses.</p>
 <p>It is not a public service. Only the owner of this server can sign in.</p>
+<div class="yt"><span class="yt-badge">&#9654;</span><div><b>Works with YouTube</b><br>
+TubePilot uses <b>YouTube API Services</b> to upload the owner's videos to their own YouTube channel and to read that
+channel's statistics. By using TubePilot you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.
+Read our <a href="/privacy"><b>Privacy policy</b></a> and <a href="/terms"><b>Terms of service</b></a>, and the
+<a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</div></div>
 <p><a href="/">Sign in</a></p>"""
 
 _PRIVACY = """<h1>Privacy policy</h1>
 <p>Last updated: 17 December 2026.</p>
-<p>TubePilot is a private tool run by the owner of this website for their own YouTube channel.</p>
-<h2>What Google data TubePilot uses</h2>
+<p>TubePilot is a private tool run by the owner of this website for their own YouTube channel.
+<b>TubePilot uses YouTube API Services.</b> By using TubePilot you agree to be bound by the
+<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and Google's handling of your data is described in the
+<a href="https://policies.google.com/privacy">Google Privacy Policy</a> (http://www.google.com/policies/privacy).</p>
+<h2>What Google and YouTube data TubePilot accesses</h2>
 <p>When the owner connects a YouTube channel, TubePilot asks Google for permission to:</p>
-<ul><li><b>Upload videos</b> (youtube.upload) to the connected channel, when the owner approves them or turns on automatic posting;</li>
-<li><b>Read the channel's public details and video statistics</b> (youtube.readonly), such as views, likes and comments counts;</li>
-<li><b>Read YouTube Analytics reports</b> (yt-analytics.readonly), such as watch time and how much of each video people watch.</li></ul>
-<h2>How the data is used</h2>
+<ul><li><b>Upload videos</b> (youtube.upload) to the connected channel, with their title, description and thumbnail, when the
+owner approves them or turns on automatic posting;</li>
+<li><b>Read the channel's details and video statistics</b> (youtube.readonly), such as the channel name and the views, likes
+and comment counts of its videos;</li>
+<li><b>Read YouTube Analytics reports</b> (yt-analytics.readonly) for that channel, such as watch time and audience retention.</li></ul>
+<p>TubePilot also searches public YouTube videos in the owner's niche (titles and view counts) to suggest topics.</p>
+<h2>How the data is used, stored and shared</h2>
 <p>The data is used only to publish the owner's videos and to show the owner how their videos perform, so the tool can suggest
-better topics. It is stored only on this server. It is never sold, never shared with anyone, and never used for advertising.</p>
+better topics. It is stored only on this server, in files readable only by the TubePilot service. The access token is stored
+the same way and is used only to make the requests listed above. The data is <b>never sold, never shared</b> with any other
+person or company, and never used for advertising.</p>
 <p>TubePilot's use and transfer of information received from Google APIs adheres to the
 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
-including the Limited Use requirements. TubePilot uses YouTube API Services; see the
-<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the
-<a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+including the Limited Use requirements.</p>
 <h2>Other services</h2>
-<p>Video scripts and thumbnail picture descriptions may be sent to AI services (such as Google Gemini, Groq, Cloudflare or Pollinations)
-to write text and make pictures. No Google account data is sent to them.</p>
-<h2>Removing access and data</h2>
-<p>Access can be removed at any time in TubePilot (Disconnect) or at
-<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Disconnecting deletes the stored
-access token. Video statistics kept by TubePilot are deleted when the channel or the account is deleted from TubePilot.</p>
+<p>Video scripts and thumbnail picture descriptions may be sent to AI services (such as Google Gemini, Groq, Cloudflare or
+Pollinations) to write text and make pictures. No YouTube or Google account data is sent to them.</p>
+<h2>Cookies and device information</h2>
+<p>TubePilot places one cookie in the browser: a sign-in session cookie, so the owner stays signed in. It is not used for
+tracking or advertising, and no other information is stored on or collected from the user's device. TubePilot does not use
+any third-party cookies or analytics.</p>
+<h2>Revoking access and deleting data</h2>
+<p>Access can be revoked at any time: in TubePilot (Channels &rarr; Disconnect), or on the Google security settings page at
+<a href="https://security.google.com/settings/security/permissions">security.google.com/settings/security/permissions</a>.
+Disconnecting deletes the stored access token at once.</p>
+<p>YouTube data stored by TubePilot (statistics and analytics reports) is deleted when the channel or the account is deleted
+from TubePilot. On request, all stored YouTube data is deleted within 7 days. TubePilot refreshes stored statistics at least
+every 30 days and does not keep YouTube data it can no longer refresh: if access is revoked, the stored YouTube data is
+deleted within 30 days.</p>
 <h2>Contact</h2>
-<p>Questions: use the support email shown on the Google sign-in screen for this app.</p>"""
+<p>Questions or deletion requests: use the support email shown on the Google sign-in screen for this app.</p>"""
 
 _TERMS = """<h1>Terms of service</h1>
-<p>TubePilot is a private tool for its owner. By using it you agree to follow the
-<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. The tool is provided as is, without any warranty.</p>"""
+<p>Last updated: 17 December 2026.</p>
+<h2>About TubePilot</h2>
+<p>TubePilot is a private, self-hosted tool that its owner uses to make videos and publish them to their own YouTube channel.
+It is not offered to the public.</p>
+<h2>YouTube</h2>
+<p>TubePilot uses YouTube API Services. By using TubePilot you agree to be bound by the
+<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. How Google handles data is described in the
+<a href="https://policies.google.com/privacy">Google Privacy Policy</a>. How TubePilot handles data is described in our
+<a href="/privacy">Privacy policy</a>.</p>
+<h2>Use</h2>
+<p>TubePilot may only be used to publish content the user has the right to publish, in line with YouTube's Community
+Guidelines and policies. It is not used to post comments, change other channels, or collect anyone else's data.</p>
+<h2>Revoking access</h2>
+<p>You can stop TubePilot's access to YouTube at any time in TubePilot (Disconnect) or at
+<a href="https://security.google.com/settings/security/permissions">security.google.com/settings/security/permissions</a>.</p>
+<h2>No warranty</h2>
+<p>The tool is provided as is, without any warranty.</p>"""
 
 
 @app.get("/about", include_in_schema=False)
