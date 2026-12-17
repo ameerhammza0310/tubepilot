@@ -241,7 +241,12 @@ class Channel:
     auto_time: str = "17:00"
     # Full autopilot: approve and post autopilot videos by itself when the quality checks pass
     auto_publish: bool = False
-    post_time: str = "18:00"  # the long video goes up at this time (one per day)
+    # Posting plan: the long video goes up on these days at post_time; `shorts_per_day` Shorts go up every
+    # day at short_times (taken from any finished video, oldest first, each after its own long video).
+    # Autopilot makes a new video on the posting days.
+    post_days: list[str] = field(default_factory=lambda: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"])
+    post_time: str = "18:00"
+    shorts_per_day: int = 3
     short_times: list[str] = field(default_factory=lambda: ["09:00", "13:00", "21:00"])  # one Short per slot
     # Publishing: default YouTube visibility and Instagram hashtags (without #)
     yt_privacy: str = "public"
@@ -256,6 +261,10 @@ class Channel:
         unknown = set(raw) - known
         if unknown:
             raise ValueError(f"Unknown keys in {path}: {', '.join(sorted(unknown))}")
+        if "post_days" not in raw and raw.get("auto_days"):  # older channels: post on the days videos were made
+            raw["post_days"] = list(raw["auto_days"])
+        if "shorts_per_day" not in raw and isinstance(raw.get("short_times"), list):
+            raw["shorts_per_day"] = len(raw["short_times"])
         ch = cls(**raw)
         if ch.id == "default":
             ch.id = slugify(ch.name)
@@ -274,6 +283,15 @@ class Channel:
         if bad:
             raise ValueError(f"Shorts times must look like 09:00 (got {bad[0]})")
         self.short_times = sorted(set(times))[:8]
+        self.post_days = [d for d in days_order() if d in {x.lower()[:3] for x in self.post_days}]
+        if not self.post_days:
+            raise ValueError("Pick at least one day for the long video")
+        if not 0 <= int(self.shorts_per_day) <= 8:
+            raise ValueError("Shorts per day must be 0-8")
+        self.shorts_per_day = int(self.shorts_per_day)
+        if len(self.short_times) != self.shorts_per_day:
+            self.short_times = spread_times(self.shorts_per_day)
+        self.auto_days = list(self.post_days)  # autopilot makes a video for every posting day
         if self.voice_mode not in ("ai", "human"):
             raise ValueError("voice_mode must be ai or human")
         if not 1 <= float(self.target_minutes) <= 30:
@@ -306,6 +324,19 @@ class Channel:
 
     def save(self, path: str | Path):
         Path(path).write_text(yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def days_order() -> list[str]:
+    return ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def spread_times(n: int) -> list[str]:
+    """n times spread over the day, 09:00 to 21:00 (one Short each)."""
+    if n <= 0:
+        return []
+    if n == 1:
+        return ["13:00"]
+    return sorted({f"{round(9 + 12 * i / (n - 1)):02d}:00" for i in range(n)})[:n] if n <= 13 else []
 
 
 def slugify(text: str, max_len: int = 60) -> str:

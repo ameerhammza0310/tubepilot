@@ -53,12 +53,23 @@ problems to the assistant.
 **Downloads.** The player shows a lighter 720p copy so it plays smoothly; *Download video* gives the
 full HD file (the same one that gets published). Shorts and thumbnails have their own Download buttons.
 
+### Posting plan
+
+Each channel has one **Posting plan** (Channels → edit): the days the long video goes up (or the whole
+week) and its time, and how many **Shorts per day** (their times are filled in for you). Shorts come from
+any finished video, oldest first, each only after its own long video is up. **Approving** a video puts it
+on the plan; Full autopilot does the same by itself. The Publish tab still lets you post at another time
+or to Instagram.
+
 ### Thumbnails
 
 Each channel has a **Thumbnail style** (Channels → edit): describe the look in plain words, choose the
 text position and colour, and whether the picture comes from AI or from the video. On a video's
 **Thumbnail** tab you can type an idea ("a cracked piggy bank on a dark table, gold coins spilling
-out"), change the words, and press *Make a new picture*, or *Update words only* to keep the picture.
+out"), write any words (put `*stars*` around words to highlight them), describe how the words should look
+("huge yellow words top right on a black box") or set position, font, effect, size, colours and tilt
+yourself, then press *Make a new picture*, or *Keep picture, update text*. The New video form can take
+the idea, words and look up front.
 Every version is kept; click one to use it. AI pictures are free: Pollinations works with no key;
 a free Cloudflare account (Settings → AI pictures) is faster and steadier. If the AI service fails,
 TubePilot uses the best video frame instead.

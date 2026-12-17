@@ -1,8 +1,10 @@
 """Full autopilot: approve and schedule finished autopilot videos without waiting for a person.
 
-A channel with `auto_publish` on gets, every day:
-  - the long video at `post_time`
-  - one Short in each of `short_times`
+Every channel has a posting plan:
+  - the long video on `post_days` at `post_time` (one per day)
+  - `shorts_per_day` Shorts every day, one in each of `short_times`, taken from any finished video
+    (each Short only after its own long video is up, so it can link to it)
+`schedule()` puts an approved video on the plan; Full autopilot calls it by itself after the checks pass.
 
 When an autopilot video finishes rendering, `after_render` looks at its quality checks. If any
 check is "bad" (for example the backup robot voice was used) the video waits in Review instead,
@@ -68,10 +70,15 @@ def _taken(aid: str, channel: str, tz) -> tuple[set[str], set[str]]:
     return long_days, short_slots
 
 
-def _slots(now: datetime, times: list[str], tz, days: int = MAX_DAYS_AHEAD):
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def _slots(now: datetime, times: list[str], tz, days: int = MAX_DAYS_AHEAD, weekdays: list[str] | None = None):
     local_now = now.astimezone(tz)
-    for n in range(days):
+    for n in range(days + 1):
         day = (local_now + timedelta(days=n)).date()
+        if weekdays and WEEKDAYS[day.weekday()] not in weekdays:
+            continue
         for t in sorted(times):
             h, m = map(int, t.split(":"))
             at = datetime(day.year, day.month, day.day, h, m, tzinfo=tz)
@@ -79,23 +86,29 @@ def _slots(now: datetime, times: list[str], tz, days: int = MAX_DAYS_AHEAD):
                 yield at
 
 
-def plan(aid: str, ch: Channel, proj: dict, settings: Settings, now: datetime | None = None) -> list[dict]:
-    """Publish requests (UTC times) for this project's video and Shorts in the next free slots."""
+def plan(aid: str, ch: Channel, proj: dict, settings: Settings, now: datetime | None = None,
+         d: Path | None = None) -> list[dict]:
+    """Publish requests (UTC times) for this project's video and Shorts in the next free slots of the plan.
+    Items already scheduled or posted (in project folder `d`) are left alone."""
     tz = _tz(settings.timezone)
     now = now or datetime.now(timezone.utc)
     long_days, short_slots = _taken(aid, ch.id, tz)
     reqs = []
     avail = publish.items(proj)
+    used = {j["item"]: j for j in publish.list_jobs(d)
+            if j.get("target") == "youtube" and j.get("status") in ("scheduled", "running", "done")} if d else {}
     after = now  # Shorts go up after their long video, so they can link to it
-    if "video" in avail:
-        for at in _slots(now, [ch.post_time], tz):
+    if "video" in used:
+        after = max(now, _parse(used["video"]["at"]))
+    elif "video" in avail:
+        for at in _slots(now, [ch.post_time], tz, weekdays=ch.post_days):
             if at.strftime("%Y-%m-%d") not in long_days:
                 reqs.append({"target": "youtube", "item": "video", "at": at.astimezone(timezone.utc).isoformat(timespec="seconds"),
                              "privacy": ch.yt_privacy})
                 long_days.add(at.strftime("%Y-%m-%d"))
                 after = at.astimezone(timezone.utc)
                 break
-    shorts = [k for k, v in avail.items() if v["short"]]
+    shorts = [k for k, v in avail.items() if v["short"] and k not in used]
     if shorts and ch.short_times:
         free = (at for at in _slots(after, ch.short_times, tz) if at.strftime("%Y-%m-%d %H:%M") not in short_slots)
         for item in shorts:
@@ -142,7 +155,7 @@ def after_render(aid: str, d: Path, now: datetime | None = None) -> list[dict]:
         pr.save()
         log.info("Autopilot held %s: %s", d.name, why)
         return []
-    reqs = plan(aid, ch, proj, Settings.load(aid), now)
+    reqs = plan(aid, ch, proj, Settings.load(aid), now, d)
     if not reqs:
         pr.data["auto_hold"] = "Not posted automatically: no free posting slot in the next 30 days."
         pr.save()
@@ -153,6 +166,18 @@ def after_render(aid: str, d: Path, now: datetime | None = None) -> list[dict]:
     jobs = publish.add_jobs(d, reqs, base_url="")
     log.info("Autopilot scheduled %s: %d posts", d.name, len(jobs))
     return jobs
+
+
+def schedule(aid: str, d: Path, now: datetime | None = None) -> list[dict]:
+    """Put an approved video (and its Shorts) on the channel's posting plan. Returns the new posts."""
+    proj = store.read_project(d) or {}
+    ch = store.get_channel(aid, proj["channel"])
+    if proj.get("review") != "approved":
+        raise ValueError("Approve the video first")
+    if not publish.connection_summary(aid, ch.id)["youtube"]["connected"]:
+        raise ValueError("Connect YouTube for this channel first (Channels page)")
+    reqs = plan(aid, ch, proj, Settings.load(aid), now, d)
+    return publish.add_jobs(d, reqs, base_url="") if reqs else []
 
 
 def backlog_days(aid: str, ch: Channel, settings: Settings, now: datetime | None = None) -> int:

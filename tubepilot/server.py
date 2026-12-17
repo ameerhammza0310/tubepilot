@@ -354,10 +354,45 @@ def patch_project(channel: str, pid: str, body: ProjectPatch, aid: str = Depends
     pr = Project(_dir(aid, channel, pid))
     if body.review is not None and body.review not in ("pending", "approved", "rejected"):
         raise HTTPException(400, "bad review value")
+    was = pr.data.get("review")
     for k, val in body.model_dump(exclude_none=True).items():
         pr.data[k] = [t.strip() for t in val if t.strip()][:30] if k == "tags" else val
     pr.save()
-    return _summary(pr.data)
+    out = _summary(pr.data)
+    if body.review == "approved" and was != "approved" and pr.data.get("status") == "ready":
+        # approving puts it on the channel's posting plan (if YouTube is connected and nothing is scheduled yet)
+        from . import autopost
+
+        d = pr.dir
+        if not any(j.get("target") == "youtube" for j in publish.list_jobs(d)):
+            try:
+                out["scheduled"] = _plan_view(aid, autopost.schedule(aid, d))
+                worker.poke_publisher()
+            except (ValueError, KeyError) as e:
+                out["schedule_note"] = str(e)
+    return out
+
+
+def _plan_view(aid: str, jobs: list[dict]) -> list[dict]:
+    from .autopost import _parse, _tz
+
+    tz = _tz(Settings.load(aid).timezone)
+    return [{"item": j["item"], "at": j["at"], "local": _parse(j["at"]).astimezone(tz).strftime("%a %d %b, %H:%M")} for j in jobs]
+
+
+@app.post("/api/projects/{channel}/{pid}/publish/plan")
+def publish_on_plan(channel: str, pid: str, aid: str = Depends(account)):
+    """Put this video and its Shorts on the channel's posting plan (next free days and Short times)."""
+    from . import autopost
+
+    d = _dir(aid, channel, pid)
+    try:
+        jobs = autopost.schedule(aid, d)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    if jobs:
+        worker.poke_publisher()
+    return {"scheduled": _plan_view(aid, jobs)}
 
 
 @app.post("/api/projects/{channel}/{pid}/render")
@@ -967,7 +1002,15 @@ def _publish_view(aid: str, channel: str, d: Path) -> dict:
     data = store.read_project(d)
     return {"jobs": publish.list_jobs(d), "items": publish.items(data), "connections": publish.connection_summary(aid, channel),
             "keys": _publish_keys(aid), "audited": publish.youtube_audited(aid), "timezone": Settings.load(aid).timezone,
-            "review": data.get("review"), "status": data.get("status")}
+            "review": data.get("review"), "status": data.get("status"), "plan": _plan_of(aid, channel)}
+
+
+def _plan_of(aid: str, channel: str) -> dict:
+    try:
+        ch = store.get_channel(aid, channel)
+    except (KeyError, ValueError):
+        return {}
+    return {"days": ch.post_days, "time": ch.post_time, "shorts_per_day": ch.shorts_per_day, "short_times": ch.short_times}
 
 
 class PublishRequest(BaseModel):
