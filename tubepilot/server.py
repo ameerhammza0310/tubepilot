@@ -473,6 +473,30 @@ def update_channel(cid: str, body: dict, aid: str = Depends(account)):
         raise HTTPException(400, str(e)) from None
 
 
+MODES = {"off": (False, False), "review": (True, False), "auto": (True, True)}
+
+
+@app.post("/api/channels/{cid}/autopilot")
+def set_autopilot(cid: str, mode: str, cancel_scheduled: bool = False, aid: str = Depends(account)):
+    """Quick switch: off | review (makes videos, you approve) | auto (makes and posts by itself)."""
+    if mode not in MODES:
+        raise HTTPException(400, "mode must be off, review or auto")
+    ch = _channel_or_404(aid, cid)
+    on, post = MODES[mode]
+    data = {**ch.to_dict(), "autopilot": on, "auto_publish": post}
+    if on and not ch.auto_days:
+        data["auto_days"] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    ch = store.save_channel(aid, data, cid)
+    cancelled = 0
+    if cancel_scheduled and mode != "auto":
+        from . import autopost
+
+        for d, proj, j in autopost.channel_jobs(aid, cid):
+            if proj.get("approved_by") == "autopilot" and j.get("status") == "scheduled" and publish.cancel_job(d, j["id"]):
+                cancelled += 1
+    return {"channel": ch.to_dict(), "cancelled": cancelled}
+
+
 # ------------------------------------------------------------------ assistant
 class AskIn(BaseModel):
     message: str

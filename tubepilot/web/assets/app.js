@@ -7,7 +7,25 @@ const app = $("#app");
 const dl = (url) => url + (url.includes("?") ? "&" : "?") + "download=1";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Thin loading bar at the top of the window while an action (anything but a plain read) is running.
+const loader = { n: 0, t: null };
+function loading(on) {
+  let bar = $("#loadbar");
+  if (!bar) { document.body.insertAdjacentHTML("beforeend", '<div id="loadbar"><span></span></div>'); bar = $("#loadbar"); }
+  loader.n = Math.max(0, loader.n + (on ? 1 : -1));
+  clearTimeout(loader.t);
+  if (loader.n) { loader.t = setTimeout(() => bar.className = "on", 120); }
+  else if (bar.className === "on") { bar.className = "done"; loader.t = setTimeout(() => (bar.className = ""), 450); }
+  else bar.className = "";
+}
+
 async function api(path, opts = {}) {
+  const action = opts.method && opts.method !== "GET";
+  if (action) loading(true);
+  try { return await request(path, opts); } finally { if (action) loading(false); }
+}
+
+async function request(path, opts) {
   const o = { headers: {}, credentials: "same-origin", ...opts };
   if (o.body && !(o.body instanceof FormData)) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(o.body); }
   const r = await fetch(path, o);
@@ -22,7 +40,7 @@ function toast(msg, err = false) {
   t.className = "toast" + (err ? " err" : "");
   t.textContent = msg;
   $("#toasts").appendChild(t);
-  setTimeout(() => t.remove(), 4200);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, 4200);
 }
 
 const ago = (iso) => {
@@ -75,12 +93,66 @@ const STATUS = {
   failed: ["Failed", "chip", false], needs_voice: ["Needs your voice", "chip-solid", false],
 };
 const BUSY = new Set(["queued", "created", "writing", "voice", "footage", "editing", "thumbnail", "shorts"]);
+const STEPS = [["writing", "Script", "spark"], ["voice", "Voice", "mic"], ["footage", "Footage", "film"], ["editing", "Editing", "play"], ["thumbnail", "Thumbnail", "review"], ["shorts", "Shorts", "film"]];
+const stepIndex = (status) => STEPS.findIndex(([k]) => k === status);
+const stepPct = (status) => { const i = stepIndex(status); return i < 0 ? 3 : Math.round(((i + 0.5) / STEPS.length) * 100); };
+function progressCard(p) {
+  return `<div class="card pad fade-up proc" id="prog">
+    <div class="row" style="justify-content:space-between;align-items:baseline"><div><span class="kicker" id="prog-k"></span><div class="proc-title" id="prog-t"></div></div>
+      <div class="proc-pct" id="prog-pct"></div></div>
+    <div class="proc-bar"><span id="prog-bar"></span></div>
+    <div class="steps">${STEPS.map(([k, l, ic]) => `<div class="step" data-step="${k}"><span class="step-dot">${icon(ic)}<span class="step-ok">${icon("check")}</span></span><span class="step-l">${l}</span></div>`).join("")}</div>
+    <div class="small muted" id="prog-d" style="margin-top:12px"></div></div>`;
+}
+function updateProgress(p) {
+  const card = $("#prog");
+  if (!card) return;
+  const i = stepIndex(p.status), pct = stepPct(p.status);
+  $("#prog-k", card).textContent = p.status === "queued" ? "Waiting" : i < 0 ? "Starting" : `Step ${i + 1} of ${STEPS.length}`;
+  const title = (STATUS[p.status] || [p.status])[0];
+  if ($("#prog-t", card).textContent !== title) { const t = $("#prog-t", card); t.textContent = title; t.classList.remove("swap"); void t.offsetWidth; t.classList.add("swap"); }
+  $("#prog-pct", card).textContent = p.status === "queued" ? "" : pct + "%";
+  $("#prog-bar", card).style.width = pct + "%";
+  $("#prog-d", card).textContent = p.detail || "";
+  $$(".step", card).forEach((el, k) => { el.classList.toggle("done", i > k); el.classList.toggle("now", i === k); });
+}
 function statusChip(p, light = false) {
   if (p.status === "ready" && p.review === "approved") return `<span class="chip chip-ok">${icon("check", 'width="12" height="12"')}Approved</span>`;
   if (p.status === "ready" && p.review === "rejected") return `<span class="chip chip-muted">Rejected</span>`;
   const [label, cls, live] = STATUS[p.status] || [p.status, "chip-muted", false];
   return `<span class="chip ${light && cls === "chip-muted" ? "chip-light" : cls}">${live ? '<span class="dot pulse"></span>' : ""}${esc(label)}</span>`;
 }
+
+// ---------------------------------------------------------------- motion
+// Elements with .fade-up animate in only while their container has .anim, one after another.
+// Containers get .anim when a page or tab opens, never on the 4-second refreshes, so nothing flickers.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function enter(el) {
+  if (!el) return () => {};
+  let n = 0;
+  const tag = (root) => [...(root.matches?.(".fade-up") ? [root] : []), ...(root.querySelectorAll?.(".fade-up") || [])]
+    .forEach((x) => x.style.setProperty("--i", Math.min(n++, 9)));
+  clearTimeout(el._animT); el._animObs?.disconnect();
+  el.classList.remove("anim"); void el.offsetWidth; el.classList.add("anim");
+  tag(el);
+  el._animObs = new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((x) => x.nodeType === 1 && tag(x))));
+  el._animObs.observe(el, { childList: true, subtree: true });
+  const done = () => { clearTimeout(el._animT); el._animT = setTimeout(() => { el.classList.remove("anim"); el._animObs?.disconnect(); }, 1000); };
+  done();  // safety: stops even if the caller never calls done()
+  return done;
+}
+function countUp(el, to, ms = 700) {
+  if (reduced || !Number.isFinite(to)) { el.textContent = to; return; }
+  const from = +el.dataset.n || 0, t0 = performance.now();
+  el.dataset.n = to;
+  if (from === to) { el.textContent = to; return; }
+  const step = (t) => { const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = Math.round(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+const spin = '<span class="spinner" aria-hidden="true"></span>';
+function busyBtn(b, text) { b._html = b.innerHTML; b.disabled = true; b.classList.add("busy"); b.innerHTML = spin + text; }
+function idleBtn(b) { b.disabled = false; b.classList.remove("busy"); if (b._html != null) b.innerHTML = b._html; }
 
 // ---------------------------------------------------------------- state + router
 const state = { view: 0, authed: false, channels: [], styles: [], channel: localStorage.getItem("tp_channel") || "", timer: null, counts: {} };
@@ -110,9 +182,13 @@ async function route() {
   for (const [re, view, tab] of routes) {
     const m = hash.match(re);
     if (m) {
+      const me = state.view, old = $("#main");
+      if (old && old.childElementCount && !reduced) { old.classList.add("leaving"); await sleep(130); if (me !== state.view) return; }
       frame(tab);
-      try { await view(...m.slice(1)); } catch (e) { if (e.message !== "Please log in") $("#main").innerHTML = emptyState("info", "Something went wrong", esc(e.message)); }
       window.scrollTo({ top: 0 });
+      const done = enter($("#main"));
+      try { await view(...m.slice(1)); } catch (e) { if (e.message !== "Please log in") $("#main").innerHTML = emptyState("info", "Something went wrong", esc(e.message)); }
+      done();
       return;
     }
   }
@@ -148,7 +224,9 @@ function frame(tab) {
   }
   $("#chan").innerHTML = state.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === currentChannel()?.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
   $$(".dock a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
-  $("#main").innerHTML = `<div class="skeleton" style="height:120px"></div>`;
+  $("#main").classList.remove("leaving");
+  $("#main").innerHTML = `<div class="page-skel"><div class="skeleton" style="height:14px;width:160px"></div><div class="skeleton" style="height:30px;width:min(420px,80%);margin-top:12px"></div>
+    <div class="grid grid-3" style="margin-top:28px"><div class="skeleton" style="height:150px"></div><div class="skeleton" style="height:150px"></div><div class="skeleton" style="height:150px"></div></div></div>`;
 }
 
 function connectMessage() {
@@ -220,6 +298,36 @@ async function boot() {
   route();
 }
 
+// ---------------------------------------------------------------- autopilot quick switch
+const AP_MODES = [["off", "Off", "Nothing happens by itself."], ["review", "Review first", "Makes videos by itself; you approve each one before it goes out."], ["auto", "Full auto", "Makes and posts by itself when the quality checks pass."]];
+const apMode = (c) => (!c.autopilot ? "off" : c.auto_publish ? "auto" : "review");
+function autopilotSwitch(c) {
+  const m = apMode(c);
+  return `<div class="ap-switch fade-up" data-ap="${esc(c.id)}">
+    <div class="row" style="justify-content:space-between;gap:12px">
+      <div><div class="kicker" style="margin:0">Autopilot</div><div class="small muted" id="ap-desc">${esc(AP_MODES.find((x) => x[0] === m)[2])}</div></div>
+      <div class="segmented ap-seg" role="radiogroup" aria-label="Autopilot">${AP_MODES.map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === m}" data-mode="${k}" class="${k === m ? "on" : ""} ap-${k}">${k === "auto" ? '<span class="dot"></span>' : ""}${l}</button>`).join("")}</div>
+    </div></div>`;
+}
+function bindAutopilotSwitch(c, after) {
+  $$(".ap-seg button").forEach((b) => b.addEventListener("click", async () => {
+    const mode = b.dataset.mode, cur = apMode(c);
+    if (mode === cur) return;
+    let cancel = false;
+    if (mode === "auto" && !confirm("Full auto: TubePilot will post videos to YouTube by itself, without you watching them first. Turn it on?")) return;
+    if (cur === "auto") cancel = confirm("Also cancel the posts Autopilot already scheduled?\n\nOK = cancel them   ·   Cancel = keep them");
+    $$(".ap-seg button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
+    try {
+      const r = await api(`/api/channels/${encodeURIComponent(c.id)}/autopilot?mode=${mode}&cancel_scheduled=${cancel}`, { method: "POST" });
+      Object.assign(c, r.channel);
+      const i = state.channels.findIndex((x) => x.id === c.id); if (i >= 0) state.channels[i] = r.channel;
+      $("#ap-desc").textContent = AP_MODES.find((x) => x[0] === mode)[2];
+      toast(mode === "off" ? `Autopilot off${r.cancelled ? `, ${r.cancelled} scheduled posts cancelled` : ""}.` : mode === "review" ? "Autopilot on: videos wait for your approval." : "Full auto on.");
+      after?.();
+    } catch (x) { toast(x.message, true); $$(".ap-seg button").forEach((y) => y.classList.toggle("on", y.dataset.mode === cur)); }
+  }));
+}
+
 // ---------------------------------------------------------------- Studio (overview)
 function projectCard(p) {
   return `
@@ -232,7 +340,7 @@ function projectCard(p) {
       <div class="pbody">
         <div class="ptitle">${esc(p.title)}</div>
         <div class="pmeta">${BUSY.has(p.status) && p.detail ? esc(p.detail) + " · " : ""}${p.shorts ? `${p.shorts} Shorts · ` : ""}${p.voice_mode === "human" ? "Your voice · " : ""}${ago(p.created_at)}</div>
-        ${BUSY.has(p.status) && p.status !== "queued" ? '<div class="progress" style="margin-top:6px"></div>' : ""}
+        ${BUSY.has(p.status) && p.status !== "queued" ? `<div class="mini-prog"><span style="width:${stepPct(p.status)}%"></span></div>` : ""}
       </div>
     </a>`;
 }
@@ -247,6 +355,7 @@ async function viewStudio() {
       <div><span class="kicker">Studio · ${esc(ch.name)}</span><h1>${greet}. What are we making?</h1>
       <p>Type a topic. TubePilot plans the story, writes it, voices it, edits it, and makes the thumbnail and Shorts.</p></div>
     </div>
+    ${autopilotSwitch(ch)}
     <form class="card pad fade-up" id="newf">
       <textarea class="textarea topic-input" name="topic" rows="2" maxlength="200" placeholder="e.g. Why your savings lose value every year" required></textarea>
       <div class="row" style="margin-top:14px">
@@ -263,18 +372,20 @@ async function viewStudio() {
     <div id="workerline" class="muted small" style="margin-top:12px"></div>
     <section class="section"><div class="section-title">Recent videos <a class="link small" href="#/review">See all</a></div><div class="grid grid-3" id="plist"></div></section>`;
 
+  bindAutopilotSwitch(ch);
   let voice = ch.voice_mode === "human" ? "human" : "ai";
   $$("#newf .segmented button").forEach((b) => b.addEventListener("click", () => { voice = b.dataset.v; $$("#newf .segmented button").forEach((x) => x.classList.toggle("on", x === b)); }));
   $("#newf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('button[type="submit"]');
-    btn.disabled = true;
+    busyBtn(btn, "Starting…");
     try {
       await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, make_shorts: e.target.shorts.checked } });
       toast(voice === "human" ? "Writing the script. You'll record it next." : "Started. You can leave this page.");
       e.target.topic.value = "";
+      enter($("#plist"));
       load();
-    } catch (x) { toast(x.message, true); } finally { btn.disabled = false; }
+    } catch (x) { toast(x.message, true); } finally { idleBtn(btn); }
   });
 
   const me = state.view;
@@ -283,11 +394,13 @@ async function viewStudio() {
     if (me !== state.view) return;
     const c = d.counts;
     setBadge(c.ready + c.needs_voice);
-    $("#stats").innerHTML = [["Ready to review", c.ready], ["In progress", c.working], ["Need your voice", c.needs_voice], ["Approved", c.approved]]
-      .map(([l, n]) => `<div class="card stat fade-up"><span class="mini-bar"></span><div class="num">${n}</div><div class="label">${l}</div></div>`).join("");
+    const nums = [["Ready to review", c.ready], ["In progress", c.working], ["Need your voice", c.needs_voice], ["Approved", c.approved]];
+    if (!$("#stats .stat")) $("#stats").innerHTML = nums.map(([l]) => `<div class="card stat fade-up"><span class="mini-bar"></span><div class="num">0</div><div class="label">${l}</div></div>`).join("");
+    $$("#stats .num").forEach((el, i) => countUp(el, nums[i][1]));
     const w = d.worker;
     $("#workerline").textContent = w.rendering_mine ? `Rendering one of your videos now${w.queued ? ` · ${w.queued} more waiting` : ""}` : w.queued ? `${w.queued} waiting in queue` : "";
-    $("#plist").innerHTML = d.projects.length ? d.projects.slice(0, 9).map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("film", "No videos yet", "Type a topic above, or pick one from Ideas.")}</div>`;
+    const html = d.projects.length ? d.projects.slice(0, 9).map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("film", "No videos yet", "Type a topic above, or pick one from Ideas.")}</div>`;
+    if ($("#plist")._html !== html) { $("#plist").innerHTML = html; $("#plist")._html = html; }
     if (!d.projects.some((p) => BUSY.has(p.status))) stopPoll();
     else if (!state.timer) poll(load);
   }
@@ -313,7 +426,7 @@ async function viewIdeas() {
   const draw = (ideas) => {
     $("#ilist").innerHTML = ideas.length
       ? ideas.map((i) => `
-        <div class="list-item ${i.status === "used" ? "used" : ""}">
+        <div class="list-item fade-up ${i.status === "used" ? "used" : ""}">
           <div class="score ${i.score >= 8 ? "hi" : ""}" title="AI score">${i.score ?? "–"}</div>
           <div class="grow"><div class="idea-topic">${esc(i.topic)}</div>${i.angle ? `<div class="idea-angle">${esc(i.angle)}</div>` : ""}</div>
           ${i.status === "used" ? `<a class="btn btn-ghost btn-sm" href="#/p/${esc(ch.id)}/${esc(i.project)}">Open</a>` : `<button class="btn btn-outline btn-sm" data-make="${esc(i.id)}">${icon("play")}<span class="hide-sm">Make video</span></button>`}
@@ -335,10 +448,10 @@ async function viewIdeas() {
 
   $("#gen").addEventListener("click", async (e) => {
     const b = e.currentTarget;
-    b.disabled = true; b.innerHTML = `${icon("spark")}Thinking…`;
-    try { const d = await api(`/api/ideas/${ch.id}/generate`, { method: "POST" }); draw(d.ideas); toast(`${d.added} new ideas added.`); }
+    busyBtn(b, "Thinking…");
+    try { const d = await api(`/api/ideas/${ch.id}/generate`, { method: "POST" }); enter($("#ilist")); draw(d.ideas); toast(`${d.added} new ideas added.`); }
     catch (x) { toast(x.message, true); }
-    finally { b.disabled = false; b.innerHTML = `${icon("spark")}Generate 10 ideas`; }
+    finally { idleBtn(b); }
   });
   $("#addf").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -365,7 +478,7 @@ async function viewReview() {
   };
   const draw = () => {
     $("#ftabs").innerHTML = Object.entries(groups).map(([k, [l, f]]) => `<button class="${k === filter ? "on" : ""}" data-f="${k}">${l}<span class="count">${d.projects.filter(f).length}</span></button>`).join("");
-    $$("#ftabs button").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.f; sessionStorage.setItem("tp_filter", filter); draw(); }));
+    $$("#ftabs button").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.f; sessionStorage.setItem("tp_filter", filter); draw(); enter($("#rlist")); }));
     const items = d.projects.filter(groups[filter][1]);
     $("#rlist").innerHTML = items.length ? items.map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("review", "Nothing here", "Videos show up here as they are made.")}</div>`;
   };
@@ -390,10 +503,10 @@ async function viewProject(cid, pid) {
     $("#main").innerHTML = `
       <a class="btn btn-ghost btn-sm" href="#/review" style="margin-bottom:14px">${icon("back")}All videos</a>
       <div class="page-head fade-up">
-        <div style="max-width:780px"><div class="row" style="margin-bottom:10px">${statusChip(s)}<span class="muted small">${esc(p.style || "")} style · ${p.voice_mode === "human" ? "your voice" : "AI voice"} · ${ago(p.created_at)}</span></div>
+        <div style="max-width:780px"><div class="row" style="margin-bottom:10px"><span id="pchip">${statusChip(s)}</span><span class="muted small">${esc(p.style || "")} style · ${p.voice_mode === "human" ? "your voice" : "AI voice"} · ${ago(p.created_at)}</span></div>
         <h1 style="font-size:clamp(24px,3.2vw,34px)">${esc(p.title || p.topic)}</h1></div>
       </div>
-      ${busy ? `<div class="card pad fade-up" style="margin-bottom:20px"><div class="row" style="justify-content:space-between"><strong>${esc((STATUS[p.status] || [p.status])[0])}</strong><span class="muted small">${esc(p.detail || "")}</span></div><div class="progress" style="margin-top:12px"></div></div>` : ""}
+      ${busy ? `<div style="margin-bottom:20px">${progressCard(p)}</div>` : ""}
       ${p.status === "failed" ? `<div class="banner fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>This render failed</strong><span class="small">${esc(p.detail || "")}</span></div><button class="btn btn-primary btn-sm" id="retry">${icon("refresh")}Try again</button></div>` : ""}
       ${p.status === "needs_voice" ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("mic")}<div><strong>Your turn: record the voice-over</strong><span class="small">Record each scene below (or upload files). When every scene has a tick, press “Continue”.</span></div></div>` : ""}
       <div class="split">
@@ -403,10 +516,11 @@ async function viewProject(cid, pid) {
         </div>
         <aside class="stack">${sidePanel()}</aside>
       </div>`;
-    $$(".tabs button[data-t]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.t; if (tab === "publish") loadPub(); draw(); }));
+    $$(".tabs button[data-t]").forEach((b) => b.addEventListener("click", () => { if (tab === b.dataset.t) return; tab = b.dataset.t; if (tab === "publish") loadPub(); draw(); enter($("#tabbody")); }));
     $("#tabbody").innerHTML = tabBody();
     bind();
     if (tab === "publish") bindPub();
+    if (busy) updateProgress(p);
   };
 
   const sidePanel = () => {
@@ -601,7 +715,24 @@ async function viewProject(cid, pid) {
       }).join("")}</div>`;
   };
 
-  async function refresh() { d = await api(`/api/projects/${cid}/${pid}`); draw(); if (tab === "publish") loadPub(); if (!BUSY.has(d.project.status)) stopPoll(); }
+  async function refresh() {
+    const before = d.project;
+    d = await api(`/api/projects/${cid}/${pid}`);
+    if (!live()) return;
+    const p = d.project;
+    // Still working on the same video: only move the progress, so the page stays calm.
+    if (BUSY.has(before.status) && BUSY.has(p.status) && $("#prog")) { updateProgress(p); $("#pchip").innerHTML = statusChip(d.summary); }
+    else {
+      draw();
+      if (before.status !== p.status) {
+        enter($("#main"));
+        if (BUSY.has(p.status)) window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+        if (p.status === "ready") toast("Your video is ready.");
+      }
+    }
+    if (tab === "publish") loadPub();
+    if (!BUSY.has(p.status)) stopPoll();
+  }
 
   async function upload(scene, blob, name) {
     const fd = new FormData();
@@ -703,8 +834,6 @@ async function viewAnalytics() {
     const growth = first && subsNow != null ? subsNow - first.subscribers : null;
     const longs = a.videos.filter((r) => !r.short), shorts = a.videos.filter((r) => r.short);
     const avg = (rs, k) => { const xs = rs.map((r) => r[k]).filter((x) => x != null); return xs.length ? Math.round(xs.reduce((p, c) => p + c, 0) / xs.length) : null; };
-    const plan = !ap.on ? `<span class="chip chip-muted">Autopilot off</span>`
-      : `<span class="chip chip-ok"><span class="dot pulse"></span>${ap.auto_publish ? "Fully automatic" : "Makes videos, you approve"}</span>`;
     const table = (rs) => rs.length ? `<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Video</th><th>Age</th><th>Views</th><th>Per day</th><th title="Average % of the video people watched">Watched</th><th>Subs</th><th title="Views per day compared with this channel's typical video of the same kind">Score</th></tr></thead><tbody>
       ${rs.map((r) => `<tr><td class="t"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${r.autopilot ? ' <span class="chip chip-muted" style="height:18px">auto</span>' : ""}</td>
         <td>${r.age_days < 1 ? Math.round(r.age_days * 24) + " h" : Math.round(r.age_days) + " d"}</td><td>${num(r.views)}</td><td>${num(r.per_day)}</td>
@@ -736,7 +865,7 @@ async function viewAnalytics() {
         </div>
         <div class="stack">
           <div class="card pad fade-up">
-            <div class="row" style="justify-content:space-between"><h3>Autopilot</h3>${plan}</div>
+            ${autopilotSwitch(ch)}
             ${ap.on ? `<p class="small" style="margin-top:8px;color:var(--text-2)">Makes a video on ${ap.days.length === 7 ? "every day" : ap.days.map((d) => DAYN[d]).join(", ")} at ${esc(ap.make_time)}.${ap.auto_publish ? ` Posts the video at ${esc(ap.post_time)} and Shorts at ${ap.short_times.map(esc).join(", ")}.` : " Videos wait for your approval."}</p>` : `<p class="muted small" style="margin-top:8px">Turn it on in the channel settings.</p>`}
             ${last.at ? `<p class="small muted" style="margin-top:6px">Last run ${esc(last.at.replace("T", " "))}${last.note ? ` · ${esc(last.note)}` : last.project ? " · started a video" : ""}</p>` : ""}
             <a class="btn btn-outline btn-sm" href="#/channels/${esc(ch.id)}" style="margin-top:12px">Autopilot settings</a>
@@ -755,14 +884,15 @@ async function viewAnalytics() {
         </div>
       </div>`;
     const act = (id, path, busy, done) => $(id)?.addEventListener("click", async (e) => {
-      const b = e.currentTarget, html = b.innerHTML;
-      b.disabled = true; b.innerHTML = busy;
+      const b = e.currentTarget;
+      busyBtn(b, busy);
       try { draw(await api(path, { method: "POST" })); toast(done); }
-      catch (x) { toast(x.message, true); b.disabled = false; b.innerHTML = html; }
+      catch (x) { toast(x.message, true); idleBtn(b); }
     });
     act("#arefresh", `/api/analytics/${ch.id}/refresh`, "Updating…", "Numbers updated.");
     act("#aresearch", `/api/analytics/${ch.id}/research`, "Searching YouTube…", "Research updated.");
     act("#alearn", `/api/analytics/${ch.id}/learn`, "Studying the numbers…", "Lessons updated.");
+    bindAutopilotSwitch(ch, async () => draw(await api(`/api/analytics/${ch.id}`)));
     $$("[data-forget]").forEach((b) => b.addEventListener("click", async () => draw(await api(`/api/analytics/${ch.id}/lessons/${b.dataset.forget}`, { method: "DELETE" }))));
   };
   draw(await api(`/api/analytics/${ch.id}`));
@@ -820,6 +950,9 @@ async function viewChannelEdit(cid) {
           <label class="check"><input type="checkbox" name="autopilot" ${c.autopilot ? "checked" : ""}> On</label></div>
           <div class="row" style="margin-top:14px">${["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((dname) => `<label class="check chip ${c.auto_days.includes(dname) ? "chip-solid" : "chip-muted"}" style="height:32px;padding:0 12px"><input type="checkbox" name="day" value="${dname}" ${c.auto_days.includes(dname) ? "checked" : ""} style="display:none">${dname[0].toUpperCase() + dname.slice(1)}</label>`).join("")}
           <button type="button" class="btn btn-ghost btn-sm" id="everyday">Every day</button></div>
+          <div class="row" style="margin-top:12px;gap:8px"><span class="small muted">Pace:</span>
+            <button type="button" class="btn btn-outline btn-sm" data-pace="daily" title="Every day: 1 long video, 3 Shorts">Daily · 1 video + 3 Shorts</button>
+            <button type="button" class="btn btn-outline btn-sm" data-pace="steady" title="Mon, Wed, Fri: 1 long video; Shorts at 2 times a day">Steady · 3 videos a week + 2 Shorts a day</button></div>
           <div class="form-grid" style="margin-top:14px">
             <label class="field">Start making the video at <span class="hint">making takes up to an hour or two; night is good</span><input class="input" type="time" name="auto_time" value="${esc(c.auto_time)}"></label>
             <div></div>
@@ -843,6 +976,14 @@ async function viewChannelEdit(cid) {
     </form>`;
   bindConnect(c);
   $$('#chf input[name="day"]').forEach((x) => x.addEventListener("change", () => (x.parentElement.classList.toggle("chip-muted", !x.checked), x.parentElement.classList.toggle("chip-solid", x.checked))));
+  $$("[data-pace]").forEach((b) => b.addEventListener("click", () => {
+    const daily = b.dataset.pace === "daily", f = $("#chf");
+    const days = daily ? ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] : ["mon", "wed", "fri"];
+    $$('input[name="day"]', f).forEach((x) => { x.checked = days.includes(x.value); x.dispatchEvent(new Event("change")); });
+    f.shorts_per_video.value = 3;
+    f.short_times.value = daily ? "09:00, 13:00, 21:00" : "12:00, 20:00";
+    toast(`${daily ? "Daily" : "Steady"} pace filled in. Press Save to keep it.`);
+  }));
   $("#everyday").addEventListener("click", () => $$('#chf input[name="day"]').forEach((x) => { x.checked = true; x.dispatchEvent(new Event("change")); }));
   $("#chf").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1042,10 +1183,17 @@ function mountAssistant() {
 
 function toggleAssistant(on) {
   chat.open = on;
-  $("#asst").hidden = !on;
-  $("#asst-fab").hidden = on;
+  const panel = $("#asst"), fab = $("#asst-fab");
+  clearTimeout(panel._t);
   document.body.classList.toggle("asst-on", on);
-  if (on) { drawChat(); setTimeout(() => $("#asst-in").focus(), 50); }
+  if (on) {
+    panel.hidden = false; fab.classList.add("away");
+    requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.add("open")));
+    drawChat(); setTimeout(() => $("#asst-in").focus(), 250);
+  } else {
+    panel.classList.remove("open"); fab.classList.remove("away");
+    panel._t = setTimeout(() => { if (!chat.open) panel.hidden = true; }, reduced ? 0 : 280);
+  }
 }
 
 function drawChat() {
