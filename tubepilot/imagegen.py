@@ -1,6 +1,9 @@
 """AI images for thumbnails, from free services.
 
 Providers, tried in this order when IMAGE_PROVIDER is "auto":
+  - gemini:       Google Gemini image models ("Nano Banana"), with the Gemini key you already use for writing.
+                  Best quality, and it can draw the thumbnail words itself. Google may not give a free image
+                  allowance on every key; when it refuses, TubePilot says so and moves on to the next service.
   - cloudflare:   Cloudflare Workers AI, FLUX.1 schnell. Free daily allowance (10,000 "neurons" a day,
                   plenty for a few thumbnails). Needs a free Cloudflare account ID + API token.
   - pollinations: Pollinations.ai. Works without any key ("best effort": slower, one image at a time;
@@ -13,6 +16,7 @@ from __future__ import annotations
 import base64
 import logging
 import random
+import re
 import time
 from io import BytesIO
 from urllib.parse import quote
@@ -24,6 +28,8 @@ from .config import Settings
 
 log = logging.getLogger(__name__)
 
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_PAUSE = 6 * 3600  # after "no image allowance on this key", skip Gemini for this long
 CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 POLLINATIONS_KEYLESS = "https://image.pollinations.ai/prompt/"
 POLLINATIONS_KEYED = "https://gen.pollinations.ai/image/"
@@ -34,16 +40,125 @@ class ImageGenError(Exception):
     pass
 
 
+class NoAllowance(ImageGenError):
+    """The key works but Google gives it no image allowance (needs a paid plan)."""
+
+
+_gemini_models: dict[str, tuple[float, list[str]]] = {}  # key -> (when, image models best first)
+_gemini_paused: dict[str, tuple[float, str]] = {}  # key -> (until, why)
+
+
+def gemini_ready(s: Settings) -> bool:
+    if not s.gemini_api_key:
+        return False
+    until, _ = _gemini_paused.get(s.gemini_api_key, (0, ""))
+    return time.time() >= until
+
+
+def gemini_pause_reason(s: Settings) -> str:
+    until, why = _gemini_paused.get(s.gemini_api_key or "", (0, ""))
+    return why if time.time() < until else ""
+
+
 def providers(s: Settings) -> list[str]:
     choice = (s.image_provider or "auto").lower()
     if choice == "off":
         return []
     cf_ready = bool(s.cloudflare_account_id and s.cloudflare_api_token)
+    if choice == "gemini":
+        return ["gemini"] if s.gemini_api_key else []
     if choice == "cloudflare":
         return ["cloudflare"] if cf_ready else []
     if choice == "pollinations":
         return ["pollinations"]
-    return (["cloudflare"] if cf_ready else []) + ["pollinations"]
+    return (["gemini"] if gemini_ready(s) else []) + (["cloudflare"] if cf_ready else []) + ["pollinations"]
+
+
+def can_draw_words(s: Settings) -> bool:
+    """Only Gemini writes readable words into a picture."""
+    return "gemini" in providers(s)
+
+
+def _gemini_image_models(key: str) -> list[str]:
+    hit = _gemini_models.get(key)
+    if hit and time.time() - hit[0] < 24 * 3600:
+        return hit[1]
+    r = requests.get(f"{GEMINI_BASE}/models", params={"key": key, "pageSize": 200}, timeout=30)
+    if r.status_code != 200:
+        if "api key not valid" in r.text.lower() or r.status_code in (401, 403):
+            raise ImageGenError("Gemini: the key is not valid (check the Gemini key in Settings)")
+        raise ImageGenError(f"Gemini: cannot list models (HTTP {r.status_code})")
+    names = [m["name"].split("/", 1)[1] for m in r.json().get("models", [])
+             if "generateContent" in m.get("supportedGenerationMethods", [])]
+    names = [n for n in names if n.startswith("gemini") and "image" in n and "imagen" not in n]
+
+    def score(n: str):
+        ver = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
+        return ("preview" not in n and "exp" not in n, "flash" in n, float(ver.group(1)) if ver else 0, -len(n))
+
+    names.sort(key=score, reverse=True)
+    if not names:
+        raise ImageGenError("Gemini: this key has no image models")
+    _gemini_models[key] = (time.time(), names)
+    return names
+
+
+def _no_allowance(r: requests.Response) -> bool:
+    t = r.text.lower()
+    if r.status_code == 429:
+        return "limit: 0" in t or "free_tier" in t or "free tier" in t
+    return r.status_code in (400, 403) and ("billing" in t or "paid" in t or "not available in your" in t)
+
+
+def gemini_image(s: Settings, prompt: str, image: Image.Image | None = None) -> Image.Image:
+    """One picture from Gemini. With `image`, Gemini edits that picture as the prompt says."""
+    key = s.gemini_api_key
+    if not key:
+        raise ImageGenError("Gemini: no key")
+    parts = [{"text": prompt[:6000]}]
+    if image is not None:
+        buf = BytesIO()
+        image.convert("RGB").save(buf, "JPEG", quality=92)
+        parts.append({"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}})
+    last, refused = "", 0
+    models = _gemini_image_models(key)
+    for model in models[:3]:
+        body = {"contents": [{"role": "user", "parts": parts}],
+                "generationConfig": {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": "16:9"}}}
+        for attempt in range(3):
+            r = requests.post(f"{GEMINI_BASE}/models/{model}:generateContent", params={"key": key}, json=body, timeout=TIMEOUT)
+            if r.status_code == 400 and "imageconfig" in r.text.lower() and "imageConfig" in body["generationConfig"]:
+                del body["generationConfig"]["imageConfig"]  # older models do not know it
+                continue
+            if r.status_code in (500, 502, 503, 504) or (r.status_code == 429 and not _no_allowance(r)):
+                last = f"{model}: busy (HTTP {r.status_code})"
+                time.sleep(10 * (attempt + 1))
+                continue
+            break
+        if r.status_code == 200:
+            data = r.json()
+            for c in data.get("candidates") or []:
+                for p in (c.get("content") or {}).get("parts") or []:
+                    blob = p.get("inlineData") or p.get("inline_data")
+                    if blob and str(blob.get("mimeType", blob.get("mime_type", ""))).startswith("image/"):
+                        return Image.open(BytesIO(base64.b64decode(blob["data"]))).convert("RGB")
+            why = ((data.get("candidates") or [{}])[0].get("finishReason") or
+                   (data.get("promptFeedback") or {}).get("blockReason") or "no picture in the answer")
+            last = f"{model}: {why}"
+            continue
+        if _no_allowance(r):
+            refused += 1
+            last = f"{model}: no free image allowance on this key"
+            continue
+        if r.status_code in (401, 403):
+            raise ImageGenError(f"Gemini: the key was refused (HTTP {r.status_code})")
+        last = f"{model}: HTTP {r.status_code} {r.text[:160]}"
+    if refused and refused == min(3, len(models)):
+        why = ("Google gives this Gemini key no free allowance for pictures (Gemini pictures need a paid plan "
+               "on the key). TubePilot uses the free services instead.")
+        _gemini_paused[key] = (time.time() + GEMINI_PAUSE, why)
+        raise NoAllowance(why)
+    raise ImageGenError(f"Gemini: {last}")
 
 
 def available(s: Settings) -> bool:
@@ -86,7 +201,7 @@ def _pollinations(s: Settings, prompt: str, seed: int, size: tuple[int, int]) ->
         try:
             r = requests.get(url, params=params, headers=headers, timeout=TIMEOUT)
         except requests.RequestException as e:
-            last = str(e)
+            last = "could not reach Pollinations" if isinstance(e, requests.ConnectionError) else str(e)[:120]
         else:
             if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
                 img = Image.open(BytesIO(r.content)).convert("RGB")
@@ -100,16 +215,22 @@ def _pollinations(s: Settings, prompt: str, seed: int, size: tuple[int, int]) ->
     raise ImageGenError(f"Pollinations: {last}")
 
 
-def generate(s: Settings, prompt: str, size: tuple[int, int] = (1280, 720), seed: int | None = None) -> tuple[Image.Image, str]:
+def generate(s: Settings, prompt: str, size: tuple[int, int] = (1280, 720), seed: int | None = None,
+             skip: tuple[str, ...] = ()) -> tuple[Image.Image, str]:
     """Returns (image cropped to `size`, provider name). Raises ImageGenError when every provider failed."""
-    order = providers(s)
+    order = [p for p in providers(s) if p not in skip] or providers(s)
     if not order:
-        raise ImageGenError("AI images are turned off, or Cloudflare is chosen but its keys are missing")
+        raise ImageGenError("AI images are turned off, or the chosen service is missing its key")
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
     errors = []
     for name in order:
         try:
-            img = _cloudflare(s, prompt, seed) if name == "cloudflare" else _pollinations(s, prompt, seed, size)
+            if name == "gemini":
+                img = gemini_image(s, prompt)
+            elif name == "cloudflare":
+                img = _cloudflare(s, prompt, seed)
+            else:
+                img = _pollinations(s, prompt, seed, size)
             return cover(img, size), name
         except (ImageGenError, requests.RequestException, OSError, ValueError) as e:
             log.warning("AI image from %s failed: %s", name, e)

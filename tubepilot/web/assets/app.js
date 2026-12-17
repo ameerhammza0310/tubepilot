@@ -671,7 +671,7 @@ async function viewProject(cid, pid) {
           <label class="field">Picture from<select class="select" name="source">
             <option value="ai" ${ai ? "" : "disabled"}>AI picture (made from the idea)${ai ? "" : " · set up in Settings"}</option>
             <option value="footage">A frame from the video</option></select></label>
-          <div></div>
+          ${(m.thumb_ai || []).includes("gemini") ? `<label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="ai_words" ${(cur && cur.provider === "gemini" ? !!cur.words_in_picture : ch.thumb_ai_words !== false) ? "checked" : ""}> Gemini writes the words into the picture (best looking)</label>` : `<p class="small muted" style="align-self:end">Tip: with a Gemini key that allows pictures, Gemini can draw the whole thumbnail, words included (Settings → AI pictures).</p>`}
           <label class="field full">Words on the thumbnail <span class="hint">any length, new lines allowed · put *stars* around words to highlight them, e.g. “Why *gold* never dies”</span>
             <textarea class="textarea" name="text" rows="2" maxlength="200">${esc(curText)}</textarea></label>
         </div>
@@ -694,6 +694,7 @@ async function viewProject(cid, pid) {
     if (!f) return;
     const go = async (btn, newPicture) => {
       const body = { text: f.text.value, look: readLook(f), look_words: f.lk_words.value.trim(), new_picture: newPicture };
+      if (f.ai_words) body.ai_words = f.ai_words.checked;
       if (newPicture) { body.idea = f.idea.value.trim(); body.source = f.source.value; }
       busyBtn(btn, newPicture ? (body.source === "ai" ? "Painting the picture…" : "Picking a frame…") : "Updating…");
       $("#thmain")?.classList.add("working");
@@ -1079,7 +1080,7 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], post_time: "18:00", shorts_per_day: 3, short_times: ["09:00", "15:00", "21:00"], yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_ai_words: true, thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], post_time: "18:00", shorts_per_day: 3, short_times: ["09:00", "15:00", "21:00"], yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -1110,7 +1111,7 @@ async function viewChannelEdit(cid) {
           <div class="form-grid">
             <label class="field full">Look and feel <span class="hint">in plain words</span><textarea class="textarea" name="thumb_style" rows="3" maxlength="600" placeholder="e.g. Dark moody background, one big glowing object in the middle (a coin, a chart, a banknote), red and gold colours, dramatic light, very simple">${esc(c.thumb_style || "")}</textarea></label>
             <label class="field">Picture from<select class="select" name="thumb_source">${opt([["auto", "AI picture when possible, else a video frame"], ["ai", "Always an AI picture"], ["footage", "Always a frame from the video"]], c.thumb_source || "auto")}</select></label>
-            <div></div>
+            <label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="thumb_ai_words" ${c.thumb_ai_words !== false ? "checked" : ""}> With Gemini pictures, Gemini writes the words too (best looking)</label>
             <div class="full"><h3 style="margin:8px 0 12px;font-size:15px">Text style for every thumbnail</h3>${lookEditor(c.thumb_look, c.thumb_text_look)}</div>
           </div>
         </div>
@@ -1170,7 +1171,7 @@ async function viewChannelEdit(cid) {
       rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
       music_volume: +f.music_volume.value, subscribe_prompt: f.subscribe_prompt.checked,
-      thumb_style: f.thumb_style.value.trim(), thumb_source: f.thumb_source.value, thumb_look: readLook(f), thumb_layout: readLook(f).position, thumb_text_color: readLook(f).text_color, thumb_text_look: f.lk_words.value.trim(), description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
+      thumb_style: f.thumb_style.value.trim(), thumb_source: f.thumb_source.value, thumb_ai_words: f.thumb_ai_words.checked, thumb_look: readLook(f), thumb_layout: readLook(f).position, thumb_text_color: readLook(f).text_color, thumb_text_look: f.lk_words.value.trim(), description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
       yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
       autopilot: f.autopilot.checked, post_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "02:00",
       shorts_per_day: Math.max(0, Math.min(8, +f.shorts_per_day.value || 0)),
@@ -1240,14 +1241,15 @@ async function viewSettings() {
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save keys</button><button class="btn btn-outline" type="button" id="testai">${icon("spark")}Test AI</button><span class="small muted" id="testres"></span></div>
         </form>
         <form class="card pad fade-up" id="imgf">
-          <h3>AI pictures for thumbnails</h3><p class="muted small" style="margin:4px 0 16px">Free. Without any key TubePilot uses Pollinations (slower, one picture at a time). For faster, steadier pictures add a free Cloudflare account: <strong>dash.cloudflare.com</strong> → copy your <em>Account ID</em> → My Profile → API Tokens → Create token → “Workers AI” template.</p>
+          <h3>AI pictures for thumbnails</h3><p class="muted small" style="margin:4px 0 16px"><strong>Gemini</strong> makes the best thumbnails and can write the words into the picture. It uses the Gemini key above, but Google may not allow pictures on a free key: press <em>Test pictures</em> to see. The free backups: Pollinations (no key, slower) and Cloudflare (<strong>dash.cloudflare.com</strong> → copy your <em>Account ID</em> → My Profile → API Tokens → Create token → “Workers AI” template).</p>
           <div class="stack">
-            <label class="field">Picture service<select class="select" name="IMAGE_PROVIDER">${[["auto", "auto: Cloudflare if set up, else Pollinations"], ["cloudflare", "Cloudflare only"], ["pollinations", "Pollinations only"], ["off", "off: always use a video frame"]].map(([v, l]) => `<option value="${v}" ${(s.keys.IMAGE_PROVIDER?.value || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label class="field">Picture service<select class="select" name="IMAGE_PROVIDER">${[["auto", "auto: Gemini, then Cloudflare, then Pollinations"], ["gemini", "Gemini only"], ["cloudflare", "Cloudflare only"], ["pollinations", "Pollinations only"], ["off", "off: always use a video frame"]].map(([v, l]) => `<option value="${v}" ${(s.keys.IMAGE_PROVIDER?.value || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
             ${[["CLOUDFLARE_ACCOUNT_ID", "Cloudflare account ID", false], ["CLOUDFLARE_API_TOKEN", "Cloudflare API token (Workers AI)", true], ["POLLINATIONS_API_KEY", "Pollinations key (optional, from enter.pollinations.ai)", true]].map(([k, l, sec]) => `
               <label class="field">${l}<div class="row" style="flex-wrap:nowrap"><input class="input ${sec ? "secret-input" : ""}" type="text" name="${k}" placeholder="${esc(s.keys[k]?.value || "Paste here")}" ${NOFILL}>
               ${s.keys[k]?.set ? `<button type="button" class="btn btn-ghost btn-sm" data-clear="${k}" title="Remove">${icon("trash")}</button>` : ""}</div></label>`).join("")}
           </div>
-          <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save picture settings</button></div>
+          <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save picture settings</button><button class="btn btn-outline" type="button" id="testpic">${icon("spark")}Test pictures</button><span class="small muted" id="testpicres"></span></div>
+          <img id="testpicimg" alt="Test picture" style="display:none;margin-top:14px;width:100%;max-width:420px;border-radius:12px">
         </form>
         <form class="card pad fade-up" id="pubkf">
           <h3>Publishing</h3><p class="muted small" style="margin:4px 0 16px">Your own free Google and Instagram “apps” let TubePilot post for you. Follow <strong>docs/CONNECT-ACCOUNTS.md</strong> in your GitHub repository, step by step. Then connect each channel on its Channels page.</p>
@@ -1302,6 +1304,15 @@ async function viewSettings() {
     const r = await api("/api/system/test-ai", { method: "POST" });
     $("#testres").textContent = r.message; $("#testres").style.color = r.ok ? "var(--ok)" : "var(--accent)";
     e.currentTarget.disabled = false;
+  });
+  $("#testpic").addEventListener("click", async (e) => {
+    const b = e.currentTarget; b.disabled = true; $("#testpicres").textContent = "Making a test picture… (up to a minute)";
+    try {
+      const r = await api("/api/system/test-picture", { method: "POST" });
+      $("#testpicres").textContent = r.message; $("#testpicres").style.color = r.ok ? "var(--ok)" : "var(--accent)";
+      const im = $("#testpicimg"); if (r.image) { im.src = r.image; im.style.display = "block"; } else im.style.display = "none";
+    } catch (x) { $("#testpicres").textContent = x.message; }
+    b.disabled = false;
   });
   $("#imgf").addEventListener("submit", async (e) => {
     e.preventDefault();

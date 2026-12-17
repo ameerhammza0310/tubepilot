@@ -489,6 +489,7 @@ class ThumbIn(BaseModel):
     text_color: str | None = None
     new_picture: bool = True
     from_version: int | None = None
+    ai_words: bool | None = None
 
 
 _thumb_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
@@ -517,7 +518,7 @@ def make_thumb(channel: str, pid: str, body: ThumbIn, aid: str = Depends(account
         rec = thumbnail.remake(d, Settings.load(aid), _channel_or_404(aid, channel), text=text, idea=body.idea[:400],
                                layout=body.layout, source=body.source, text_color=body.text_color,
                                new_picture=body.new_picture, from_version=body.from_version,
-                               look=body.look, look_words=body.look_words[:500])
+                               look=body.look, look_words=body.look_words[:500], ai_words=body.ai_words)
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     finally:
@@ -885,6 +886,38 @@ def test_ai(aid: str = Depends(account)):
         return {"ok": "ready" in reply.lower(), "message": f"{llm.name} answered: {reply.strip()[:60]}"}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "message": str(e)[:300]}
+
+
+@app.post("/api/system/test-picture")
+def test_picture(aid: str = Depends(account)):
+    """Make one small test picture with the chosen picture services and say which one worked."""
+    import base64 as b64
+    from io import BytesIO
+
+    from . import imagegen
+
+    s = Settings.load(aid)
+    order = imagegen.providers(s)
+    if not order:
+        return {"ok": False, "message": "AI pictures are off, or the chosen service has no key."}
+    tried = []
+    for name in order:
+        try:
+            if name == "gemini":
+                img = imagegen.cover(imagegen.gemini_image(
+                    s, "A YouTube thumbnail, 16:9: a shiny gold coin on a dark blue table, dramatic light. "
+                       "Write the word \"TEST\" big in white, top left. No other text, no logos."), (640, 360))
+            else:
+                img, _ = imagegen.generate(s, "a shiny gold coin on a dark blue table, dramatic light, no text",
+                                           (640, 360), skip=tuple(p for p in order if p != name))
+            buf = BytesIO()
+            img.save(buf, "JPEG", quality=85)
+            note = f" ({'; '.join(tried)})" if tried else ""
+            return {"ok": True, "provider": name, "message": f"{name} made a picture{note}.",
+                    "image": "data:image/jpeg;base64," + b64.b64encode(buf.getvalue()).decode()}
+        except Exception as e:  # noqa: BLE001
+            tried.append(f"{name}: {str(e)[:180]}")
+    return {"ok": False, "message": " | ".join(tried)[:600]}
 
 
 # ------------------------------------------------------------------ publishing

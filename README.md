@@ -70,9 +70,14 @@ out"), write any words (put `*stars*` around words to highlight them), describe 
 ("huge yellow words top right on a black box") or set position, font, effect, size, colours and tilt
 yourself, then press *Make a new picture*, or *Keep picture, update text*. The New video form can take
 the idea, words and look up front.
-Every version is kept; click one to use it. AI pictures are free: Pollinations works with no key;
-a free Cloudflare account (Settings → AI pictures) is faster and steadier. If the AI service fails,
-TubePilot uses the best video frame instead.
+Every version is kept; click one to use it.
+
+**Gemini pictures** (best quality): with *Picture service* on auto or Gemini, TubePilot asks Gemini
+first, using your Gemini key. Gemini can also write the words into the picture itself (tick
+*Gemini writes the words*), and changing only the words then asks Gemini to edit its own picture.
+Google may give a free key no picture allowance; press *Test pictures* in Settings to check. If
+Gemini refuses, TubePilot pauses it for 6 hours and uses the free services: Pollinations (no key)
+or a free Cloudflare account (faster, steadier). If every AI service fails, it uses the best video frame.
 
 **Autopilot** (per channel): pick days and a time. At that time TubePilot takes the best unused idea
 (writing new ones when fewer than 3 are left), makes the video and its Shorts, and puts them in Review.
@@ -225,7 +230,7 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 | `tubepilot/human_voice.py` | optional human voice-over: teleprompter, clean-up, timing |
 | `tubepilot/render.py` | the editor (FFmpeg) |
 | `tubepilot/thumbnail.py` | thumbnail designer (layouts, versions) |
-| `tubepilot/imagegen.py` | free AI pictures (Cloudflare Workers AI, Pollinations) |
+| `tubepilot/imagegen.py` | AI pictures (Gemini, Cloudflare Workers AI, Pollinations) |
 | `tubepilot/pipeline.py` | runs all steps, saves progress, resumable |
 | `tubepilot/server.py` | the dashboard's web server, login and API |
 | `tubepilot/worker.py` | background renderer (one video at a time) and autopilot scheduler |

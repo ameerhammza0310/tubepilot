@@ -53,7 +53,7 @@ class Settings:
     google_client_secret: str
     instagram_app_id: str  # publishing to Instagram (Meta app, Instagram Login)
     instagram_app_secret: str
-    image_provider: str  # AI thumbnail images: auto | cloudflare | pollinations | off
+    image_provider: str  # AI thumbnail images: auto | gemini | cloudflare | pollinations | off
     cloudflare_account_id: str
     cloudflare_api_token: str
     pollinations_api_key: str
@@ -227,6 +227,9 @@ class Channel:
     # exact settings it was turned into (position, font, effect, size, colours, tilt; see thumbnail.py)
     thumb_text_look: str = ""
     thumb_look: dict = field(default_factory=dict)
+    # With Gemini pictures: let Gemini write the words into the picture (looks the most professional)
+    # instead of TubePilot placing them on top
+    thumb_ai_words: bool = True
     music_dir: str = ""  # folder with royalty-free music you own the rights to
     music_volume: float = 0.08
     # Shorts
@@ -302,6 +305,7 @@ class Channel:
             raise ValueError("YouTube visibility must be private, unlisted or public")
         self.hashtags = [h.strip().lstrip("#") for h in self.hashtags if h.strip().lstrip("#")][:15]
         self.guidelines = [g.strip()[:300] for g in self.guidelines if g and g.strip()][:40]
+        self.thumb_ai_words = bool(self.thumb_ai_words)
         if self.thumb_source not in ("auto", "ai", "footage"):
             raise ValueError("Thumbnail picture must be auto, ai or footage")
         if self.thumb_layout not in ("top-left", "top", "top-right", "left", "center", "right",

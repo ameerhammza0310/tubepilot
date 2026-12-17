@@ -358,16 +358,61 @@ def _space(pos: str) -> str:
     return f"Keep the {v} {h} area of the frame dark and simple (empty space for big text); put the subject away from it."
 
 
-def picture_prompt(llm, topic: str, title: str, text: str, style: str, idea: str, layout: str, niche: str) -> str:
-    """An image-generator prompt for the thumbnail background. Uses the AI writer when available."""
+_FONT_WORDS = {"anton": "a huge, heavy, condensed bold sans-serif (like Impact or Anton)",
+               "poppins": "a big, clean, rounded bold geometric sans-serif (like Poppins Bold)",
+               "serif": "a big, elegant bold serif"}
+_EFFECT_WORDS = {"outline": "with a thick dark outline so it pops off the picture",
+                 "box": "on solid colour boxes behind the words",
+                 "glow": "with a soft coloured glow around the letters",
+                 "shadow": "with a strong drop shadow",
+                 "plain": "clean, without outline or box"}
+_PLACE_WORDS = {"top-left": "in the top-left area", "top": "across the top", "top-right": "in the top-right area",
+                "left": "on the left side", "center": "in the centre", "right": "on the right side",
+                "bottom-left": "in the bottom-left area", "bottom": "across the bottom",
+                "bottom-right": "in the bottom-right area"}
+
+
+def words_prompt(scene: str, text: str, look: dict, look_words: str = "") -> str:
+    """A prompt asking Gemini to draw the whole thumbnail, the words included, exactly as typed."""
+    L = normalize_look(look)
+    lines = _parse(text, L["case"])
+    if not lines or L["position"] == "none":
+        return (f"Create a professional, eye-catching YouTube thumbnail picture, 16:9. {scene} "
+                "Do not write any text, letters, numbers, logos or watermarks anywhere in the picture.")
+    shown = " / ".join(" ".join(w for w, _ in ln) for ln in lines)
+    hot = [w for ln in lines for w, h in ln if h]
+    hot_txt = (f" Make the word{'s' if len(hot) > 1 else ''} {', '.join(chr(34) + w + chr(34) for w in hot)} stand out "
+               f"in {L['accent_color']} and the other words in {L['text_color']}." if hot else
+               f" Words in {L['text_color']}, with the most important word in {L['accent_color']}.")
+    box = f" The boxes are {L['box_color']}." if L["effect"] == "box" else ""
+    tilt = " Tilt the text block slightly." if L["tilt"] else ""
+    extra = f" How the person wants the words to look: {look_words.strip()}." if look_words.strip() else ""
+    return (f"Create a professional, high-click-rate YouTube thumbnail, 16:9, like the best finance and education "
+            f"channels. Picture: {scene}\n\n"
+            f"Write this headline on the thumbnail, spelled EXACTLY as given, letter for letter, with these line breaks "
+            f"(\" / \" = new line): \"{shown}\". Big and readable on a phone, {_PLACE_WORDS.get(L['position'], 'on the left side')}, "
+            f"in {_FONT_WORDS[L['font']]}, {_EFFECT_WORDS[L['effect']]}.{hot_txt}{box}{tilt}{extra} Leave the text area "
+            "uncluttered so the words are easy to read, and keep the main subject clear of the words.\n\n"
+            "No other text anywhere: no extra words, no numbers, no captions, no logos, no brand names, no watermarks, "
+            "no signatures, no UI, no real or famous people. Do not add borders or a frame.")
+
+
+def picture_prompt(llm, topic: str, title: str, text: str, style: str, idea: str, layout: str, niche: str,
+                   ai_words: bool = False) -> str:
+    """An image-generator prompt for the thumbnail picture. Uses the AI writer when available.
+
+    ai_words=True: only the scene is described (no rules about text); words_prompt() adds the words."""
     base_rules = ("YouTube thumbnail background, 16:9, photorealistic, ultra sharp, cinematic lighting, bold saturated "
                   "colours, strong contrast, one clear focal subject. Absolutely no text, no letters, no numbers, no words, "
                   "no captions, no signs with writing, no logos, no brand names, no watermarks, no signatures, no UI, "
                   "no real or famous people.")
+    if ai_words:
+        base_rules = ("Photorealistic or polished 3D, ultra sharp, cinematic lighting, bold saturated colours, strong "
+                      "contrast, one clear focal subject.")
     if llm is not None:
         try:
-            out = llm.complete_json(f"""Write ONE prompt for an AI image generator that creates the BACKGROUND picture of a YouTube
-thumbnail (big text is added on top later by another tool, so the picture itself must contain NO text).
+            out = llm.complete_json(f"""Write ONE prompt for an AI image generator that creates the {"PICTURE (the scene)" if ai_words else "BACKGROUND picture"} of a YouTube
+thumbnail ({"the headline words are described separately, so describe only the scene, do not mention any text" if ai_words else "big text is added on top later by another tool, so the picture itself must contain NO text"}).
 
 VIDEO TOPIC: {topic}
 VIDEO TITLE: {title}
@@ -402,7 +447,7 @@ def _versions_dir(d: Path) -> Path:
 def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | None = None, layout: str | None = None,
            text_color: str | None = None, new_picture: bool = True, from_version: int | None = None,
            video: Path | None = None, llm=None, topic: str = "", title: str = "", look: dict | None = None,
-           look_words: str = "") -> dict:
+           look_words: str = "", ai_words: bool | None = None) -> dict:
     """Make a thumbnail version for project folder `d`, make it the current thumbnail, and return its record.
 
     new_picture=False reuses the background of version `from_version` (default: the current one), so
@@ -434,10 +479,17 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
            "idea": idea.strip()[:400], "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     layout = L["position"]
 
+    if ai_words is None:
+        ai_words = bool(getattr(ch, "thumb_ai_words", True))
+    drawn = _gemini_with_words(d, settings, ch, rec, cur, L, new_picture=new_picture, source=source,
+                               ai_words=ai_words, llm=llm, topic=topic, title=title, idea=idea, look_words=look_words)
+    if drawn is not None:
+        return _finish(d, pr, versions, rec, drawn)
+
     bg = None
     if not new_picture and cur:
         f = d / cur.get("bg", "")
-        if cur.get("bg") and f.exists():
+        if cur.get("bg") and f.exists() and not cur.get("words_in_picture"):
             bg = Image.open(f).convert("RGB")
             rec.update(source=cur.get("source"), provider=cur.get("provider"), prompt=cur.get("prompt", ""), bg=cur["bg"])
             if not idea.strip():
@@ -447,8 +499,11 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
         if source in ("auto", "ai") and imagegen.available(settings):
             prompt = picture_prompt(llm, topic, title, text, ch.thumb_style, idea, layout, ch.niche)
             try:
-                bg, provider = imagegen.generate(settings, prompt, SIZE)
+                bg, provider = imagegen.generate(settings, prompt, SIZE,
+                                                 skip=("gemini",) if rec.get("_gemini_note") else ())
                 rec.update(source="ai", provider=provider, prompt=prompt)
+                if rec.pop("_gemini_note", ""):
+                    rec["note"] = f"Gemini could not draw it, so {provider} made the picture"
             except imagegen.ImageGenError as e:
                 if source == "ai":
                     raise ValueError(f"The AI picture could not be made: {e}") from None
@@ -466,7 +521,45 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
         rec["bg"] = f"thumbs/bg_{n}.jpg"
         bg.resize(SIZE, Image.LANCZOS).save(d / rec["bg"], "JPEG", quality=90)
 
-    img = compose(bg, rec["text"], look=L)
+    rec.pop("_gemini_note", None)
+    return _finish(d, pr, versions, rec, compose(bg, rec["text"], look=L))
+
+
+def _gemini_with_words(d: Path, settings, ch, rec: dict, cur: dict | None, L: dict, *, new_picture: bool, source: str,
+                       ai_words: bool, llm, topic: str, title: str, idea: str, look_words: str) -> Image.Image | None:
+    """The whole thumbnail drawn by Gemini, words included; None to use the normal picture + text path."""
+    from . import imagegen
+
+    if not ai_words or source == "footage" or not imagegen.can_draw_words(settings):
+        return None
+    try:
+        if not new_picture:
+            # change only the words of a thumbnail Gemini drew: Gemini edits its own picture
+            if not (cur and cur.get("words_in_picture") and cur.get("bg") and (d / cur["bg"]).exists()):
+                return None
+            old = Image.open(d / cur["bg"]).convert("RGB")
+            prompt = ("Edit this YouTube thumbnail. Keep the picture, composition and colours exactly the same; "
+                      "change ONLY the headline text. " + words_prompt("(keep the picture as it is)", rec["text"], L, look_words))
+            img = imagegen.cover(imagegen.gemini_image(settings, prompt, image=old), SIZE)
+            rec.update(source="ai", provider="gemini", prompt=cur.get("prompt", ""), idea=rec["idea"] or cur.get("idea", ""))
+        else:
+            scene = picture_prompt(llm, topic, title, rec["text"], ch.thumb_style, idea, L["position"], ch.niche, ai_words=True)
+            prompt = words_prompt(scene, rec["text"], L, look_words)
+            img = imagegen.cover(imagegen.gemini_image(settings, prompt), SIZE)
+            rec.update(source="ai", provider="gemini", prompt=scene)
+    except (imagegen.ImageGenError, OSError, ValueError) as e:
+        log.warning("Gemini thumbnail with words failed: %s", e)
+        if not new_picture:
+            raise ValueError(f"Gemini could not change the words: {str(e)[:200]}") from None
+        rec["_gemini_note"] = str(e)[:200]
+        return None
+    rec["words_in_picture"] = True
+    rec["bg"] = f"thumbs/bg_{rec['n']}.jpg"
+    img.save(d / rec["bg"], "JPEG", quality=92)
+    return img
+
+
+def _finish(d: Path, pr, versions: list, rec: dict, img: Image.Image) -> dict:
     img.save(d / rec["file"], "JPEG", quality=92)
     shutil.copyfile(d / rec["file"], d / "thumbnail.jpg")
     versions.append(rec)
@@ -476,7 +569,7 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
         for k in ("file", "bg"):
             if old.get(k) and not any(v.get(k) == old[k] for v in versions):
                 (d / old[k]).unlink(missing_ok=True)
-    pr.data["thumb_current"] = n
+    pr.data["thumb_current"] = rec["n"]
     pr.data.setdefault("outputs", {})["thumbnail"] = "thumbnail.jpg"
     pr.save()
     return rec
@@ -508,7 +601,7 @@ def clean_video(d: Path) -> Path | None:
 def remake(d: Path, settings, ch, *, text: str | None = None, idea: str = "", source: str | None = None,
            layout: str | None = None, text_color: str | None = None, new_picture: bool = True,
            from_version: int | None = None, use_ai_writer: bool = True, look: dict | None = None,
-           look_words: str = "") -> dict:
+           look_words: str = "", ai_words: bool | None = None) -> dict:
     """design() with everything read from the project: topic, title, thumbnail text, the edited video."""
     import json
 
@@ -533,5 +626,5 @@ def remake(d: Path, settings, ch, *, text: str | None = None, idea: str = "", so
             llm = None
     return design(d, settings, ch, text or "", idea=idea, source=source, layout=layout, text_color=text_color,
                   new_picture=new_picture, from_version=from_version, video=clean_video(d), llm=llm,
-                  look=look, look_words=look_words,
+                  look=look, look_words=look_words, ai_words=ai_words,
                   topic=data.get("topic", script.get("topic", "")), title=data.get("title", script.get("title", "")))
