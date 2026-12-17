@@ -27,7 +27,7 @@ CHANNEL_FIELDS = {
     "niche": str, "audience": str, "tone": str, "target_minutes": float, "voice": str, "voice_rate": str,
     "accent_color": str, "style": str, "shorts_per_video": int, "music_volume": float,
     "description_footer": str, "hashtags": list, "yt_privacy": str,
-    "thumb_style": str, "thumb_layout": str, "thumb_source": str, "thumb_text_color": str,
+    "thumb_style": str, "thumb_layout": str, "thumb_source": str, "thumb_text_color": str, "thumb_text_look": str,
 }
 
 ACTIONS = """
@@ -39,15 +39,18 @@ Channel actions (change every FUTURE video of this channel):
       thumb_style, thumb_layout, thumb_source, thumb_text_color], "value": ...}
       (style is "documentary" or "punchy"; voice_rate like "+5%"; accent_color like "#FFD400";
        yt_privacy is private|unlisted|public; hashtags is a list of words;
-       thumb_style = how ALL thumbnails should look, in plain words; thumb_layout = left|right|center|bottom|none
+       thumb_style = how ALL thumbnail PICTURES should look, in plain words; thumb_text_look = how the WORDS should
+       look, in plain words; thumb_layout = top-left|top|top-right|left|center|right|bottom-left|bottom|bottom-right|none
        (where the text goes); thumb_source = auto|ai|footage (AI picture or a video frame))
 Video actions (only when a video is open; change THIS video):
   {"type": "set_title", "text": "..."}
   {"type": "set_description", "text": "..."}
   {"type": "set_tags", "tags": ["...", "..."]}
-  {"type": "set_thumbnail_text", "text": "2-4 WORDS"}          (the thumbnail is remade at once)
-  {"type": "new_thumbnail", "idea": "what the picture should show", "source": "ai"|"footage"|"auto"}
-      (makes a new thumbnail picture for this video at once; old versions are kept)
+  {"type": "set_thumbnail_text", "text": "the words, any length; *stars* around words to highlight them"}  (remade at once)
+  {"type": "new_thumbnail", "idea": "what the picture should show", "source": "ai"|"footage"|"auto",
+      "text": "optional new words", "look": "optional: how the words should look, in plain words"}
+      (makes a new thumbnail for this video at once; old versions are kept)
+  {"type": "restyle_thumbnail_text", "look": "how the words should look, in plain words"}  (keeps the picture)
   {"type": "rewrite_scene", "scene": number, "narration": "new spoken text"}   (needs a re-edit)
   {"type": "revoice_scenes", "scenes": [numbers]}               (records those scenes again; needs a re-edit)
   {"type": "new_footage", "scenes": [numbers], "visuals": ["new stock search words", ...]} (needs a re-edit)
@@ -184,7 +187,7 @@ def clean_action(a, ch: Channel | None, project_dir: Path | None) -> dict | None
         return None
     if t in ("set_title", "set_description", "set_thumbnail_text") and txt("text", 5000):
         what = {"set_title": "Title", "set_description": "Description", "set_thumbnail_text": "Thumbnail text"}[t]
-        limit = {"set_title": 100, "set_description": 5000, "set_thumbnail_text": 40}[t]
+        limit = {"set_title": 100, "set_description": 5000, "set_thumbnail_text": 200}[t]
         return {"type": t, "text": txt("text", limit), "label": f"{what}: “{txt('text', 120)}{'…' if len(txt('text', 5000)) > 120 else ''}”"}
     if t == "set_tags" and isinstance(a.get("tags"), list):
         tags = [str(x).strip()[:60] for x in a["tags"] if str(x).strip()][:30]
@@ -200,9 +203,12 @@ def clean_action(a, ch: Channel | None, project_dir: Path | None) -> dict | None
                 "label": f"New footage for scenes {nums('scenes')}" + (f" (search: {', '.join(vis)})" if vis else "")}
     if t == "new_thumbnail":
         src = a.get("source") if a.get("source") in ("ai", "footage", "auto") else "auto"
-        idea = txt("idea", 400)
-        return {"type": t, "idea": idea, "source": src,
-                "label": "New thumbnail picture" + (f": “{idea[:140]}”" if idea else "") + (" (AI picture)" if src == "ai" else " (video frame)" if src == "footage" else "")}
+        idea, words, look = txt("idea", 400), txt("text", 200), txt("look", 500)
+        return {"type": t, "idea": idea, "source": src, "text": words, "look": look,
+                "label": "New thumbnail picture" + (f": “{idea[:140]}”" if idea else "") + (" (AI picture)" if src == "ai" else " (video frame)" if src == "footage" else "")
+                + (f" · words “{words[:60]}”" if words else "") + (f" · text look: {look[:80]}" if look else "")}
+    if t == "restyle_thumbnail_text" and txt("look"):
+        return {"type": t, "look": txt("look", 500), "label": f"Thumbnail text look: {txt('look', 140)}"}
     if t == "rerender":
         return {"type": t, "label": "Edit this video again with the changes (takes a few minutes)"}
     return None
@@ -248,12 +254,16 @@ def apply_actions(aid: str, ch: Channel | None, project_dir: Path | None, action
             elif t == "set_tags":
                 pr.data["tags"] = a["tags"]
             elif t == "set_thumbnail_text":
-                thumb_text = a["text"].upper()
+                thumb_text = a["text"]
                 if script:
                     script["thumbnail_text"] = thumb_text
                     script_dirty = True
             elif t == "new_thumbnail":
-                thumb_new = {"idea": a["idea"], "source": a["source"]}
+                thumb_new = {"idea": a["idea"], "source": a["source"], "look_words": a["look"]}
+                if a["text"]:
+                    thumb_text = a["text"]
+            elif t == "restyle_thumbnail_text":
+                thumb_new = {**(thumb_new or {"new_picture": False}), "look_words": a["look"]}
             elif t in ("rewrite_scene", "revoice_scenes", "new_footage"):
                 if not script:
                     raise ValueError("this video has no script yet")
@@ -310,6 +320,4 @@ def remake_thumbnail(project_dir: Path, settings, ch: Channel, text: str | None 
     """Make a new thumbnail version (new words keep the picture; an idea makes a new picture)."""
     from . import thumbnail
 
-    if text is not None:
-        text = text.upper()
     return thumbnail.remake(project_dir, settings, ch, text=text, **kw)

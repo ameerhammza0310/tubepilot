@@ -223,6 +223,10 @@ class Channel:
     thumb_style: str = ""
     thumb_layout: str = "left"
     thumb_text_color: str = "#FFFFFF"
+    # How the words should look, in plain words ("huge yellow words top right on a black box"), and the
+    # exact settings it was turned into (position, font, effect, size, colours, tilt; see thumbnail.py)
+    thumb_text_look: str = ""
+    thumb_look: dict = field(default_factory=dict)
     music_dir: str = ""  # folder with royalty-free music you own the rights to
     music_volume: float = 0.08
     # Shorts
@@ -282,12 +286,20 @@ class Channel:
         self.guidelines = [g.strip()[:300] for g in self.guidelines if g and g.strip()][:40]
         if self.thumb_source not in ("auto", "ai", "footage"):
             raise ValueError("Thumbnail picture must be auto, ai or footage")
-        if self.thumb_layout not in ("left", "right", "center", "bottom", "none"):
-            raise ValueError("Thumbnail text position must be left, right, center, bottom or none")
+        if self.thumb_layout not in ("top-left", "top", "top-right", "left", "center", "right",
+                                     "bottom-left", "bottom", "bottom-right", "none"):
+            raise ValueError("Unknown thumbnail text position")
         for name, col in (("Accent colour", self.accent_color), ("Thumbnail text colour", self.thumb_text_color)):
             if not re.match(r"^#[0-9a-fA-F]{6}$", col or ""):
                 raise ValueError(f"{name} must look like #FFD400")
         self.thumb_style = (self.thumb_style or "").strip()[:600]
+        self.thumb_text_look = (self.thumb_text_look or "").strip()[:500]
+        from .thumbnail import normalize_look
+
+        self.thumb_look = normalize_look(self.thumb_look if isinstance(self.thumb_look, dict) else {},
+                                         {"position": self.thumb_layout, "text_color": self.thumb_text_color,
+                                          "accent_color": self.accent_color})
+        self.thumb_layout, self.thumb_text_color = self.thumb_look["position"], self.thumb_look["text_color"]
 
     def to_dict(self) -> dict:
         return {f.name: getattr(self, f.name) for f in fields(self)}

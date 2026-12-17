@@ -3,8 +3,9 @@
 Providers, tried in this order when IMAGE_PROVIDER is "auto":
   - cloudflare:   Cloudflare Workers AI, FLUX.1 schnell. Free daily allowance (10,000 "neurons" a day,
                   plenty for a few thumbnails). Needs a free Cloudflare account ID + API token.
-  - pollinations: Pollinations.ai. Works without any key ("best effort": slower, one image at a time,
-                  may add a small logo); a free key from enter.pollinations.ai makes it steadier.
+  - pollinations: Pollinations.ai. Works without any key ("best effort": slower, one image at a time;
+                  it stamps a small logo at the bottom, which TubePilot cuts off by asking for a taller picture);
+                  a free key from enter.pollinations.ai removes the logo and makes it steadier.
 If every provider fails, the thumbnail falls back to the best frame of the video.
 """
 from __future__ import annotations
@@ -69,8 +70,13 @@ def _cloudflare(s: Settings, prompt: str, seed: int) -> Image.Image:
     return Image.open(BytesIO(base64.b64decode(img))).convert("RGB")
 
 
+LOGO_STRIP = 0.12  # Pollinations without a key stamps its logo along the bottom; ask taller and cut it off
+
+
 def _pollinations(s: Settings, prompt: str, seed: int, size: tuple[int, int]) -> Image.Image:
-    params = {"width": size[0], "height": size[1], "seed": seed, "nologo": "true", "model": "flux", "enhance": "false"}
+    keyless = not s.pollinations_api_key
+    h = round(size[1] * (1 + LOGO_STRIP)) if keyless else size[1]
+    params = {"width": size[0], "height": h, "seed": seed, "nologo": "true", "private": "true", "model": "flux", "enhance": "false"}
     if s.pollinations_api_key:
         url, headers = POLLINATIONS_KEYED + quote(prompt[:1500], safe=""), {"Authorization": f"Bearer {s.pollinations_api_key}"}
     else:
@@ -83,7 +89,10 @@ def _pollinations(s: Settings, prompt: str, seed: int, size: tuple[int, int]) ->
             last = str(e)
         else:
             if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
-                return Image.open(BytesIO(r.content)).convert("RGB")
+                img = Image.open(BytesIO(r.content)).convert("RGB")
+                if keyless:  # keep the top part only: the logo sits in the bottom strip
+                    img = img.crop((0, 0, img.width, round(img.height * (1 - LOGO_STRIP / (1 + LOGO_STRIP)) - 2)))
+                return img
             last = f"HTTP {r.status_code} {r.text[:120]}"
             if r.status_code in (401, 402, 403):
                 break

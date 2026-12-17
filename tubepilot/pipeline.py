@@ -147,14 +147,18 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             # Edited again: keep an AI picture already made for this video (only the words may change);
             # a video frame is picked again because the video changed.
             cur = next((v for v in project.data.get("thumbs", []) if v["n"] == project.data.get("thumb_current")), None)
-            keep = bool(cur and cur.get("source") == "ai")
-            thumbnail.remake(d, settings, channel, text=script.thumbnail_text, new_picture=not keep,
-                                   idea=(cur or {}).get("idea", ""))
+            req = project.data.get("thumb_request") or {}
+            if cur:  # edited again: keep the words, look and (AI) picture chosen for this video
+                thumbnail.remake(d, settings, channel, text=cur.get("text") or script.thumbnail_text,
+                                 new_picture=cur.get("source") != "ai", idea=cur.get("idea", ""))
+            else:  # first time: the person's own idea, words and look (from New video), else the channel's
+                thumbnail.remake(d, settings, channel, text=req.get("text") or script.thumbnail_text,
+                                 idea=req.get("idea", ""), look_words=req.get("look_words") or "")
             project.data = Project(d).data  # design() saved its versions into project.json
         except Exception as e:  # noqa: BLE001 - a plain thumbnail is always possible
             log.warning("Thumbnail designer failed, using a plain one: %s", e)
             thumb = make_thumbnail(clean if clean.exists() else long_mp4, script.thumbnail_text, d / "thumbnail.jpg",
-                                   channel.accent_color, layout=channel.thumb_layout, text_color=channel.thumb_text_color)
+                                   channel.accent_color, look=thumbnail.channel_look(channel))
             project.data["outputs"]["thumbnail"] = thumb.name
 
         # 5. Shorts -------------------------------------------------------------

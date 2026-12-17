@@ -7,10 +7,11 @@ the background of each version is kept too, so changing only the words never red
 """
 from __future__ import annotations
 
+import json
 import logging
+import re
 import shutil
 import subprocess
-import textwrap
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -22,7 +23,7 @@ from .media_tools import probe_duration
 
 log = logging.getLogger(__name__)
 SIZE = (1280, 720)
-LAYOUTS = ("left", "right", "center", "bottom", "none")
+LAYOUTS = ("top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right", "none")
 SOURCES = ("auto", "ai", "footage")
 MAX_VERSIONS = 30
 
@@ -58,79 +59,282 @@ def frame_background(video: Path, samples: int = 12, skip: int = 0) -> Image.Ima
 
 
 # ------------------------------------------------------------------ text on top
-def _font(size: int) -> ImageFont.FreeTypeFont:
-    for p in (FONT_DIR / "Anton-Regular.ttf", Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")):
+POSITIONS = ("top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right", "none")
+FONTS = {"anton": [FONT_DIR / "Anton-Regular.ttf"],
+         "poppins": [FONT_DIR / "Poppins-Bold.ttf"],
+         "serif": [Path("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"), FONT_DIR / "Poppins-Bold.ttf"]}
+EFFECTS = ("outline", "box", "glow", "shadow", "plain")
+SIZES = {"auto": 210, "small": 96, "medium": 140, "large": 210}
+DEFAULT_LOOK = {"position": "left", "font": "anton", "effect": "outline", "size": "auto", "case": "upper",
+                "text_color": "#FFFFFF", "accent_color": "#FFD400", "box_color": "#111111", "tilt": 0, "bar": True}
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def normalize_look(look: dict | None, base: dict | None = None) -> dict:
+    """A complete, safe look: unknown keys dropped, bad values replaced by the base/default ones."""
+    out = dict(DEFAULT_LOOK)
+    for src in (base or {}, look or {}):
+        if not isinstance(src, dict):
+            continue
+        for k, v in src.items():
+            if k == "position" and v in POSITIONS:
+                out[k] = v
+            elif k == "font" and v in FONTS:
+                out[k] = v
+            elif k == "effect" and v in EFFECTS:
+                out[k] = v
+            elif k == "size" and v in SIZES:
+                out[k] = v
+            elif k == "case" and v in ("upper", "normal"):
+                out[k] = v
+            elif k in ("text_color", "accent_color", "box_color") and isinstance(v, str) and _HEX.match(v):
+                out[k] = v.upper()
+            elif k == "tilt":
+                try:
+                    out[k] = max(-8, min(8, int(float(v))))
+                except (TypeError, ValueError):
+                    pass
+            elif k == "bar":
+                out[k] = bool(v)
+    return out
+
+
+def channel_look(ch) -> dict:
+    """The channel's default text look (older channels only have a position and a text colour)."""
+    base = {"position": ch.thumb_layout if ch.thumb_layout in POSITIONS else "left",
+            "text_color": ch.thumb_text_color or "#FFFFFF", "accent_color": ch.accent_color or "#FFD400"}
+    return normalize_look(getattr(ch, "thumb_look", None) or {}, base)
+
+
+_COLOURS = {"white": "#FFFFFF", "black": "#111111", "yellow": "#FFD400", "gold": "#F5B700", "red": "#FF2D2D",
+            "orange": "#FF7A00", "green": "#22C55E", "blue": "#2F80FF", "cyan": "#22D3EE", "pink": "#FF4FA3",
+            "purple": "#9B5CFF", "grey": "#B0B0B0", "gray": "#B0B0B0"}
+
+
+def _look_by_keywords(words: str, base: dict) -> dict:
+    w = " " + words.lower().replace("-", " ") + " "
+    out = dict(base)
+    for pos in sorted(POSITIONS, key=len, reverse=True):
+        if " " + pos.replace("-", " ") + " " in w:
+            out["position"] = pos
+            break
+    else:
+        if " middle " in w or " centre " in w:
+            out["position"] = "center"
+    if any(k in w for k in (" serif ", " elegant ", " classic ", " newspaper ")):
+        out["font"] = "serif"
+    elif any(k in w for k in (" modern ", " clean ", " rounded ", " poppins ")):
+        out["font"] = "poppins"
+    elif any(k in w for k in (" condensed ", " tall ", " anton ", " impact ")):
+        out["font"] = "anton"
+    for eff, keys in (("box", (" box", " banner", " label", " sticker", " background behind")), ("glow", (" glow", " neon")),
+                      ("plain", (" plain", " no outline")), ("shadow", (" shadow",)), ("outline", (" outline", " stroke"))):
+        if any(k in w for k in keys):
+            out["effect"] = eff
+            break
+    for sz, keys in (("small", (" small", " little", " subtle")), ("medium", (" medium",)), ("large", (" huge", " big", " large", " giant"))):
+        if any(k in w for k in keys):
+            out["size"] = sz
+            break
+    if any(k in w for k in (" lowercase", " normal case", " sentence case", " not capital")):
+        out["case"] = "normal"
+    elif any(k in w for k in (" capital", " uppercase", " caps")):
+        out["case"] = "upper"
+    if any(k in w for k in (" tilt", " angled", " slanted", " rotated")):
+        out["tilt"] = -4
+    found = sorted((c for c in _COLOURS if f" {c} " in w or f" {c}," in w), key=lambda c: w.find(f" {c}"))
+    hl = re.search(r"(key ?words?|highlight\w*|important words?|main word)\W+(?:\w+\W+){0,3}?(" + "|".join(_COLOURS) + r")\b", w)
+    if hl:
+        out["accent_color"] = _COLOURS[hl.group(2)]
+        found = [c for c in found if c != hl.group(2)] or found
+    if found:
+        out["text_color"] = _COLOURS[found[0]]
+        if len(found) > 1:
+            out["box_color" if out.get("effect") == "box" else "accent_color"] = _COLOURS[found[1]]
+    return normalize_look(out)
+
+
+def look_from_words(llm, words: str, base: dict | None = None) -> dict:
+    """Turn a description like 'huge yellow words top right on a black box, slightly tilted' into a look."""
+    base = normalize_look(base)
+    words = (words or "").strip()[:500]
+    if not words:
+        return base
+    if llm is not None:
+        try:
+            out = llm.complete_json(f"""Turn this description of YouTube thumbnail TEXT styling into settings.
+
+DESCRIPTION: {words}
+CURRENT SETTINGS: {json.dumps(base)}
+
+Allowed values:
+  position: {", ".join(POSITIONS)}   (where the text block sits; "none" = no text)
+  font: anton (tall condensed bold, classic YouTube), poppins (modern rounded bold), serif (elegant newspaper bold)
+  effect: outline (black outline + shadow), box (text on solid coloured boxes), glow (neon glow), shadow (soft drop shadow), plain
+  size: auto, small, medium, large
+  case: upper, normal
+  text_color, accent_color (highlighted words), box_color (box effect background): colours as "#RRGGBB"
+  tilt: whole number of degrees from -8 to 8 (negative = rising to the right)
+  bar: true/false (small accent bar above the text)
+Change only what the description asks for; keep the current value for everything else.
+Reply with JSON only: the complete settings object.""", temperature=0.2)
+            if isinstance(out, dict):
+                return normalize_look(out, base)
+        except Exception as e:  # noqa: BLE001 - keyword reading below
+            log.warning("Text look from the AI failed: %s", e)
+    return _look_by_keywords(words, base)
+
+
+def _font(size: int, name: str = "anton") -> ImageFont.FreeTypeFont:
+    for p in FONTS.get(name, FONTS["anton"]) + FONTS["anton"] + [Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")]:
         if p.exists():
             return ImageFont.truetype(str(p), size)
     return ImageFont.load_default(size)
 
 
-def _shade(layout: str) -> Image.Image:
-    """Darkening mask behind the text, so it is readable on any picture."""
-    w, h = SIZE
-    m = Image.new("L", SIZE, 0)
-    d = ImageDraw.Draw(m)
-    if layout in ("left", "right"):
-        for x in range(w):
-            k = max(0.0, 1 - x / (w * 0.75))
-            d.line([(x if layout == "left" else w - 1 - x, 0), (x if layout == "left" else w - 1 - x, h)], fill=int(215 * k))
-    elif layout == "bottom":
-        for y in range(h):
-            d.line([(0, h - 1 - y), (w, h - 1 - y)], fill=int(225 * max(0.0, 1 - y / (h * 0.62))))
-    elif layout == "center":
-        for y in range(h):
-            k = 1 - abs(y - h / 2) / (h / 2)
-            d.line([(0, y), (w, y)], fill=int(150 * k ** 0.8))
-    return m
+def _parse(text: str, case: str) -> list[list[tuple[str, bool]]]:
+    """Lines of (word, highlighted). *Stars* mark highlighted words; the person's own line breaks are kept."""
+    lines = []
+    for raw in (text or "").replace("\r", "").split("\n"):
+        words, on = [], False
+        for tok in raw.split():
+            word = tok.strip("*")
+            if not word:  # a lone * switches highlighting on/off
+                on = not on
+                continue
+            if tok.startswith("*"):
+                on = True
+            words.append((word.upper() if case == "upper" else word, on))
+            if tok.endswith("*"):
+                on = False
+        if words:
+            lines.append(words)
+    return lines
 
 
-def compose(base: Image.Image, text: str, accent: str = "#FFD400", layout: str = "left", text_color: str = "#FFFFFF") -> Image.Image:
-    layout = layout if layout in LAYOUTS else "left"
+def _luma(rgb) -> float:
+    return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+
+
+def compose(base: Image.Image, text: str, accent: str = "#FFD400", layout: str = "left", text_color: str = "#FFFFFF",
+            look: dict | None = None) -> Image.Image:
+    """Picture + text. `look` (see DEFAULT_LOOK) decides position, font, effect, size, colours and tilt."""
+    L = normalize_look(look, {"position": layout if layout in POSITIONS else "left", "text_color": text_color, "accent_color": accent})
     img = base.convert("RGB").resize(SIZE, Image.LANCZOS)
-    img = ImageEnhance.Contrast(ImageEnhance.Color(img).enhance(1.25)).enhance(1.1)
-    words = (text or "").upper().strip()
-    if layout == "none" or not words:
+    img = ImageEnhance.Contrast(ImageEnhance.Color(img).enhance(1.2)).enhance(1.08)
+    paras = _parse(text, L["case"])
+    if L["position"] == "none" or not paras:
         return img
-    img = Image.composite(Image.new("RGB", SIZE, (8, 6, 8)), img, _shade(layout))
-    acc, main = hex_to_rgb(accent), hex_to_rgb(text_color or "#FFFFFF")
-    draw = ImageDraw.Draw(img)
-    wide = layout in ("center", "bottom")
-    max_w = SIZE[0] * (0.86 if wide else 0.6)
-    lines = textwrap.wrap(words, width=max(8, len(words) // (1 if wide and len(words) < 16 else 2) + 1))[:3]
-    size = 190 if len(lines) <= 2 else 150
-    font = _font(size)
-    while any(draw.textlength(l, font=font) > max_w for l in lines) and size > 64:
-        size -= 8
-        font = _font(size)
-    # real glyph bounds (the font has space above capitals), so the block sits where it should
-    top = font.getbbox("H")[1]
-    bottom = (len(lines) - 1) * size * 1.02 + font.getbbox("HG")[3]
-    visible = bottom - top
-    y = (SIZE[1] - 64 - bottom) if layout == "bottom" else (SIZE[1] - visible) / 2 - top + 20
+    W, H = SIZE
+    pos = L["position"]
+    halign = "left" if pos.endswith("left") else "right" if pos.endswith("right") else "center"
+    valign = "top" if pos.startswith("top") else "bottom" if pos.startswith("bottom") else "middle"
+    margin = 64
+    max_w = (W - 2 * margin) if halign == "center" else W * 0.6
+    max_h = H - 2 * margin - (40 if L["bar"] else 0)
+    if valign != "middle" and halign != "center":
+        max_h *= 0.8
+    if not any(hl for line in paras for _, hl in line) and sum(len(l) for l in paras) > 1:
+        # nothing starred: highlight the last line (or the last word of a one-line text)
+        if len(paras) > 1 or len(paras[0]) > 2:
+            target = paras[-1] if len(paras) > 1 else paras[0][-1:]
+            for i, (w_, _) in enumerate(target):
+                target[i] = (w_, True)
+    measure = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    boxed = L["effect"] == "box"
+    gap_k = 1.18 if boxed else 1.04
 
-    def x_for(line: str) -> float:
-        tw = draw.textlength(line, font=font)
-        return {"left": 64, "right": SIZE[0] - 64 - tw}.get(layout, (SIZE[0] - tw) / 2)
+    def wrap(font) -> list[list[tuple[str, bool]]]:
+        out = []
+        space = measure.textlength(" ", font=font)
+        for para in paras:
+            cur, cw = [], 0.0
+            for w_, hl in para:
+                ww = measure.textlength(w_, font=font)
+                if cur and cw + space + ww > max_w:
+                    out.append(cur)
+                    cur, cw = [], 0.0
+                cur.append((w_, hl))
+                cw += (space if len(cur) > 1 else 0) + ww
+            if cur:
+                out.append(cur)
+        return out
 
-    bar_x = {"left": 64, "right": SIZE[0] - 64 - 120}.get(layout, (SIZE[0] - 120) / 2)
-    draw.rectangle([bar_x, y + top - 52, bar_x + 120, y + top - 38], fill=acc)
-    for i, line in enumerate(lines):
-        color = acc if i == len(lines) - 1 and len(lines) > 1 else main
-        x = x_for(line)
-        shadow = Image.new("RGBA", SIZE, (0, 0, 0, 0))
-        ImageDraw.Draw(shadow).text((x + 6, y + 8), line, font=font, fill=(0, 0, 0, 200))
-        blur = shadow.filter(ImageFilter.GaussianBlur(6))
-        img.paste(blur, (0, 0), blur)
-        draw = ImageDraw.Draw(img)
-        draw.text((x, y), line, font=font, fill=color, stroke_width=max(3, size // 28), stroke_fill=(0, 0, 0))
-        y += size * 1.02
-    return img
+    size = SIZES[L["size"]]
+    while True:
+        font = _font(size, L["font"])
+        lines = wrap(font)
+        widest = max(measure.textlength(" ".join(w_ for w_, _ in ln), font=font) for ln in lines)
+        if (widest <= max_w and len(lines) * size * gap_k <= max_h) or size <= 40:
+            break
+        size -= 6
+    top_off = font.getbbox("H")[1]
+    cap_h = font.getbbox("H")[3] - top_off
+    line_h = size * gap_k
+    block_h = (len(lines) - 1) * line_h + cap_h
+    space = measure.textlength(" ", font=font)
+    widths = [measure.textlength(" ".join(w_ for w_, _ in ln), font=font) for ln in lines]
+    block_w = max(widths)
+    bar_room = 44 if L["bar"] and not boxed else 0
+    if valign == "top":
+        y0 = margin + bar_room
+    elif valign == "bottom":
+        y0 = H - margin - block_h
+    else:
+        y0 = (H - block_h) / 2 + bar_room / 2
+    bx = {"left": margin, "right": W - margin - block_w}.get(halign, (W - block_w) / 2)
+
+    # darken around the text block so it reads on any picture
+    if not boxed:
+        m = Image.new("L", SIZE, 0)
+        ImageDraw.Draw(m).ellipse([bx - 160, y0 - 140, bx + block_w + 160, y0 + block_h + 140], fill=205)
+        m = m.filter(ImageFilter.GaussianBlur(90))
+        img = Image.composite(Image.new("RGB", SIZE, (6, 5, 8)), img, m)
+
+    main, acc, boxc = hex_to_rgb(L["text_color"]), hex_to_rgb(L["accent_color"]), hex_to_rgb(L["box_color"])
+    layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+    under = Image.new("RGBA", SIZE, (0, 0, 0, 0))  # shadows and glows
+    d, du = ImageDraw.Draw(layer), ImageDraw.Draw(under)
+    stroke = max(3, size // 26) if L["effect"] == "outline" else (max(1, size // 70) if L["effect"] == "glow" else 0)
+    if bar_room:
+        bar_x = {"left": bx, "right": bx + block_w - 120}.get(halign, (W - 120) / 2)
+        d.rectangle([bar_x, y0 - 40, bar_x + 120, y0 - 26], fill=acc)
+    pad_x, pad_y = size * 0.16, size * 0.1
+    for i, ln in enumerate(lines):
+        y = y0 + i * line_h - top_off
+        x = {"left": bx, "right": bx + block_w - widths[i]}.get(halign, (W - widths[i]) / 2)
+        if boxed:
+            d.rectangle([x - pad_x, y + top_off - pad_y, x + widths[i] + pad_x, y + top_off + cap_h + pad_y], fill=boxc + (240,))
+        for w_, hl in ln:
+            ww = measure.textlength(w_, font=font)
+            colour = main
+            if hl:
+                if boxed:
+                    d.rectangle([x - pad_x * 0.5, y + top_off - pad_y * 0.7, x + ww + pad_x * 0.5, y + top_off + cap_h + pad_y * 0.7], fill=acc + (255,))
+                    colour = (17, 17, 17) if _luma(acc) > 150 else (255, 255, 255)
+                else:
+                    colour = acc
+            if L["effect"] in ("outline", "shadow"):
+                du.text((x + size * 0.035, y + size * 0.05), w_, font=font, fill=(0, 0, 0, 210))
+            elif L["effect"] == "glow":
+                du.text((x, y), w_, font=font, fill=acc + (150,), stroke_width=max(3, size // 24), stroke_fill=acc + (150,))
+            d.text((x, y), w_, font=font, fill=colour + (255,), stroke_width=stroke, stroke_fill=(0, 0, 0, 255))
+            x += ww + space
+    if L["effect"] in ("outline", "shadow", "glow"):
+        under = under.filter(ImageFilter.GaussianBlur(7 if L["effect"] != "glow" else 16))
+    stack = Image.alpha_composite(under, layer)
+    if L["tilt"]:
+        cx, cy = bx + block_w / 2, y0 + block_h / 2
+        stack = stack.rotate(L["tilt"], resample=Image.BICUBIC, center=(cx, cy))
+    out = img.convert("RGBA")
+    out.alpha_composite(stack)
+    return out.convert("RGB")
 
 
 def make_thumbnail(video: Path, text: str, out: Path, accent: str = "#FFD400", samples: int = 12,
-                   layout: str = "left", text_color: str = "#FFFFFF") -> Path:
+                   layout: str = "left", text_color: str = "#FFFFFF", look: dict | None = None) -> Path:
     """Simple version: best video frame + text (used when nothing else is set up)."""
-    img = compose(frame_background(video, samples), text, accent, layout, text_color)
+    img = compose(frame_background(video, samples), text, accent, layout, text_color, look)
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, "JPEG", quality=92)
     return out
@@ -144,10 +348,21 @@ SPACE = {"left": "Keep the LEFT 45% of the frame dark and simple (empty space fo
          "none": "Use the whole frame for the subject."}
 
 
+def _space(pos: str) -> str:
+    if pos in SPACE:
+        return SPACE[pos]
+    if pos == "none":
+        return SPACE["none"]
+    v = "upper" if pos.startswith("top") else "lower" if pos.startswith("bottom") else "middle"
+    h = "left" if pos.endswith("left") else "right" if pos.endswith("right") else "centre"
+    return f"Keep the {v} {h} area of the frame dark and simple (empty space for big text); put the subject away from it."
+
+
 def picture_prompt(llm, topic: str, title: str, text: str, style: str, idea: str, layout: str, niche: str) -> str:
     """An image-generator prompt for the thumbnail background. Uses the AI writer when available."""
-    base_rules = ("YouTube thumbnail background, 16:9, ultra sharp, cinematic lighting, bold saturated colours, strong "
-                  "contrast, one clear focal subject, no text, no letters, no words, no logos, no watermarks, "
+    base_rules = ("YouTube thumbnail background, 16:9, photorealistic, ultra sharp, cinematic lighting, bold saturated "
+                  "colours, strong contrast, one clear focal subject. Absolutely no text, no letters, no numbers, no words, "
+                  "no captions, no signs with writing, no logos, no brand names, no watermarks, no signatures, no UI, "
                   "no real or famous people.")
     if llm is not None:
         try:
@@ -160,9 +375,10 @@ THUMBNAIL TEXT (added later, do not draw it): {text}
 CHANNEL NICHE: {niche}
 CHANNEL THUMBNAIL STYLE (follow it): {style or "(none given: dramatic, simple, high-contrast)"}
 IDEA FOR THIS THUMBNAIL (follow it closely if given): {idea or "(none: invent the most click-worthy honest visual)"}
-LAYOUT: {SPACE.get(layout, SPACE["left"])}
+LAYOUT: {_space(layout)}
 
-Rules: one striking, instantly readable concrete visual that creates curiosity about the topic (objects, places,
+Rules: the picture must clearly show what THIS video is about (a viewer should guess the topic from the picture
+alone). One striking, instantly readable concrete visual that creates curiosity about the topic (objects, places,
 symbols, dramatic situations; faces only of anonymous fictional people with strong emotion). Describe subject,
 setting, camera angle, lighting and colours in 40-80 words. Always end with: {base_rules}
 
@@ -173,7 +389,7 @@ Reply with JSON only: {{"prompt": "..."}}""", temperature=0.9)
         except Exception as e:  # noqa: BLE001 - fall back to a template prompt
             log.warning("Thumbnail prompt from the AI failed: %s", e)
     subject = idea or topic
-    return f"{subject}. {style + '. ' if style else ''}{SPACE.get(layout, SPACE['left'])} {base_rules}"[:1500]
+    return f"{subject}. {style + '. ' if style else ''}{_space(layout)} {base_rules}"[:1500]
 
 
 # ------------------------------------------------------------------ versions
@@ -185,7 +401,8 @@ def _versions_dir(d: Path) -> Path:
 
 def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | None = None, layout: str | None = None,
            text_color: str | None = None, new_picture: bool = True, from_version: int | None = None,
-           video: Path | None = None, llm=None, topic: str = "", title: str = "") -> dict:
+           video: Path | None = None, llm=None, topic: str = "", title: str = "", look: dict | None = None,
+           look_words: str = "") -> dict:
     """Make a thumbnail version for project folder `d`, make it the current thumbnail, and return its record.
 
     new_picture=False reuses the background of version `from_version` (default: the current one), so
@@ -196,21 +413,35 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
 
     pr = Project(d)
     versions = pr.data.setdefault("thumbs", [])
-    layout = layout if layout in LAYOUTS else (ch.thumb_layout if ch.thumb_layout in LAYOUTS else "left")
+    cur = next((v for v in versions if v["n"] == (from_version or pr.data.get("thumb_current"))), versions[-1] if versions else None)
+    # the look: channel default <- this video's current version <- described in words <- chosen on screen
+    L = channel_look(ch)
+    if cur and cur.get("look"):
+        L = normalize_look(cur["look"], L)
+    if look_words.strip():
+        L = look_from_words(llm, look_words, L)
+    overrides = dict(look or {})
+    if layout:
+        overrides["position"] = layout
+    if text_color:
+        overrides["text_color"] = text_color
+    L = normalize_look(overrides, L)
     source = source if source in SOURCES else (ch.thumb_source if ch.thumb_source in SOURCES else "auto")
-    text_color = text_color or ch.thumb_text_color or "#FFFFFF"
-    vdir = _versions_dir(d)
+    _versions_dir(d)
     n = (max((v["n"] for v in versions), default=0)) + 1
-    rec = {"n": n, "file": f"thumbs/t_{n}.jpg", "text": (text or "").upper().strip(), "layout": layout,
-           "text_color": text_color, "idea": idea.strip()[:400], "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    rec = {"n": n, "file": f"thumbs/t_{n}.jpg", "text": " ".join((text or "").split(" ")).strip()[:200], "look": L,
+           "look_words": look_words.strip()[:500], "layout": L["position"], "text_color": L["text_color"],
+           "idea": idea.strip()[:400], "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    layout = L["position"]
 
     bg = None
-    if not new_picture and versions:
-        cur = next((v for v in versions if v["n"] == (from_version or pr.data.get("thumb_current"))), versions[-1])
+    if not new_picture and cur:
         f = d / cur.get("bg", "")
         if cur.get("bg") and f.exists():
             bg = Image.open(f).convert("RGB")
             rec.update(source=cur.get("source"), provider=cur.get("provider"), prompt=cur.get("prompt", ""), bg=cur["bg"])
+            if not idea.strip():
+                rec["idea"] = cur.get("idea", "")
     if bg is None:
         note = ""
         if source in ("auto", "ai") and imagegen.available(settings):
@@ -235,7 +466,7 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
         rec["bg"] = f"thumbs/bg_{n}.jpg"
         bg.resize(SIZE, Image.LANCZOS).save(d / rec["bg"], "JPEG", quality=90)
 
-    img = compose(bg, rec["text"], ch.accent_color, layout, text_color)
+    img = compose(bg, rec["text"], look=L)
     img.save(d / rec["file"], "JPEG", quality=92)
     shutil.copyfile(d / rec["file"], d / "thumbnail.jpg")
     versions.append(rec)
@@ -276,7 +507,8 @@ def clean_video(d: Path) -> Path | None:
 
 def remake(d: Path, settings, ch, *, text: str | None = None, idea: str = "", source: str | None = None,
            layout: str | None = None, text_color: str | None = None, new_picture: bool = True,
-           from_version: int | None = None, use_ai_writer: bool = True) -> dict:
+           from_version: int | None = None, use_ai_writer: bool = True, look: dict | None = None,
+           look_words: str = "") -> dict:
     """design() with everything read from the project: topic, title, thumbnail text, the edited video."""
     import json
 
@@ -290,7 +522,7 @@ def remake(d: Path, settings, ch, *, text: str | None = None, idea: str = "", so
         cur = next((v for v in data.get("thumbs", []) if v["n"] == data.get("thumb_current")), None)
         text = cur["text"] if cur else script.get("thumbnail_text", "")
     llm = None
-    if use_ai_writer and (new_picture or not data.get("thumbs")):
+    if use_ai_writer and (new_picture or not data.get("thumbs") or look_words.strip()):
         try:
             from .llm import get_llm
 
@@ -301,4 +533,5 @@ def remake(d: Path, settings, ch, *, text: str | None = None, idea: str = "", so
             llm = None
     return design(d, settings, ch, text or "", idea=idea, source=source, layout=layout, text_color=text_color,
                   new_picture=new_picture, from_version=from_version, video=clean_video(d), llm=llm,
+                  look=look, look_words=look_words,
                   topic=data.get("topic", script.get("topic", "")), title=data.get("title", script.get("title", "")))

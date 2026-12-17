@@ -373,6 +373,14 @@ async function viewStudio() {
         <span class="spacer"></span>
         <button class="btn btn-primary" type="submit">${icon("spark")}Make video</button>
       </div>
+      <details class="thumb-ask"><summary>${icon("film")}Thumbnail <span class="muted small">optional: your idea, your words, your style</span></summary>
+        <div class="form-grid" style="margin-top:12px">
+          <label class="field full">What should the picture show? <textarea class="textarea" name="thumb_idea" rows="2" maxlength="400" placeholder="e.g. a giant melting dollar bill over a city at night"></textarea></label>
+          <label class="field">Words on it <span class="hint">*stars* highlight a word</span><textarea class="textarea" name="thumb_text" rows="2" maxlength="200" placeholder="e.g. Your money is *melting*"></textarea></label>
+          <label class="field">How the words should look <textarea class="textarea" name="thumb_look_words" rows="2" maxlength="500" placeholder="e.g. huge white letters at the bottom, key word in red"></textarea></label>
+        </div>
+        <p class="hint small muted" style="margin-top:6px">Leave any of these empty and TubePilot decides, following your channel's thumbnail style.</p>
+      </details>
     </form>
     <div class="grid grid-4 section" id="stats"></div>
     <div id="workerline" class="muted small" style="margin-top:12px"></div>
@@ -386,9 +394,10 @@ async function viewStudio() {
     const btn = e.target.querySelector('button[type="submit"]');
     busyBtn(btn, "Starting…");
     try {
-      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, make_shorts: e.target.shorts.checked } });
+      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, make_shorts: e.target.shorts.checked,
+        thumb_idea: e.target.thumb_idea.value, thumb_text: e.target.thumb_text.value, thumb_look_words: e.target.thumb_look_words.value } });
       toast(voice === "human" ? "Writing the script. You'll record it next." : "Started. You can leave this page.");
-      e.target.topic.value = "";
+      e.target.reset(); e.target.querySelector("details").open = false;
       enter($("#plist"));
       load();
     } catch (x) { toast(x.message, true); } finally { idleBtn(btn); }
@@ -489,6 +498,54 @@ async function viewReview() {
     $("#rlist").innerHTML = items.length ? items.map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("review", "Nothing here", "Videos show up here as they are made.")}</div>`;
   };
   draw();
+}
+
+// ---------------------------------------------------------------- thumbnail text look (shared editor)
+const LOOK_DEFAULT = { position: "left", font: "anton", effect: "outline", size: "auto", case: "upper", text_color: "#FFFFFF", accent_color: "#FFD400", box_color: "#111111", tilt: 0, bar: true };
+const POS_GRID = ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"];
+function lookEditor(look, words = "") {
+  const L = { ...LOOK_DEFAULT, ...(look || {}) };
+  const sel = (name, opts) => `<select class="select" name="lk_${name}">${opts.map(([v, l]) => `<option value="${v}" ${String(L[name]) === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const col = (name, label) => `<label class="field">${label}<input class="input" type="color" name="lk_${name}" value="${esc(L[name])}" style="height:40px;padding:4px"></label>`;
+  return `<div class="look-ed">
+    <label class="field full">How should the words look? <span class="hint">describe it, then press Apply · e.g. “huge yellow words top right on a black box, slightly tilted”</span>
+      <div class="row" style="flex-wrap:nowrap;align-items:stretch"><textarea class="textarea grow" name="lk_words" rows="2" maxlength="500" placeholder="e.g. clean white modern font at the bottom, the key word in red, with a soft shadow">${esc(words || "")}</textarea>
+      <button type="button" class="btn btn-outline btn-sm lk-apply">${icon("spark")}Apply</button></div></label>
+    <div class="look-grid">
+      <div class="field"><span>Position</span><div class="pos-grid">${POS_GRID.map((p) => `<button type="button" data-pos="${p}" class="${L.position === p ? "on" : ""}" title="${p.replace("-", " ")}"><i></i></button>`).join("")}</div>
+        <label class="check small" style="margin-top:6px"><input type="checkbox" name="lk_none" ${L.position === "none" ? "checked" : ""}> No text</label><input type="hidden" name="lk_position" value="${esc(L.position)}"></div>
+      <div class="look-sub">
+        <label class="field">Font${sel("font", [["anton", "Tall bold (classic YouTube)"], ["poppins", "Modern rounded"], ["serif", "Elegant serif"]])}</label>
+        <label class="field">Effect${sel("effect", [["outline", "Black outline"], ["box", "Text on boxes"], ["glow", "Neon glow"], ["shadow", "Soft shadow"], ["plain", "Plain"]])}</label>
+        <label class="field">Size${sel("size", [["auto", "As big as fits"], ["large", "Large"], ["medium", "Medium"], ["small", "Small"]])}</label>
+        <label class="field">Tilt${sel("tilt", [["0", "Straight"], ["-4", "Rising"], ["4", "Falling"], ["-8", "Strong rise"]])}</label>
+        ${col("text_color", "Text")}${col("accent_color", "Highlight")}${col("box_color", "Box")}
+        <div class="field"><span>Options</span><label class="check small"><input type="checkbox" name="lk_upper" ${L.case === "upper" ? "checked" : ""}> CAPITALS</label><label class="check small"><input type="checkbox" name="lk_bar" ${L.bar ? "checked" : ""}> Accent bar</label></div>
+      </div>
+    </div></div>`;
+}
+function readLook(root) {
+  const q = (n) => root.querySelector(`[name="lk_${n}"]`);
+  return { position: q("none").checked ? "none" : q("position").value, font: q("font").value, effect: q("effect").value, size: q("size").value,
+    tilt: +q("tilt").value, text_color: q("text_color").value, accent_color: q("accent_color").value, box_color: q("box_color").value,
+    case: q("upper").checked ? "upper" : "normal", bar: q("bar").checked };
+}
+function bindLookEditor(root) {
+  const ed = root.querySelector(".look-ed");
+  if (!ed) return;
+  const setPos = (p) => { ed.querySelector('[name="lk_position"]').value = p; ed.querySelectorAll("[data-pos]").forEach((b) => b.classList.toggle("on", b.dataset.pos === p)); ed.querySelector('[name="lk_none"]').checked = false; };
+  ed.querySelectorAll("[data-pos]").forEach((b) => b.addEventListener("click", () => setPos(b.dataset.pos)));
+  ed.querySelector(".lk-apply").addEventListener("click", async (e) => {
+    const words = ed.querySelector('[name="lk_words"]').value.trim();
+    if (!words) return toast("Describe how the words should look first.", true);
+    const btn = e.currentTarget; busyBtn(btn, "Reading…");
+    try {
+      const L = await api("/api/thumbnail-look", { method: "POST", body: { words, base: readLook(ed) } });
+      const wrap = document.createElement("div"); wrap.innerHTML = lookEditor(L, words);
+      ed.replaceWith(wrap.firstElementChild); bindLookEditor(root);
+      toast("Look applied below. Adjust anything, then make the thumbnail.");
+    } catch (x) { toast(x.message, true); idleBtn(btn); }
+  });
 }
 
 // ---------------------------------------------------------------- Project
@@ -592,14 +649,12 @@ async function viewProject(cid, pid) {
     return "";
   };
 
-  const LAYOUT_NAMES = [["left", "Text left"], ["right", "Text right"], ["center", "Text centre"], ["bottom", "Text bottom"], ["none", "No text"]];
   const SRC_NAMES = { ai: "AI picture", footage: "Video frame" };
   const thumbTab = () => {
     const m = d.media, p = d.project, ch = state.channels.find((c) => c.id === cid) || {};
     const versions = (m.thumbs || []).slice().reverse();
     const cur = versions.find((v) => v.n === p.thumb_current);
     const curText = cur ? cur.text : (d.script?.thumbnail_text || "");
-    const layout = cur?.layout || ch.thumb_layout || "left";
     const ai = (m.thumb_ai || []).length > 0;
     const canEdit = !!m.video && !BUSY.has(p.status);
     return `
@@ -609,20 +664,22 @@ async function viewProject(cid, pid) {
       ${cur?.note ? `<p class="small" style="color:var(--gold);margin:-4px 0 12px">${esc(cur.note)}</p>` : ""}` : emptyState("film", "No thumbnail yet", "It is made right after the video is edited.")}
       <form class="card pad fade-up" id="thf" style="margin-top:16px">
         <h3>Design the thumbnail</h3>
-        <p class="muted small" style="margin:4px 0 16px">Describe what the picture should show, or only change the words. Every version is kept below, so you can always go back.</p>
+        <p class="muted small" style="margin:4px 0 16px">Say what the picture should show, write your words, and style them. Every version is kept below, so you can always go back.</p>
         <div class="form-grid">
           <label class="field full">Picture idea <span class="hint">optional · e.g. “a cracked piggy bank on a dark table, gold coins spilling out, red light”</span>
             <textarea class="textarea" name="idea" rows="3" maxlength="400" placeholder="Leave empty and TubePilot invents one from the topic and your channel's thumbnail style">${esc(cur?.idea || "")}</textarea></label>
-          <label class="field">Words on the thumbnail <span class="hint">2–4 big words work best</span><input class="input" name="text" maxlength="40" value="${esc(curText)}"></label>
-          <label class="field">Text position<select class="select" name="layout">${LAYOUT_NAMES.map(([v, l]) => `<option value="${v}" ${v === layout ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <label class="field">Picture from<select class="select" name="source">
             <option value="ai" ${ai ? "" : "disabled"}>AI picture (made from the idea)${ai ? "" : " · set up in Settings"}</option>
             <option value="footage">A frame from the video</option></select></label>
-          <label class="field">Text colour<input class="input" type="color" name="text_color" value="${esc(cur?.text_color || ch.thumb_text_color || "#FFFFFF")}" style="height:44px;padding:4px"></label>
+          <div></div>
+          <label class="field full">Words on the thumbnail <span class="hint">any length, new lines allowed · put *stars* around words to highlight them, e.g. “Why *gold* never dies”</span>
+            <textarea class="textarea" name="text" rows="2" maxlength="200">${esc(curText)}</textarea></label>
         </div>
+        <h3 style="margin:20px 0 12px">Text style</h3>
+        ${lookEditor(cur?.look || ch.thumb_look, cur?.look_words || "")}
         <div class="row" style="margin-top:18px">
           <button class="btn btn-primary" type="submit" id="thnew" ${canEdit ? "" : "disabled"}>${icon("spark")}Make a new picture</button>
-          <button class="btn btn-outline" type="button" id="thwords" ${canEdit && cur ? "" : "disabled"} title="Keep this picture, change only the words, position or colour">${icon("check")}Update words only</button>
+          <button class="btn btn-outline" type="button" id="thwords" ${canEdit && cur ? "" : "disabled"} title="Keep this picture, change only the words and their style">${icon("check")}Keep picture, update text</button>
           <span class="small muted" id="thmsg">${canEdit ? (ai ? "An AI picture takes about 10–60 seconds." : "") : "Available once the video is edited."}</span>
         </div>
       </form>
@@ -636,7 +693,7 @@ async function viewProject(cid, pid) {
     const f = $("#thf");
     if (!f) return;
     const go = async (btn, newPicture) => {
-      const body = { text: f.text.value, layout: f.layout.value, text_color: f.text_color.value, new_picture: newPicture };
+      const body = { text: f.text.value, look: readLook(f), look_words: f.lk_words.value.trim(), new_picture: newPicture };
       if (newPicture) { body.idea = f.idea.value.trim(); body.source = f.source.value; }
       busyBtn(btn, newPicture ? (body.source === "ai" ? "Painting the picture…" : "Picking a frame…") : "Updating…");
       $("#thmain")?.classList.add("working");
@@ -650,6 +707,7 @@ async function viewProject(cid, pid) {
     };
     const curSrc = (d.media.thumbs || []).find((v) => v.n === d.project.thumb_current)?.source;
     f.source.value = !(d.media.thumb_ai || []).length || curSrc === "footage" ? "footage" : "ai";
+    bindLookEditor(f);
     f.addEventListener("submit", (e) => { e.preventDefault(); go($("#thnew"), true); });
     $("#thwords").addEventListener("click", (e) => go(e.currentTarget, false));
     $$("[data-tv]").forEach((b) => b.addEventListener("click", async () => {
@@ -994,7 +1052,7 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_time: "18:00", short_times: ["09:00", "13:00", "21:00"], yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_time: "18:00", short_times: ["09:00", "13:00", "21:00"], yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -1025,8 +1083,8 @@ async function viewChannelEdit(cid) {
           <div class="form-grid">
             <label class="field full">Look and feel <span class="hint">in plain words</span><textarea class="textarea" name="thumb_style" rows="3" maxlength="600" placeholder="e.g. Dark moody background, one big glowing object in the middle (a coin, a chart, a banknote), red and gold colours, dramatic light, very simple">${esc(c.thumb_style || "")}</textarea></label>
             <label class="field">Picture from<select class="select" name="thumb_source">${opt([["auto", "AI picture when possible, else a video frame"], ["ai", "Always an AI picture"], ["footage", "Always a frame from the video"]], c.thumb_source || "auto")}</select></label>
-            <label class="field">Text position<select class="select" name="thumb_layout">${opt([["left", "Left"], ["right", "Right"], ["center", "Centre"], ["bottom", "Bottom"], ["none", "No text"]], c.thumb_layout || "left")}</select></label>
-            <label class="field">Text colour <span class="hint">the last line uses the accent colour</span><input class="input" type="color" name="thumb_text_color" value="${esc(c.thumb_text_color || "#FFFFFF")}" style="height:44px;padding:4px"></label>
+            <div></div>
+            <div class="full"><h3 style="margin:8px 0 12px;font-size:15px">Text style for every thumbnail</h3>${lookEditor(c.thumb_look, c.thumb_text_look)}</div>
           </div>
         </div>
         <label class="field full check-row"><input type="checkbox" name="subscribe_prompt" ${c.subscribe_prompt !== false ? "checked" : ""}> Show an animated subscribe button in videos <span class="hint">the voice never asks viewers to subscribe</span></label>
@@ -1061,6 +1119,7 @@ async function viewChannelEdit(cid) {
       <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button></div>
     </form>`;
   bindConnect(c);
+  bindLookEditor($("#chf"));
   $$('#chf input[name="day"]').forEach((x) => x.addEventListener("change", () => (x.parentElement.classList.toggle("chip-muted", !x.checked), x.parentElement.classList.toggle("chip-solid", x.checked))));
   $$("[data-pace]").forEach((b) => b.addEventListener("click", () => {
     const daily = b.dataset.pace === "daily", f = $("#chf");
@@ -1079,7 +1138,7 @@ async function viewChannelEdit(cid) {
       rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
       music_volume: +f.music_volume.value, subscribe_prompt: f.subscribe_prompt.checked,
-      thumb_style: f.thumb_style.value.trim(), thumb_source: f.thumb_source.value, thumb_layout: f.thumb_layout.value, thumb_text_color: f.thumb_text_color.value, description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
+      thumb_style: f.thumb_style.value.trim(), thumb_source: f.thumb_source.value, thumb_look: readLook(f), thumb_layout: readLook(f).position, thumb_text_color: readLook(f).text_color, thumb_text_look: f.lk_words.value.trim(), description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
       yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
       autopilot: f.autopilot.checked, auto_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "17:00",
       auto_publish: f.auto_publish.checked, post_time: f.post_time.value || "18:00",

@@ -444,3 +444,19 @@ label.check-row { border-top: 0; padding: 4px 0; font-size: 13px; font-weight: 5
 .thumb-v-tag { position: absolute; left: 6px; bottom: 6px; font-size: 11px; padding: 2px 7px; border-radius: 99px; background: rgba(0,0,0,.7); color: #fff; }
 .thumb-v.on .thumb-v-tag { background: var(--accent); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .thumb-main.working::after { animation: none; } }
+
+/* text look editor */
+.look-grid { display: grid; grid-template-columns: 150px 1fr; gap: 18px; margin-top: 12px; }
+.look-sub { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.pos-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; width: 132px; aspect-ratio: 16 / 9; padding: 6px; border-radius: 10px; background: var(--tile); border: 1px solid var(--border); margin-top: 6px; }
+.pos-grid button { border: 0; border-radius: 5px; background: transparent; cursor: pointer; display: grid; place-items: center; transition: background .15s ease; }
+.pos-grid button i { width: 60%; height: 4px; border-radius: 2px; background: var(--border-2); transition: background .15s ease; }
+.pos-grid button:hover { background: rgba(255,255,255,.05); }
+.pos-grid button.on { background: var(--accent-soft); }
+.pos-grid button.on i { background: var(--accent); }
+.thumb-ask { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.thumb-ask summary { cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; list-style: none; }
+.thumb-ask summary::-webkit-details-marker { display: none; }
+.thumb-ask summary svg { width: 16px; height: 16px; }
+.thumb-ask[open] summary { color: var(--text); }
+@media (max-width: 760px) { .look-grid { grid-template-columns: 1fr; } .look-sub { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

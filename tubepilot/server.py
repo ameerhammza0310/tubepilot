@@ -243,6 +243,14 @@ class NewProject(BaseModel):
     voice_mode: str | None = None
     make_shorts: bool = True
     idea_id: str | None = None
+    thumb_idea: str = ""       # what the thumbnail picture should show (optional)
+    thumb_text: str = ""       # the words on it (optional; the AI writes them otherwise)
+    thumb_look_words: str = ""  # how the words should look, in plain words (optional)
+
+
+def _clean_thumb_text(t: str) -> str:
+    lines = [" ".join(x.split()) for x in (t or "").replace("\r", "").split("\n")]
+    return "\n".join(x for x in lines if x)[:200]
 
 
 class ProjectPatch(BaseModel):
@@ -272,6 +280,11 @@ def create_project(body: NewProject, aid: str = Depends(account)):
     if body.voice_mode not in (None, "ai", "human"):
         raise HTTPException(400, "voice_mode must be ai or human")
     p = new_project(Settings.load(aid), ch, topic[:200], body.voice_mode)
+    req = {"idea": body.thumb_idea.strip()[:400], "text": _clean_thumb_text(body.thumb_text),
+           "look_words": body.thumb_look_words.strip()[:500]}
+    if any(req.values()):
+        p.data["thumb_request"] = req
+        p.save()
     if body.idea_id:
         store.update_idea(aid, ch.id, body.idea_id, status="used", project=p.data["id"])
     enqueue(p.dir, body.make_shorts)
@@ -432,6 +445,8 @@ def remove_project(channel: str, pid: str, aid: str = Depends(account)):
 
 
 class ThumbIn(BaseModel):
+    look: dict | None = None
+    look_words: str = ""
     text: str | None = None
     idea: str = ""
     layout: str | None = None
@@ -453,7 +468,7 @@ def make_thumb(channel: str, pid: str, body: ThumbIn, aid: str = Depends(account
     if worker.is_current(aid, channel, pid):
         raise HTTPException(409, "This video is being edited right now. Change the thumbnail when it is finished.")
     _no_active_publish(d)
-    text = None if body.text is None else " ".join(body.text.split()).upper()[:60]
+    text = None if body.text is None else _clean_thumb_text(body.text)
     if body.layout is not None and body.layout not in thumbnail.LAYOUTS:
         raise HTTPException(400, "Unknown text position")
     if body.source is not None and body.source not in thumbnail.SOURCES:
@@ -466,7 +481,8 @@ def make_thumb(channel: str, pid: str, body: ThumbIn, aid: str = Depends(account
     try:
         rec = thumbnail.remake(d, Settings.load(aid), _channel_or_404(aid, channel), text=text, idea=body.idea[:400],
                                layout=body.layout, source=body.source, text_color=body.text_color,
-                               new_picture=body.new_picture, from_version=body.from_version)
+                               new_picture=body.new_picture, from_version=body.from_version,
+                               look=body.look, look_words=body.look_words[:500])
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     finally:
@@ -479,6 +495,27 @@ def make_thumb(channel: str, pid: str, body: ThumbIn, aid: str = Depends(account
             sc["thumbnail_text"] = text
             sf.write_text(js.dumps(sc, indent=1, ensure_ascii=False), encoding="utf-8")
     return rec
+
+
+class LookIn(BaseModel):
+    words: str
+    base: dict | None = None
+
+
+@app.post("/api/thumbnail-look")
+def thumb_look(body: LookIn, aid: str = Depends(account)):
+    """Turn 'how the text should look' (plain words) into settings the screen can show and adjust."""
+    from . import thumbnail
+    from .llm import get_llm
+
+    llm = None
+    try:
+        llm = get_llm(Settings.load(aid))
+        if getattr(llm, "name", "") == "offline":
+            llm = None
+    except Exception:  # noqa: BLE001 - keyword reading is used instead
+        llm = None
+    return thumbnail.look_from_words(llm, body.words, body.base)
 
 
 @app.post("/api/projects/{channel}/{pid}/thumbnail/{n}")
