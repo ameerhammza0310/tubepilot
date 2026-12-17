@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -1015,6 +1015,65 @@ async def bad_value(_req: Request, exc: ValueError):
 
 # ------------------------------------------------------------------ web app
 app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
+
+
+# ------------------------------------------------------------------ public pages (Google asks for these)
+_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · TubePilot</title><style>body{{font:16px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#e8e8ea;background:#0e0f12}}
+h1{{font-size:28px}}h2{{font-size:19px;margin-top:28px}}a{{color:#ff7268}}footer{{margin-top:40px;color:#9a9aa3;font-size:14px}}</style></head>
+<body>{body}<footer><a href="/about">About</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms</a></footer></body></html>"""
+
+_ABOUT = """<h1>TubePilot</h1>
+<p>TubePilot is a private, self-hosted tool that helps one creator make videos for their own YouTube channel:
+it writes scripts, records an AI voice-over, edits the video with stock footage, makes a thumbnail and Shorts,
+and uploads them to the creator's own channel at the times the creator chooses.</p>
+<p>It is not a public service. Only the owner of this server can sign in.</p>
+<p><a href="/">Sign in</a></p>"""
+
+_PRIVACY = """<h1>Privacy policy</h1>
+<p>Last updated: 17 December 2026.</p>
+<p>TubePilot is a private tool run by the owner of this website for their own YouTube channel.</p>
+<h2>What Google data TubePilot uses</h2>
+<p>When the owner connects a YouTube channel, TubePilot asks Google for permission to:</p>
+<ul><li><b>Upload videos</b> (youtube.upload) to the connected channel, when the owner approves them or turns on automatic posting;</li>
+<li><b>Read the channel's public details and video statistics</b> (youtube.readonly), such as views, likes and comments counts;</li>
+<li><b>Read YouTube Analytics reports</b> (yt-analytics.readonly), such as watch time and how much of each video people watch.</li></ul>
+<h2>How the data is used</h2>
+<p>The data is used only to publish the owner's videos and to show the owner how their videos perform, so the tool can suggest
+better topics. It is stored only on this server. It is never sold, never shared with anyone, and never used for advertising.</p>
+<p>TubePilot's use and transfer of information received from Google APIs adheres to the
+<a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+including the Limited Use requirements. TubePilot uses YouTube API Services; see the
+<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the
+<a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+<h2>Other services</h2>
+<p>Video scripts and thumbnail picture descriptions may be sent to AI services (such as Google Gemini, Groq, Cloudflare or Pollinations)
+to write text and make pictures. No Google account data is sent to them.</p>
+<h2>Removing access and data</h2>
+<p>Access can be removed at any time in TubePilot (Disconnect) or at
+<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Disconnecting deletes the stored
+access token. Video statistics kept by TubePilot are deleted when the channel or the account is deleted from TubePilot.</p>
+<h2>Contact</h2>
+<p>Questions: use the support email shown on the Google sign-in screen for this app.</p>"""
+
+_TERMS = """<h1>Terms of service</h1>
+<p>TubePilot is a private tool for its owner. By using it you agree to follow the
+<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. The tool is provided as is, without any warranty.</p>"""
+
+
+@app.get("/about", include_in_schema=False)
+def about_page():
+    return HTMLResponse(_PAGE.format(title="About", body=_ABOUT))
+
+
+@app.get("/privacy", include_in_schema=False)
+def privacy_page():
+    return HTMLResponse(_PAGE.format(title="Privacy policy", body=_PRIVACY))
+
+
+@app.get("/terms", include_in_schema=False)
+def terms_page():
+    return HTMLResponse(_PAGE.format(title="Terms", body=_TERMS))
 
 
 @app.get("/{full_path:path}", include_in_schema=False)
