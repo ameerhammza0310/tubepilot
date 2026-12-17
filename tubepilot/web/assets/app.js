@@ -649,7 +649,7 @@ async function viewProject(cid, pid) {
     return "";
   };
 
-  const SRC_NAMES = { ai: "AI picture", footage: "Video frame" };
+  const SRC_NAMES = { ai: "AI picture", footage: "Video frame", upload: "Your upload" };
   const thumbTab = () => {
     const m = d.media, p = d.project, ch = state.channels.find((c) => c.id === cid) || {};
     const versions = (m.thumbs || []).slice().reverse();
@@ -662,7 +662,37 @@ async function viewProject(cid, pid) {
       <div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.thumbnail))}">${icon("download")}Download thumbnail</a>
         ${cur ? `<span class="small muted">${esc(SRC_NAMES[cur.source] || "Picture")}${cur.provider ? ` · ${esc(cur.provider)}` : ""}${cur.idea ? ` · “${esc(cur.idea.slice(0, 80))}”` : ""}</span>` : ""}</div>
       ${cur?.note ? `<p class="small" style="color:var(--gold);margin:-4px 0 12px">${esc(cur.note)}</p>` : ""}` : emptyState("film", "No thumbnail yet", "It is made right after the video is edited.")}
-      <form class="card pad fade-up" id="thf" style="margin-top:16px">
+      <div class="card pad fade-up chat-thumb" id="thchat" style="margin-top:16px">
+        <h3>Make it with Gemini or ChatGPT <span class="chip chip-gold" style="vertical-align:middle">best looking · free</span></h3>
+        <p class="muted small" style="margin:4px 0 16px">TubePilot writes the prompt: your channel's fixed thumbnail style + this video's topic + your words + the YouTube size (1280×720). You paste it into Gemini or ChatGPT, download the picture, and upload it here.</p>
+        <div class="chat-steps">
+          <div class="chat-step"><span class="chat-n">1</span><div class="grow">
+            <label class="field">Words on the thumbnail <span class="hint">put *stars* around a word to highlight it</span>
+              <textarea class="textarea" name="ctext" rows="2" maxlength="200">${esc(curText)}</textarea></label>
+            <label class="field" style="margin-top:10px">Picture idea <span class="hint">optional · leave empty and TubePilot suggests one</span>
+              <textarea class="textarea" name="cidea" rows="2" maxlength="400" placeholder="e.g. a cracked piggy bank on a dark table, gold coins spilling out"></textarea></label>
+            <div class="row" style="margin-top:12px"><button class="btn btn-primary" type="button" id="cgo">${icon("spark")}Write my prompt</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="cnew" title="Suggest a different picture">${icon("refresh")}Another picture idea</button></div>
+            <div id="cout" style="display:none;margin-top:12px">
+              <textarea class="textarea code" id="cprompt" rows="12" readonly></textarea>
+              <div class="row" style="margin-top:10px"><button class="btn btn-primary" type="button" id="ccopy">${icon("copy")}Copy prompt</button></div>
+            </div>
+          </div></div>
+          <div class="chat-step"><span class="chat-n">2</span><div class="grow">
+            <p class="small" style="margin:0 0 10px">Open one, paste the prompt, send it, then download the picture it makes.</p>
+            <div class="row"><a class="btn btn-outline" href="https://gemini.google.com/app" target="_blank" rel="noopener">Open Gemini</a>
+              <a class="btn btn-outline" href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a></div>
+            <p class="hint small muted" style="margin-top:8px">Not happy? Tell it there, e.g. “make the words bigger” or “use a darker background”.</p>
+          </div></div>
+          <div class="chat-step"><span class="chat-n">3</span><div class="grow">
+            <p class="small" style="margin:0 0 10px">Upload the picture. It is fitted to 1280×720 and used as this video's thumbnail.</p>
+            <div class="row"><input type="file" id="cfile" accept="image/png,image/jpeg,image/webp" class="input" style="max-width:320px">
+              <button class="btn btn-primary" type="button" id="cup" disabled>${icon("check")}Use this thumbnail</button></div>
+          </div></div>
+        </div>
+      </div>
+      <details class="pub-more fade-up" style="margin-top:16px" ${cur && cur.source !== "upload" && !ai ? "" : ""}><summary><h3 style="display:inline">Or let TubePilot make it automatically</h3> <span class="muted small">picture + words placed by TubePilot</span></summary>
+      <form class="card pad" id="thf" style="margin-top:12px">
         <h3>Design the thumbnail</h3>
         <p class="muted small" style="margin:4px 0 16px">Say what the picture should show, write your words, and style them. Every version is kept below, so you can always go back.</p>
         <div class="form-grid">
@@ -679,17 +709,53 @@ async function viewProject(cid, pid) {
         ${lookEditor(cur?.look || ch.thumb_look, cur?.look_words || "")}
         <div class="row" style="margin-top:18px">
           <button class="btn btn-primary" type="submit" id="thnew" ${canEdit ? "" : "disabled"}>${icon("spark")}Make a new picture</button>
-          <button class="btn btn-outline" type="button" id="thwords" ${canEdit && cur ? "" : "disabled"} title="Keep this picture, change only the words and their style">${icon("check")}Keep picture, update text</button>
+          <button class="btn btn-outline" type="button" id="thwords" ${canEdit && cur && cur.source !== "upload" ? "" : "disabled"} title="Keep this picture, change only the words and their style">${icon("check")}Keep picture, update text</button>
           <span class="small muted" id="thmsg">${canEdit ? (ai ? "An AI picture takes about 10–60 seconds." : "") : "Available once the video is edited."}</span>
         </div>
-      </form>
+      </form></details>
       ${versions.length > 1 ? `<div class="fade-up" style="margin-top:20px"><h3 style="margin-bottom:10px">Versions <span class="count">${versions.length}</span></h3>
         <div class="thumb-grid">${versions.map((v) => `<button type="button" class="thumb-v ${v.n === p.thumb_current ? "on" : ""}" data-tv="${v.n}" title="${esc((SRC_NAMES[v.source] || "") + (v.idea ? ": " + v.idea : ""))}">
           <img src="${esc(v.url)}" alt="Version ${v.n}" loading="lazy"><span class="thumb-v-tag">${v.n === p.thumb_current ? "In use" : esc(SRC_NAMES[v.source] || "")}</span></button>`).join("")}</div>
         <p class="hint small muted" style="margin-top:8px">Click a version to use it. The one “In use” is what gets published.</p></div>` : ""}`;
   };
 
+  function bindChatThumb() {
+    const box = $("#thchat");
+    if (!box) return;
+    const ask = async (btn, newIdea) => {
+      busyBtn(btn, "Writing…");
+      try {
+        const r = await api(`/api/projects/${cid}/${pid}/thumbnail/prompt`, { method: "POST",
+          body: { text: box.querySelector("[name=ctext]").value, idea: box.querySelector("[name=cidea]").value.trim(), new_idea: newIdea } });
+        $("#cprompt").value = r.prompt; $("#cout").style.display = "block";
+        if (!box.querySelector("[name=cidea]").value.trim() || newIdea) box.querySelector("[name=cidea]").placeholder = "Suggested: " + r.idea;
+      } catch (x) { toast(x.message, true); }
+      idleBtn(btn);
+    };
+    $("#cgo").addEventListener("click", (e) => ask(e.currentTarget, false));
+    $("#cnew").addEventListener("click", (e) => { box.querySelector("[name=cidea]").value = ""; ask(e.currentTarget, true); });
+    $("#ccopy").addEventListener("click", async () => {
+      const t = $("#cprompt");
+      try { await navigator.clipboard.writeText(t.value); } catch { t.select(); document.execCommand("copy"); }
+      toast("Prompt copied. Paste it into Gemini or ChatGPT.");
+    });
+    $("#cfile").addEventListener("change", () => { $("#cup").disabled = !$("#cfile").files.length; });
+    $("#cup").addEventListener("click", async (e) => {
+      const btn = e.currentTarget, fd = new FormData();
+      fd.append("file", $("#cfile").files[0]);
+      busyBtn(btn, "Uploading…");
+      try {
+        const r = await api(`/api/projects/${cid}/${pid}/thumbnail/upload`, { method: "POST", body: fd });
+        d = await api(`/api/projects/${cid}/${pid}`);
+        if (!live()) return;
+        draw(); enter($("#tabbody"));
+        toast(r.note || "Thumbnail added and in use.", !!r.note);
+      } catch (x) { toast(x.message, true); idleBtn(btn); }
+    });
+  }
+
   function bindThumb() {
+    bindChatThumb();
     const f = $("#thf");
     if (!f) return;
     const go = async (btn, newPicture) => {
@@ -1109,7 +1175,7 @@ async function viewChannelEdit(cid) {
         <div class="full card pad" style="background:var(--tile);box-shadow:none">
           <h3>Thumbnail style</h3><p class="muted small" style="margin:4px 0 14px">How every thumbnail of this channel should look. You can still change any single thumbnail on its video page, with your own idea.</p>
           <div class="form-grid">
-            <label class="field full">Look and feel <span class="hint">in plain words</span><textarea class="textarea" name="thumb_style" rows="3" maxlength="600" placeholder="e.g. Dark moody background, one big glowing object in the middle (a coin, a chart, a banknote), red and gold colours, dramatic light, very simple">${esc(c.thumb_style || "")}</textarea></label>
+            <label class="field full">Look and feel <span class="hint">your fixed style, written into every thumbnail prompt for Gemini / ChatGPT, so all thumbnails match</span><textarea class="textarea" name="thumb_style" rows="3" maxlength="600" placeholder="e.g. Dark moody background, one big glowing object in the middle (a coin, a chart, a banknote), red and gold colours, dramatic light, very simple">${esc(c.thumb_style || "")}</textarea></label>
             <label class="field">Picture from<select class="select" name="thumb_source">${opt([["auto", "AI picture when possible, else a video frame"], ["ai", "Always an AI picture"], ["footage", "Always a frame from the video"]], c.thumb_source || "auto")}</select></label>
             <label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="thumb_ai_words" ${c.thumb_ai_words !== false ? "checked" : ""}> With Gemini pictures, Gemini writes the words too (best looking)</label>
             <div class="full"><h3 style="margin:8px 0 12px;font-size:15px">Text style for every thumbnail</h3>${lookEditor(c.thumb_look, c.thumb_text_look)}</div>

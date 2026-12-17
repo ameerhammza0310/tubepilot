@@ -148,7 +148,9 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             # a video frame is picked again because the video changed.
             cur = next((v for v in project.data.get("thumbs", []) if v["n"] == project.data.get("thumb_current")), None)
             req = project.data.get("thumb_request") or {}
-            if cur:  # edited again: keep the words, look and (AI) picture chosen for this video
+            if cur and cur.get("source") == "upload":  # the person's own finished thumbnail: keep it
+                thumbnail.use_version(d, cur["n"])
+            elif cur:  # edited again: keep the words, look and (AI) picture chosen for this video
                 thumbnail.remake(d, settings, channel, text=cur.get("text") or script.thumbnail_text,
                                  new_picture=cur.get("source") != "ai", idea=cur.get("idea", ""))
             else:  # first time: the person's own idea, words and look (from New video), else the channel's

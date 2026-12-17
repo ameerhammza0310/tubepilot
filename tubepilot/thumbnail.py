@@ -437,6 +437,106 @@ Reply with JSON only: {{"prompt": "..."}}""", temperature=0.9)
     return f"{subject}. {style + '. ' if style else ''}{_space(layout)} {base_rules}"[:1500]
 
 
+# ------------------------------------------------------------------ prompt for Gemini / ChatGPT (by hand)
+DEFAULT_STYLE = ("Bold, simple, high-contrast YouTube thumbnail like the top finance and education channels: one big "
+                 "clear subject, dramatic cinematic lighting, saturated colours, dark uncluttered background.")
+
+
+def scene_idea(llm, topic: str, title: str, niche: str, style: str) -> str:
+    """One concrete picture idea for the topic (AI writer when available)."""
+    if llm is not None:
+        try:
+            out = llm.complete_json(f"""Suggest ONE picture for a YouTube thumbnail.
+VIDEO TITLE: {title}
+TOPIC: {topic}
+CHANNEL NICHE: {niche}
+CHANNEL STYLE: {style or DEFAULT_STYLE}
+The picture must make the topic obvious at a glance and create curiosity: one striking, concrete visual (objects,
+places, symbols, a dramatic situation; people only as anonymous fictional faces with strong emotion). 1-2 sentences,
+no text in the picture. Reply with JSON only: {{"picture": "..."}}""", temperature=0.9)
+            p = str(out.get("picture", "")).strip() if isinstance(out, dict) else ""
+            if len(p) > 15:
+                return p[:400]
+        except Exception as e:  # noqa: BLE001 - a plain description is used instead
+            log.warning("Thumbnail picture idea from the AI failed: %s", e)
+    return f"A striking, simple visual that makes this obvious at a glance: {title or topic}."
+
+
+def _colour_name(hexc: str) -> str:
+    """'#FFD400' -> 'yellow (#FFD400)': AI chats follow colour names better than codes."""
+    r, g, b = hex_to_rgb(hexc)
+    names = {"white": "#FFFFFF", "black": "#111111", "yellow": "#FFD400", "gold": "#F5B700", "red": "#FF2D2D",
+             "orange": "#FF7A00", "green": "#22C55E", "blue": "#2F80FF", "cyan": "#22D3EE", "pink": "#FF4FA3",
+             "purple": "#9B5CFF", "grey": "#B0B0B0"}
+    best = min(names, key=lambda n: sum((a - c) ** 2 for a, c in zip((r, g, b), hex_to_rgb(names[n]))))
+    return f"{best} ({hexc.upper()})"
+
+
+def chat_prompt(ch, *, topic: str, title: str, text: str, idea: str = "", look: dict | None = None) -> str:
+    """A ready-to-paste prompt for Gemini (Nano Banana) or ChatGPT that makes the whole thumbnail.
+
+    The channel's style (look and feel + text style) is the same in every prompt, so thumbnails stay consistent."""
+    L = normalize_look(look, channel_look(ch))
+    lines = _parse(text, L["case"])
+    out = ["Create a YouTube thumbnail image.", "",
+           "SIZE: 1280 x 720 pixels, 16:9 landscape (wide, horizontal). Fill the whole frame edge to edge, no borders. "
+           "Keep the words and the main subject away from the very top and bottom edges.", "",
+           f"VIDEO: {title or topic}"]
+    if topic and topic != title:
+        out.append(f"TOPIC: {topic}")
+    out += [f"PICTURE: {idea.strip() or 'a striking, simple visual that makes the topic obvious at a glance.'}", ""]
+    if lines and L["position"] != "none":
+        shown = " / ".join(" ".join(w for w, _ in ln) for ln in lines)
+        hot = [w for ln in lines for w, h in ln if h]
+        out.append(f'TEXT ON THE THUMBNAIL (spell exactly like this, "/" = new line): "{shown}"')
+        out.append(f"- {_PLACE_WORDS.get(L['position'], 'on the left side').capitalize()}, very big, readable on a small phone screen")
+        out.append(f"- Font: {_FONT_WORDS[L['font']]}, {_EFFECT_WORDS[L['effect']]}" +
+                   (f" (boxes in {_colour_name(L['box_color'])})" if L["effect"] == "box" else ""))
+        out.append(f"- Colours: words in {_colour_name(L['text_color'])}; " +
+                   (f"highlight {', '.join(chr(34) + w + chr(34) for w in hot)} in {_colour_name(L['accent_color'])}" if hot
+                    else f"the most important word in {_colour_name(L['accent_color'])}"))
+        if L["tilt"]:
+            out.append("- Tilt the text block slightly")
+        if ch.thumb_text_look.strip():
+            out.append(f"- Text style notes: {ch.thumb_text_look.strip()}")
+    else:
+        out.append("TEXT: none. Do not write any words on the picture.")
+    out += ["", "CHANNEL STYLE (the same on every thumbnail of this channel, follow it exactly):",
+            (ch.thumb_style or "").strip() or DEFAULT_STYLE, "",
+            "RULES: one clear focal subject; strong contrast; nothing else written anywhere (no extra words, numbers, "
+            "captions, logos, brand names, watermarks or signatures); no real or famous people; no YouTube buttons or "
+            "play icons; no frame or border."]
+    return "\n".join(out)
+
+
+def add_upload(d: Path, data: bytes, note: str = "") -> dict:
+    """Use a finished thumbnail made elsewhere (Gemini, ChatGPT, Canva...): fitted to 1280x720, kept as a version."""
+    from .pipeline import Project
+
+    try:
+        img = Image.open(BytesIO(data))
+        img.load()
+    except Exception:  # noqa: BLE001
+        raise ValueError("That file is not a picture TubePilot can read (use JPG, PNG or WEBP)") from None
+    if img.width < 320 or img.height < 180:
+        raise ValueError("That picture is too small (at least 1280 x 720 is best)")
+    from .imagegen import cover
+
+    ratio = img.width / img.height
+    img = cover(img.convert("RGB"), SIZE)
+    pr = Project(d)
+    versions = pr.data.setdefault("thumbs", [])
+    _versions_dir(d)
+    n = (max((v["n"] for v in versions), default=0)) + 1
+    rec = {"n": n, "file": f"thumbs/t_{n}.jpg", "bg": f"thumbs/bg_{n}.jpg", "text": "", "source": "upload",
+           "provider": "", "prompt": "", "idea": note.strip()[:400], "words_in_picture": True,
+           "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if abs(ratio - 16 / 9) > 0.05:
+        rec["note"] = "Your picture was not 16:9, so its edges were trimmed to fit 1280 x 720"
+    img.save(d / rec["bg"], "JPEG", quality=92)
+    return _finish(d, pr, versions, rec, img)
+
+
 # ------------------------------------------------------------------ versions
 def _versions_dir(d: Path) -> Path:
     v = d / "thumbs"

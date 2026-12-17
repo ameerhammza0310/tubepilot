@@ -533,6 +533,64 @@ def make_thumb(channel: str, pid: str, body: ThumbIn, aid: str = Depends(account
     return rec
 
 
+class PromptIn(BaseModel):
+    text: str | None = None
+    idea: str = ""
+    look: dict | None = None
+    new_idea: bool = False
+
+
+@app.post("/api/projects/{channel}/{pid}/thumbnail/prompt")
+def thumb_prompt(channel: str, pid: str, body: PromptIn, aid: str = Depends(account)):
+    """A ready-to-paste prompt for Gemini / ChatGPT: the channel's fixed style + this video's topic and words."""
+    import json as js
+
+    from . import thumbnail
+
+    d = _dir(aid, channel, pid)
+    ch = _channel_or_404(aid, channel)
+    data = store.read_project(d) or {}
+    script = js.loads((d / "script.json").read_text(encoding="utf-8")) if (d / "script.json").exists() else {}
+    topic, title = data.get("topic", script.get("topic", "")), data.get("title", script.get("title", ""))
+    text = _clean_thumb_text(body.text) if body.text is not None else script.get("thumbnail_text", "")
+    idea = body.idea.strip()[:400]
+    if not idea:
+        idea = data.get("thumb_chat_idea", "") if not body.new_idea else ""
+        if not idea:
+            llm = None
+            try:
+                from .llm import get_llm
+
+                llm = get_llm(Settings.load(aid))
+                llm = None if getattr(llm, "name", "") == "offline" else llm
+            except Exception:  # noqa: BLE001
+                llm = None
+            idea = thumbnail.scene_idea(llm, topic, title, ch.niche, ch.thumb_style)
+            pr = __import__("tubepilot.pipeline", fromlist=["Project"]).Project(d)
+            pr.data["thumb_chat_idea"] = idea
+            pr.save()
+    return {"prompt": thumbnail.chat_prompt(ch, topic=topic, title=title, text=text, idea=idea, look=body.look),
+            "idea": idea}
+
+
+@app.post("/api/projects/{channel}/{pid}/thumbnail/upload")
+async def thumb_upload(channel: str, pid: str, file: UploadFile = File(...), aid: str = Depends(account)):
+    """Use a thumbnail made in Gemini, ChatGPT, Canva...: it becomes a new version and is used right away."""
+    from . import thumbnail
+
+    d = _dir(aid, channel, pid)
+    if worker.is_current(aid, channel, pid):
+        raise HTTPException(409, "This video is being edited right now. Add the thumbnail when it is finished.")
+    _no_active_publish(d)
+    data = await file.read((15 << 20) + 1)
+    if len(data) > 15 << 20:
+        raise HTTPException(413, "Picture too large (15 MB max)")
+    try:
+        return thumbnail.add_upload(d, data, note="uploaded")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
 class LookIn(BaseModel):
     words: str
     base: dict | None = None

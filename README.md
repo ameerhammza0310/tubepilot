@@ -72,6 +72,12 @@ yourself, then press *Make a new picture*, or *Keep picture, update text*. The N
 the idea, words and look up front.
 Every version is kept; click one to use it.
 
+**Make it with Gemini or ChatGPT** (best looking, free): on the Thumbnail tab press *Write my prompt*.
+TubePilot writes one prompt from your channel's fixed style (Channels → Thumbnail style), the video's
+topic, your words and text style, and the YouTube size (1280×720). Copy it into Gemini or ChatGPT,
+download the picture, and upload it: it is fitted to 1280×720 and kept as a version (and kept when
+the video is edited again).
+
 **Gemini pictures** (best quality): with *Picture service* on auto or Gemini, TubePilot asks Gemini
 first, using your Gemini key. Gemini can also write the words into the picture itself (tick
 *Gemini writes the words*), and changing only the words then asks Gemini to edit its own picture.

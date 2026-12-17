@@ -471,3 +471,9 @@ label.check-row { border-top: 0; padding: 4px 0; font-size: 13px; font-weight: 5
 .pub-more summary::-webkit-details-marker { display: none; }
 .pub-more summary::before { content: "▸ "; color: var(--muted); }
 .pub-more[open] summary::before { content: "▾ "; }
+
+.chat-steps { display: grid; gap: 14px; }
+.chat-step { display: flex; gap: 14px; align-items: flex-start; padding: 14px; border-radius: 14px; background: var(--tile); }
+.chat-n { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+  background: var(--accent); color: #fff; font-size: 14px; }
+#cprompt { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; }
