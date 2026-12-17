@@ -5,6 +5,7 @@ The first visit asks you to create a password. Everything else needs that login.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import logging
@@ -357,6 +358,8 @@ def patch_project(channel: str, pid: str, body: ProjectPatch, aid: str = Depends
     was = pr.data.get("review")
     for k, val in body.model_dump(exclude_none=True).items():
         pr.data[k] = [t.strip() for t in val if t.strip()][:30] if k == "tags" else val
+    if body.review is not None and body.review != was:
+        pr.data["reviewed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     pr.save()
     out = _summary(pr.data)
     if body.review == "approved" and was != "approved" and pr.data.get("status") == "ready":
@@ -904,6 +907,16 @@ def put_settings(body: dict, request: Request, aid: str = Depends(account)):
         acc["timezone"] = tz
     if "youtube_audited" in body:
         acc["youtube_audited"] = bool(body["youtube_audited"])
+    if "keep_days" in body:
+        from . import housekeeping
+
+        try:
+            kd = int(body["keep_days"])
+        except (TypeError, ValueError):
+            kd = -1
+        if kd not in housekeeping.KEEP_CHOICES:
+            raise HTTPException(400, "Unknown number of days")
+        acc["keep_days"] = kd
     write_account(aid, acc)
     return get_settings(request, aid)
 
@@ -944,6 +957,22 @@ def test_ai(aid: str = Depends(account)):
         return {"ok": "ready" in reply.lower(), "message": f"{llm.name} answered: {reply.strip()[:60]}"}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "message": str(e)[:300]}
+
+
+@app.get("/api/storage")
+def storage(aid: str = Depends(account)):
+    from . import housekeeping
+
+    return housekeeping.usage(aid)
+
+
+@app.post("/api/storage/clean")
+def storage_clean(aid: str = Depends(account)):
+    """Clean up now: edit pieces, posted videos past the keep time, rejected videos, the stock cache."""
+    from . import housekeeping
+
+    r = housekeeping.run(busy=worker.current)
+    return {**housekeeping.usage(aid), "freed_mb": r["freed_mb"], "cleaned": len(r["cleaned"])}
 
 
 @app.post("/api/system/test-picture")

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import analytics, autopost, learn, publish, store
+from . import analytics, autopost, housekeeping, learn, publish, store
 from .config import Settings, list_accounts
 from .pipeline import Project, new_project, run_project
 from .tts import VoiceUnavailable
@@ -95,6 +95,10 @@ class Worker:
                     autopilot_tick()
                 except Exception:  # noqa: BLE001
                     log.exception("Autopilot check failed")
+                try:
+                    housekeeping.tick(busy=self.current)
+                except Exception:  # noqa: BLE001
+                    log.exception("Housekeeping failed")
                 for job in (analytics.refresh_all, learn.learn_all):
                     try:
                         job()
@@ -114,7 +118,12 @@ class Worker:
                 pr = Project(d)
                 pr.data.pop("voice_retries", None)
                 pr.data.pop("not_before", None)
+                pr.data.pop("cleaned", None)  # edited again: the files exist again
                 pr.save()
+                try:
+                    housekeeping.tidy_work(d)  # the edit pieces are not needed any more
+                except Exception:  # noqa: BLE001
+                    log.exception("Tidying %s failed", d.name)
                 try:
                     autopost.after_render(aid, d)
                     self._pub_wake.set()
@@ -184,6 +193,14 @@ def autopilot_tick(now: datetime | None = None) -> list[str]:
             if state.get(ch.id, {}).get("last_date") == today:
                 continue
             entry = {"last_date": today, "at": local.isoformat(timespec="minutes")}
+            if housekeeping.free_gb() < housekeeping.STOP_FREE_GB:
+                housekeeping.run()  # free what can be freed first
+                if housekeeping.free_gb() < housekeeping.STOP_FREE_GB:
+                    entry["note"] = (f"Skipped: the server has less than {housekeeping.STOP_FREE_GB} GB free. "
+                                     "Delete old videos or shorten Settings -> Storage.")
+                    state[ch.id] = entry
+                    store.write_autopilot(aid, state)
+                    continue
             if ch.auto_publish and autopost.backlog_days(aid, ch, settings) >= autopost.BACKLOG_DAYS:
                 entry["note"] = f"Skipped: {autopost.BACKLOG_DAYS} days of videos are already waiting to be posted."
                 state[ch.id] = entry

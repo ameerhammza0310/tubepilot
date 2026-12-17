@@ -570,6 +570,7 @@ async function viewProject(cid, pid) {
         <h1 style="font-size:clamp(24px,3.2vw,34px)">${esc(p.title || p.topic)}</h1></div>
       </div>
       ${busy ? `<div style="margin-bottom:20px">${progressCard(p)}</div>` : ""}
+      ${p.cleaned ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>Video files deleted to save space</strong><span class="small">${p.cleaned.reason === "rejected" ? "This video was rejected" : "Everything was posted"}, so its big files were removed on ${esc(new Date(p.cleaned.at).toLocaleDateString())} (${p.cleaned.freed_mb} MB). The title, script, thumbnail, links and stats stay. Use “Edit again from scratch” to make the files again.</span></div></div>` : ""}
       ${p.status === "failed" ? `<div class="banner fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>This render failed</strong><span class="small">${esc(p.detail || "")}</span></div><button class="btn btn-primary btn-sm" id="retry">${icon("refresh")}Try again</button></div>` : ""}
       ${p.status === "needs_voice" ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("mic")}<div><strong>Your turn: record the voice-over</strong><span class="small">Record each scene below (or upload files). When every scene has a tick, press “Continue”.</span></div></div>` : ""}
       <div class="split">
@@ -1284,7 +1285,7 @@ function bindConnect(c) {
 
 // ---------------------------------------------------------------- Settings
 async function viewSettings() {
-  const [s, sys] = await Promise.all([api("/api/settings"), api("/api/system")]);
+  const [s, sys, st] = await Promise.all([api("/api/settings"), api("/api/system"), api("/api/storage").catch(() => null)]);
   const K = [
     ["GEMINI_API_KEY", "Gemini (AI writer)", "https://aistudio.google.com/apikey", true],
     ["PIXABAY_API_KEY", "Pixabay (stock footage)", "https://pixabay.com/api/docs/", true],
@@ -1331,6 +1332,14 @@ async function viewSettings() {
           </div>
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save publishing settings</button></div>
         </form>
+        ${st ? `<form class="card pad fade-up" id="stf">
+          <h3>Storage</h3><p class="muted small" style="margin:4px 0 14px">Videos live on your server until they are posted. After that YouTube keeps them, so TubePilot deletes the big video files by itself (title, script, thumbnail, links and stats stay). Edit pieces are deleted right after each edit, and old stock clips are trimmed.</p>
+          ${st.low ? `<div class="banner gold" style="margin-bottom:14px">${icon("info")}<div class="small">The server is low on space (${st.free_gb} GB free).${st.stopped ? " Autopilot is paused until space is freed." : " TubePilot is deleting posted videos right away."}</div></div>` : ""}
+          <div class="store-bar"><span style="width:${Math.min(100, Math.round(100 * (1 - st.free_gb / Math.max(1, st.total_gb))))}%"></span></div>
+          <p class="small" style="margin:8px 0 14px"><strong>${st.free_gb} GB free</strong> of ${st.total_gb} GB · your videos ${st.videos_gb} GB · stock clips ${st.stock_gb} GB</p>
+          <div class="row" style="flex-wrap:nowrap"><label class="field grow">Delete video files after posting<select class="select" name="keep_days">${st.choices.map((n) => `<option value="${n}" ${n === st.keep_days ? "selected" : ""}>${n === 0 ? "Never (keep everything)" : n === 1 ? "1 day after all posts are up" : `${n} days after all posts are up`}</option>`).join("")}</select></label></div>
+          <div class="row" style="margin-top:14px"><button class="btn btn-outline" type="submit">Save</button><button class="btn btn-ghost" type="button" id="cleannow">${icon("trash")}Clean up now</button><span class="small muted" id="cleanres"></span></div>
+        </form>` : ""}
         <form class="card pad fade-up" id="tzf">
           <h3>Timezone</h3><p class="muted small" style="margin:4px 0 14px">Autopilot times use this timezone.</p>
           <div class="row" style="flex-wrap:nowrap"><input class="input" name="tz" list="tzlist" value="${esc(s.timezone)}">
@@ -1380,6 +1389,16 @@ async function viewSettings() {
       const im = $("#testpicimg"); if (r.image) { im.src = r.image; im.style.display = "block"; } else im.style.display = "none";
     } catch (x) { $("#testpicres").textContent = x.message; }
     b.disabled = false;
+  });
+  $("#stf")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try { await api("/api/settings", { method: "PUT", body: { keep_days: Number(e.target.keep_days.value) } }); toast("Storage setting saved."); } catch (x) { toast(x.message, true); }
+  });
+  $("#cleannow")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget; busyBtn(b, "Cleaning…");
+    try { const r = await api("/api/storage/clean", { method: "POST" }); $("#cleanres").textContent = `Freed ${r.freed_mb} MB. ${r.free_gb} GB free now.`; }
+    catch (x) { toast(x.message, true); }
+    idleBtn(b);
   });
   $("#imgf").addEventListener("submit", async (e) => {
     e.preventDefault();

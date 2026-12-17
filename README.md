@@ -248,3 +248,12 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 | `tubepilot/publish.py` | connected accounts per channel, publish queue, temporary links for Instagram |
 | `tubepilot/web/` | the dashboard interface (plain HTML/CSS/JS, no build step) |
 | `deploy/` | server installer (`setup.sh`) and updater (`update.sh`) |
+
+## Storage (automatic clean-up)
+
+Videos are kept on the server only as long as they are needed. TubePilot cleans up by itself, once an hour:
+edit pieces are deleted right after each edit; a video's big files (video, preview, Shorts) are deleted a
+set number of days after the video **and all its Shorts** are posted (Settings → Storage: 1, 3, 7, 14 or
+30 days, or never; default 7). Rejected videos go the same way. The title, script, thumbnail, YouTube
+links and stats stay, so analytics and learning keep working. The stock footage cache is kept under 8 GB.
+When free space drops under 8 GB, posted videos are cleaned at once; under 3 GB autopilot pauses.
