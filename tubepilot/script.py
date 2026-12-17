@@ -168,7 +168,10 @@ Requirements:
   A Short's first scene must open with tension (a negative or surprising line) and the range must end on a payoff.
   "hook": 2-5 word on-screen text for the first seconds of the Short. Title under 60 characters, may include one #hashtag.
 - title: under 70 characters, curiosity-driven but honest; it should echo the hook's tension.
-- thumbnail_text: 2-4 words, ALL CAPS, different from the title, emotional (e.g. "IT'S A TRAP", "NOBODY NOTICED").
+- thumbnail_text: 3-6 words, ALL CAPS. It MUST name the main subject of the video (e.g. MONEY, GOLD, INFLATION) so a
+  viewer knows at a glance what the video is about, plus a hook from THIS script (its surprising fact, question or
+  twist). Different from the title. Put *stars* around the one most important word. Good: "WHY *MONEY* EXISTS",
+  "MONEY STARTED AS *DEBT*". Bad: "IT'S A TRAP" (says nothing about the topic).
 - description: 2 short paragraphs + 3-5 hashtags. Do not include links.
 - tags: 10-15 search tags.
 
@@ -190,8 +193,91 @@ def write_script(topic: str, ch: Channel, llm: LLM, learned: list[str] | None = 
     data = llm.complete_json(_prompt(topic, ch, outline, learned), system=SYSTEM, temperature=0.85)
     script = _parse(topic, data)
     script.outline = outline if isinstance(outline, dict) else {}
+    try:
+        better = thumbnail_words(llm, script)
+        if better:
+            script.thumbnail_text = better
+    except Exception as e:  # noqa: BLE001 - the script's own thumbnail words are kept
+        log.warning("Thumbnail words step failed (%s); keeping the script's", e)
+    if not mentions_topic(script.thumbnail_text, topic):
+        script.thumbnail_text = topic_as_words(topic) or script.thumbnail_text
+    log.info("Thumbnail words: %s", script.thumbnail_text)
     log.info("Script: %d scenes, %d words, %d shorts", len(script.scenes), script.word_count, len(script.shorts))
     return script
+
+
+_STOP = set("""a an the and or but of to in on at for from by with about into over under is are was were be been being
+do does did done has have had how why what when where who whom which whose this that these those it its it's they
+their them we our you your i me my he she his her not no yes really actually ever never always just only very
+much many more most less least can could should would will may might must vs versus than then so as if because
+explained explain truth secret secrets story real thing things way ways video part kept keep made make became
+become got get went go came come year years day days time times history world people today""".split())
+
+
+def topic_words(topic: str) -> list[str]:
+    """The words that say what a video is about ("why was money invented" -> ["money", "invented"])."""
+    return [w for w in re.findall(r"[a-z0-9]+", topic.lower()) if w not in _STOP and len(w) > 2]
+
+
+def mentions_topic(text: str, topic: str) -> bool:
+    """True when the thumbnail words name the topic (word stems match: "invented" ~ "invention")."""
+    have = re.findall(r"[a-z0-9]+", text.lower())
+    for k in topic_words(topic):
+        stem = k[: max(4, min(6, len(k) - 2))] if len(k) > 4 else k
+        if any(h.startswith(stem) or k.startswith(h[: max(4, len(h) - 1)]) and len(h) > 3 for h in have):
+            return True
+    return False
+
+
+def topic_as_words(topic: str) -> str:
+    """Last resort: the topic itself, short, with its main word highlighted ("WHY WAS *MONEY* INVENTED")."""
+    words = re.sub(r"[^\w\s'?-]", "", topic).upper().split()
+    keys = topic_words(topic)
+    if not words or len(words) > 7 or not keys:
+        return ""
+    return " ".join(f"*{w}*" if w.lower() == keys[0] else w for w in words)
+
+
+def thumbnail_words(llm: LLM, script: "VideoScript") -> str:
+    """Thumbnail words from the finished script: names the subject + a hook the video really pays off."""
+    by_beat: dict[str, str] = {}
+    for s in script.scenes:
+        if s.beat in ("hook", "twist", "payoff", "promise") and s.beat not in by_beat:
+            by_beat[s.beat] = s.narration[:400]
+    hook = by_beat.get("hook") or (script.scenes[0].narration[:400] if script.scenes else "")
+    keys = topic_words(script.topic)
+    out = llm.complete_json(f"""Write the words for the THUMBNAIL of this YouTube video.
+
+VIDEO TOPIC: {script.topic}
+TITLE: {script.title}
+HOOK (opening): {hook}
+PROMISE: {by_beat.get("promise", "-")}
+TWIST: {by_beat.get("twist", "-")}
+PAYOFF: {by_beat.get("payoff", "-")}
+
+Write 6 different options. Every option:
+- 3-6 words, ALL CAPS, readable in one second on a phone.
+- MUST name the main subject ({", ".join(keys[:3]).upper() or "the topic"}) so a viewer knows what the video is about at a glance.
+- Adds a hook taken from THIS script: its most surprising fact, a sharp question, or the twist, which the video
+  really answers (honest, not clickbait).
+- Different from the title; do not repeat it word for word.
+- Put *stars* around the ONE most important word (it is shown in the highlight colour).
+Good examples (other topics): "WHY *MONEY* EXISTS", "MONEY STARTED AS *DEBT*", "GOLD BEAT *EVERY* CURRENCY",
+"WHO REALLY PAYS FOR *INFLATION*?". Bad: "IT'S A TRAP", "NOBODY NOTICED" (they say nothing about the topic).
+
+Then pick the one a curious viewer would most likely click AND that best says what the video is about.
+Reply with JSON only: {{"options": ["...", "..."], "best": 0}}""", temperature=0.8)
+    opts = [re.sub(r"\s+", " ", str(o)).strip().upper() for o in (out.get("options") or []) if str(o).strip()] \
+        if isinstance(out, dict) else []
+    opts = [o for o in opts if 2 <= len(o.replace("*", "").split()) <= 7 and len(o) <= 60]
+    if not opts:
+        return ""
+    try:
+        best = int(out.get("best", 0))
+    except (TypeError, ValueError):
+        best = 0
+    order = ([opts[best]] if 0 <= best < len(opts) else []) + opts
+    return next((o for o in order if mentions_topic(o, script.topic)), "")
 
 
 def _parse(topic: str, d: dict) -> VideoScript:
@@ -231,7 +317,7 @@ def _parse(topic: str, d: dict) -> VideoScript:
     return VideoScript(
         topic=topic,
         title=str(d.get("title", topic))[:100],
-        thumbnail_text=str(d.get("thumbnail_text", "")).upper()[:40],
+        thumbnail_text=str(d.get("thumbnail_text", "")).upper()[:60],
         description=str(d.get("description", "")),
         tags=[str(t) for t in tags][:20],
         scenes=scenes,

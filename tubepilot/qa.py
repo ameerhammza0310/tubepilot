@@ -70,11 +70,16 @@ def run_checks(script, speeches, scenes, channel, duration: float, voice_mode: s
             out.append(_c("ok", "footage", "Every shot has its own stock footage."))
 
     # Thumbnail -----------------------------------------------------------------------
-    words = len((script.thumbnail_text or "").split())
+    from .script import mentions_topic
+
+    words = len((script.thumbnail_text or "").replace("*", "").split())
     if not words:
         out.append(_c("warn", "thumbnail", "The thumbnail has no text."))
-    elif words > 4:
-        out.append(_c("warn", "thumbnail", f"Thumbnail text has {words} words; 2-4 read best on a phone."))
+    elif words > 6:
+        out.append(_c("warn", "thumbnail", f"Thumbnail text has {words} words; 3-6 read best on a phone."))
+    elif not mentions_topic(script.thumbnail_text, script.topic):
+        out.append(_c("warn", "thumbnail", f"Thumbnail text \"{script.thumbnail_text}\" does not say what the video is about "
+                                            f"({script.topic}). Change it on the Thumbnail tab."))
     else:
         out.append(_c("ok", "thumbnail", f"Thumbnail text: \"{script.thumbnail_text}\"."))
 
