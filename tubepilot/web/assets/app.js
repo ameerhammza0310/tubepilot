@@ -150,6 +150,9 @@ function countUp(el, to, ms = 700) {
   const step = (t) => { const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = Math.round(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); };
   requestAnimationFrame(step);
 }
+// Key fields are plain text boxes shown as dots, so browsers don't treat them as a login form
+// and autofill the TubePilot password into them.
+const NOFILL = 'autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other"';
 const spin = '<span class="spinner" aria-hidden="true"></span>';
 function busyBtn(b, text) { b._html = b.innerHTML; b.disabled = true; b.classList.add("busy"); b.innerHTML = spin + text; }
 function idleBtn(b) { b.disabled = false; b.classList.remove("busy"); if (b._html != null) b.innerHTML = b._html; }
@@ -1053,7 +1056,7 @@ async function viewSettings() {
           <h3>Free API keys</h3><p class="muted small" style="margin:4px 0 18px">Keys are stored only on your server. Saved keys show their last 4 characters.</p>
           <div class="stack">${K.map(([k, l, url, req]) => `
             <label class="field"><span class="row" style="gap:8px">${l} ${req ? '<span class="chip" style="height:20px">needed</span>' : '<span class="hint">optional</span>'}</span>
-              <div class="row" style="flex-wrap:nowrap"><input class="input" type="password" name="${k}" placeholder="${esc(s.keys[k].value || "Paste key here")}" autocomplete="off">
+              <div class="row" style="flex-wrap:nowrap"><input class="input secret-input" type="text" name="${k}" placeholder="${esc(s.keys[k].value || "Paste key here")}" ${NOFILL}>
               ${s.keys[k].set ? `<button type="button" class="btn btn-ghost btn-sm" data-clear="${k}" title="Remove">${icon("trash")}</button>` : ""}</div>
               <a class="hint link" href="${url}" target="_blank" rel="noopener">Get a free key →</a></label>`).join("")}
             <label class="field">AI provider<select class="select" name="LLM_PROVIDER">${["auto", "gemini", "groq", "ollama"].map((v) => `<option ${s.keys.LLM_PROVIDER.value === v ? "selected" : ""}>${v}</option>`).join("")}</select><span class="hint">auto = Gemini first, Groq as backup</span></label>
@@ -1067,7 +1070,7 @@ async function viewSettings() {
             <div class="field"><span>Redirect URIs <span class="hint">paste these into Google and Meta exactly</span></span>
               ${Object.entries(s.publishing.redirect).map(([t, u]) => `<div class="row" style="flex-wrap:nowrap"><span class="chip" style="min-width:86px">${t === "youtube" ? "Google" : "Instagram"}</span><code class="code grow">${esc(u)}</code><button type="button" class="btn btn-ghost btn-sm" data-copy="${esc(u)}" title="Copy">${icon("copy")}</button></div>`).join("")}</div>
             ${[["GOOGLE_CLIENT_ID", "Google client ID", false], ["GOOGLE_CLIENT_SECRET", "Google client secret", true], ["INSTAGRAM_APP_ID", "Instagram app ID", false], ["INSTAGRAM_APP_SECRET", "Instagram app secret", true]].map(([k, l, sec]) => `
-              <label class="field">${l}<div class="row" style="flex-wrap:nowrap"><input class="input" type="${sec ? "password" : "text"}" name="${k}" placeholder="${esc(s.keys[k].value || "Paste here")}" autocomplete="off">
+              <label class="field">${l}<div class="row" style="flex-wrap:nowrap"><input class="input ${sec ? "secret-input" : ""}" type="text" name="${k}" placeholder="${esc(s.keys[k].value || "Paste here")}" ${NOFILL}>
               ${s.keys[k].set ? `<button type="button" class="btn btn-ghost btn-sm" data-clear="${k}" title="Remove">${icon("trash")}</button>` : ""}</div></label>`).join("")}
             <label class="check"><input type="checkbox" name="audited" ${s.publishing.youtube_audited ? "checked" : ""}> Google approved my YouTube API audit (allow public uploads)</label>
           </div>

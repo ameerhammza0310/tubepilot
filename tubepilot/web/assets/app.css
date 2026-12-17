@@ -150,8 +150,8 @@ img, video { display: block; max-width: 100%; }
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- Forms ---------- */
-label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-label.field .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.field .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
 .input, .select, .textarea { width: 100%; font: inherit; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--border-2); border-radius: 7px; padding: 9px 11px; transition: border-color .15s, box-shadow .15s; }
 .input::placeholder, .textarea::placeholder { color: #5d6573; }
 .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -170,6 +170,9 @@ label.field .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); cursor: pointer; }
 .check input, .check-row input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
 .swatch { width: 16px; height: 16px; border-radius: 4px; box-shadow: 0 0 0 1px var(--border-2); }
+
+.secret-input { -webkit-text-security: disc; text-security: disc; }
+.secret-input::placeholder { -webkit-text-security: none; }
 
 /* ---------- Tabs ---------- */
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; scrollbar-width: none; }
