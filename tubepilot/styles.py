@@ -1,9 +1,11 @@
 """Editing styles. A channel picks one with `style:` in its profile.
 
 documentary - story-driven explainers: chapter cards, stat/quote/list graphics, slow camera
-              pushes, cinematic grade, clean subtitles, soft whooshes, music ducking.
+              pushes, cinematic grade, clean subtitles, music ducking.
 punchy      - fast business/marketing style: cuts every ~2 s, jump-zooms, big centred
-              word-by-word captions, flash cuts, pops.
+              word-by-word captions, a flash on new scenes.
+
+Cuts land on natural pauses in the voice; sfx.py decides which moments get a sound.
 """
 from __future__ import annotations
 
@@ -44,7 +46,7 @@ STYLES = {
         caption_upper=False,
         flash_cuts=False,
         chapter_cards=True,
-        sfx_volume=0.45,
+        sfx_volume=0.4,
         music_duck=True,
     ),
     "punchy": Style(
@@ -61,7 +63,7 @@ STYLES = {
         caption_upper=True,
         flash_cuts=True,
         chapter_cards=False,
-        sfx_volume=0.6,
+        sfx_volume=0.45,
         music_duck=True,
     ),
 }

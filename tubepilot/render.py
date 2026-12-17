@@ -82,6 +82,50 @@ def render_segment(asset: Asset, duration: float, size: tuple[int, int], out: Pa
     run([*args, "-t", f"{duration:.3f}", "-vf", vf, "-an", *VIDEO_ENC, out])
 
 
+def _pause_score(cur: Word, nxt: Word) -> float:
+    """How natural a cut between two words is: sentence ends and breaths are best."""
+    gap = nxt.start - cur.end
+    end = cur.text.rstrip("\"')]")
+    score = 0.0
+    if end.endswith((".", "!", "?")):
+        score += 3
+    elif end.endswith((",", ";", ":", "-")) or cur.text.endswith(("\u2014", "\u2013")):
+        score += 2
+    if gap >= 0.3:
+        score += 2.5
+    elif gap >= 0.15:
+        score += 1.5
+    elif gap >= 0.07:
+        score += 0.5
+    return score
+
+
+def shot_cuts(dur: float, words: list[Word], offset: float, target: float, min_len: float) -> list[float]:
+    """Where to cut a scene into shots: on natural pauses in the voice, never in the middle of a
+    word, about every `target` seconds. `offset` is where the speech starts inside the scene."""
+    def frame(x):
+        return round(x * FPS) / FPS
+
+    if dur < target * 1.5 or len(words) < 2:
+        n = max(1, round(dur / target))
+        return [frame(dur * i / n) for i in range(n + 1)]
+    spots = []  # (time, score) between every pair of words
+    for a, b in zip(words, words[1:]):
+        spots.append((offset + (a.end + max(a.end, b.start)) / 2, _pause_score(a, b)))
+    cuts, last = [0.0], 0.0
+    max_len = target * 1.5
+    while dur - last > max_len:
+        window = [(x, sc) for x, sc in spots if last + min_len <= x <= min(last + max_len, dur - min_len)]
+        if not window:
+            break
+        # best pause, preferring one near the ideal length
+        x, _ = max(window, key=lambda w: w[1] - abs(w[0] - (last + target)) / target * 1.5)
+        cuts.append(frame(x))
+        last = cuts[-1]
+    cuts.append(frame(dur))
+    return cuts
+
+
 def _concat(files: list[Path], out: Path, workdir: Path, name: str):
     lst = workdir / f"{name}.txt"
     lst.write_text("".join(f"file '{f.resolve().as_posix()}'\n" for f in files), encoding="utf-8")
@@ -152,6 +196,7 @@ def render_video(
     seed: int = 0,
     progress=None,
     subscribe: bool = True,
+    sfx_amount: str = "normal",
 ) -> RenderInfo:
     workdir.mkdir(parents=True, exist_ok=True)
     W, H = size
@@ -191,7 +236,7 @@ def render_video(
 
     segments: list[Path] = []
     audio_parts: list[Path] = []
-    events: list[tuple[float, str]] = []
+    cues: list[sfx.Cue] = []
     chapters: list[tuple[float, str]] = []
     shot = 0
     t = 0.0
@@ -203,24 +248,18 @@ def render_video(
         dur = lead_s + sc.audio_seconds + SCENE_PAUSE
         speech_t = t + lead_s
 
-        # --- footage: split the scene into shots
-        n_vis = max(1, round(dur / style.shot_seconds))
-        cuts = [round(dur * i / n_vis * FPS) / FPS for i in range(n_vis + 1)]
+        # --- footage: split the scene into shots, cutting where the voice pauses
+        cuts = shot_cuts(dur, sc.words, lead_s, style.shot_seconds, min(1.0, style.shot_seconds * 0.55))
+        n_vis = len(cuts) - 1
         for vi in range(n_vis):
             asset = sc.assets[vi % len(sc.assets)]
             tail = tr if (blend[si] and vi == n_vis - 1) else 0.0
-            seg = workdir / f"seg_{tag}_{si:03d}_{vi}{'t' if tail else ''}.mp4"
+            seg = workdir / f"seg_{tag}_{si:03d}_{vi}_{round(cuts[vi] * FPS)}{'t' if tail else ''}.mp4"
             if not seg.exists():
                 render_segment(asset, cuts[vi + 1] - cuts[vi] + tail, size, seg, style, shot, seed + si * 7 + vi)
             segments.append(seg)
             groups[-1].append(seg)
-            if vi > 0 and vertical:  # Shorts: every cut is heard, every other one flashes
-                events.append((t + cuts[vi] - 0.04, "swish"))
-                if vi % 2 == 0:
-                    ass.flash(t + cuts[vi])
-            elif vi > 0 and style.flash_cuts and vi % 2 == 0:
-                events.append((t + cuts[vi] - 0.05, "swish"))
-            shot += 1
+            shot += 1  # a plain cut: no sound, no flash (that is how editors cut)
 
         # --- audio
         if lead_s:
@@ -264,7 +303,8 @@ def render_video(
             value = _spoken_number(sc.words, wi)
             a = speech_t + w.start
             if value and a - last_pop >= gap_needed and free(a, a + motion.LENGTH["number"]) and a > (2.8 if hook_text else 0):
-                add("number", a, min(a + motion.LENGTH["number"], scene_end - 0.1), {"value": value})
+                said = " ".join(x.text for x in sc.words[max(0, wi - 1): wi + 3])
+                add("number", a, min(a + motion.LENGTH["number"], scene_end - 0.1), {"value": value, "said": said})
                 last_pop = a
                 break
         if vertical and sc.emphasis:
@@ -278,11 +318,12 @@ def render_video(
                     last_pop = a
                     break
 
+        # a new scene is a new thought: it may get a soft whoosh (the sound designer decides)
         if si > 0 and blend[si - 1]:
-            events.append((t - 0.1, "whoosh" if style.flash_cuts else "swish"))
-        elif style.flash_cuts and si > 0:
+            cues.append(sfx.Cue(t, "transition"))
+        elif style.flash_cuts and si > 0 and not has_chapter:
             ass.flash(t)
-            events.append((t, "whoosh"))
+            cues.append(sfx.Cue(t, "transition"))
 
         vt += cuts[-1]
         if blend[si]:
@@ -310,10 +351,8 @@ def render_video(
     if not overlay:
         for m in moments:
             _fallback_card(ass, m)
-    for m in moments:
-        events += [(m.start + dt, snd) for dt, snd in motion.SOUNDS.get(m.kind, [])]
-        if m.kind == "list":
-            events += [(m.start + 0.25 + i * m.data.get("gap", 0.8), "tick") for i in range(len(m.data.get("items", [])[:4]))]
+    cues += [sfx.Cue(m.start, m.kind, m.data) for m in moments]
+    events = sfx.design(cues, vertical, sfx_amount, seed)
 
     silent = workdir / f"video_{tag}.mp4"  # all shots back to back, no text (the thumbnail is taken from it)
     narration = workdir / f"narration_{tag}.wav"

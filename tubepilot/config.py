@@ -232,6 +232,7 @@ class Channel:
     thumb_ai_words: bool = True
     music_dir: str = ""  # folder with royalty-free music you own the rights to
     music_volume: float = 0.08
+    sfx_amount: str = "normal"  # normal | light | off  (sound effects; see sfx.py)
     # Shorts
     shorts_per_video: int = 3
     # Text added to the end of every description
@@ -295,6 +296,8 @@ class Channel:
         if len(self.short_times) != self.shorts_per_day:
             self.short_times = spread_times(self.shorts_per_day)
         self.auto_days = list(self.post_days)  # autopilot makes a video for every posting day
+        if self.sfx_amount not in ("normal", "light", "off"):
+            self.sfx_amount = "normal"
         if self.voice_mode not in ("ai", "human"):
             raise ValueError("voice_mode must be ai or human")
         if not 1 <= float(self.target_minutes) <= 30:

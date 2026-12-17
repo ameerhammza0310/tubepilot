@@ -1148,7 +1148,7 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_ai_words: true, thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], post_time: "18:00", shorts_per_day: 3, short_times: ["09:00", "15:00", "21:00"], yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, sfx_amount: "normal", shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_ai_words: true, thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], post_time: "18:00", shorts_per_day: 3, short_times: ["09:00", "15:00", "21:00"], yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -1174,6 +1174,7 @@ async function viewChannelEdit(cid) {
         <label class="field">Shorts per video<input class="input" type="number" name="shorts_per_video" value="${c.shorts_per_video}" min="0" max="6"></label>
         <label class="field">Accent colour<input class="input" type="color" name="accent_color" value="${esc(c.accent_color)}" style="height:44px;padding:4px"></label>
         <label class="field">Music volume<input class="input" type="number" name="music_volume" value="${c.music_volume}" min="0" max="0.5" step="0.01"></label>
+        <label class="field">Sound effects<select class="select" name="sfx_amount">${opt([["normal", "Normal: only on key moments"], ["light", "Light: just the big moments"], ["off", "Off: no sound effects"]], c.sfx_amount || "normal")}</select><span class="hint">plain cuts never get a sound, and the same sound is never used twice in a row</span></label>
         <div class="full card pad" style="background:var(--tile);box-shadow:none">
           <h3>Thumbnail style</h3><p class="muted small" style="margin:4px 0 14px">How every thumbnail of this channel should look. You can still change any single thumbnail on its video page, with your own idea.</p>
           <div class="form-grid">
@@ -1238,7 +1239,7 @@ async function viewChannelEdit(cid) {
       ...c, name: f.name.value, language: f.language.value, niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
       rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
-      music_volume: +f.music_volume.value, subscribe_prompt: f.subscribe_prompt.checked,
+      music_volume: +f.music_volume.value, sfx_amount: f.sfx_amount.value, subscribe_prompt: f.subscribe_prompt.checked,
       thumb_style: f.thumb_style.value.trim(), thumb_source: f.thumb_source.value, thumb_ai_words: f.thumb_ai_words.checked, thumb_look: readLook(f), thumb_layout: readLook(f).position, thumb_text_color: readLook(f).text_color, thumb_text_look: f.lk_words.value.trim(), description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
       yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
       autopilot: f.autopilot.checked, post_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "02:00",

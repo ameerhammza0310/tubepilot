@@ -125,7 +125,7 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
         long_mp4 = d / "video.mp4"
         info = render_video(
             long_scenes, long_mp4, work / "long", LANDSCAPE, channel.accent_color, style,
-            channel.music_dir, channel.music_volume, seed=seed, subscribe=channel.subscribe_prompt,
+            channel.music_dir, channel.music_volume, seed=seed, subscribe=channel.subscribe_prompt, sfx_amount=channel.sfx_amount,
             progress=lambda a, b: project.status("editing", f"long video scene {a}/{b}"),
         )
         project.data["outputs"]["video"] = long_mp4.name
@@ -176,7 +176,7 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
                 out = d / f"short_{k + 1}.mp4"
                 render_video(
                     scenes_v, out, work / f"short_{k + 1}", PORTRAIT, channel.accent_color, short_style,
-                    channel.music_dir, channel.music_volume, subscribe=channel.subscribe_prompt,
+                    channel.music_dir, channel.music_volume, subscribe=channel.subscribe_prompt, sfx_amount=channel.sfx_amount,
                     hook_text=pick.hook, seed=seed + k + 1,
                 )
                 shorts_out.append({"file": out.name, "title": pick.title, "scenes": [idx[0], idx[-1]]})

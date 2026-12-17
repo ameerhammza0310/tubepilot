@@ -55,13 +55,7 @@ QUIET_ENV = {"HYPERFRAMES_NO_TELEMETRY": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"
 # How long each kind normally stays on screen (seconds); the editor may shorten it.
 LENGTH = {"stat": 3.8, "quote": 5.5, "compare": 4.8, "keyword": 2.6, "chapter": 1.9, "hook": 2.6,
           "number": 1.7, "word": 1.1, "subscribe": 4.6}
-# Sound effects for each kind: (offset in seconds, sound)
-SOUNDS = {
-    "stat": [(0.0, "whoosh"), (0.15, "pop")], "compare": [(0.0, "whoosh"), (0.35, "whoosh"), (0.55, "impact")],
-    "quote": [(0.0, "whoosh")], "keyword": [(0.0, "swish"), (0.12, "pop")], "chapter": [(0.0, "boom"), (0.05, "whoosh")],
-    "hook": [(0.0, "impact")], "number": [(0.0, "pop")], "word": [(0.0, "impact")],
-    "subscribe": [(0.0, "swish"), (1.45, "click"), (1.5, "ding")],
-}
+# Sounds are chosen by the sound designer in sfx.py.
 
 
 @dataclass
