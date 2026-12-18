@@ -92,6 +92,8 @@ const STATUS = {
   thumbnail: ["Thumbnail", "chip-gold", true], shorts: ["Making Shorts", "chip-gold", true], ready: ["Ready", "chip-ok", false],
   failed: ["Failed", "chip", false], needs_voice: ["Needs your voice", "chip-solid", false],
 };
+const LOOKS = [["footage", "Stock footage + graphics"], ["motion", "Premium motion graphics"], ["whiteboard", "Whiteboard drawing"]];
+const lookName = (v) => (LOOKS.find((x) => x[0] === v) || LOOKS[0])[1];
 const BUSY = new Set(["queued", "created", "writing", "voice", "footage", "editing", "thumbnail", "shorts"]);
 const STEPS = [["writing", "Script", "spark"], ["voice", "Voice", "mic"], ["footage", "Footage", "film"], ["editing", "Editing", "play"], ["thumbnail", "Thumbnail", "review"], ["shorts", "Shorts", "film"]];
 const stepIndex = (status) => STEPS.findIndex(([k]) => k === status);
@@ -345,7 +347,7 @@ function projectCard(p) {
       </div>
       <div class="pbody">
         <div class="ptitle">${esc(p.title)}</div>
-        <div class="pmeta">${BUSY.has(p.status) && p.detail ? esc(p.detail) + " · " : ""}${p.shorts ? `${p.shorts} Shorts · ` : ""}${p.voice_mode === "human" ? "Your voice · " : ""}${ago(p.created_at)}</div>
+        <div class="pmeta">${BUSY.has(p.status) && p.detail ? esc(p.detail) + " · " : ""}${p.shorts ? `${p.shorts} Shorts · ` : ""}${p.voice_mode === "human" ? "Your voice · " : ""}${p.look && p.look !== "footage" ? esc(lookName(p.look)) + " · " : ""}${ago(p.created_at)}</div>
         ${BUSY.has(p.status) && p.status !== "queued" ? `<div class="mini-prog"><span style="width:${stepPct(p.status)}%"></span></div>` : ""}
       </div>
     </a>`;
@@ -369,6 +371,7 @@ async function viewStudio() {
           <button type="button" data-v="ai" class="${ch.voice_mode !== "human" ? "on" : ""}">${icon("bot")}AI voice</button>
           <button type="button" data-v="human" class="${ch.voice_mode === "human" ? "on" : ""}">${icon("mic")}My voice</button>
         </div>
+        <select class="select" name="look" aria-label="Video look" title="What the video is made of" style="width:auto;min-width:210px">${LOOKS.map(([v, l]) => `<option value="${v}" ${v === (ch.video_look || "footage") ? "selected" : ""}>${l}</option>`).join("")}</select>
         <label class="check"><input type="checkbox" name="shorts" checked> Make ${ch.shorts_per_video} Shorts</label>
         <span class="spacer"></span>
         <button class="btn btn-primary" type="submit">${icon("spark")}Make video</button>
@@ -394,10 +397,11 @@ async function viewStudio() {
     const btn = e.target.querySelector('button[type="submit"]');
     busyBtn(btn, "Starting…");
     try {
-      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, make_shorts: e.target.shorts.checked,
+      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, look: e.target.look.value, make_shorts: e.target.shorts.checked,
         thumb_idea: e.target.thumb_idea.value, thumb_text: e.target.thumb_text.value, thumb_look_words: e.target.thumb_look_words.value } });
       toast(voice === "human" ? "Writing the script. You'll record it next." : "Started. You can leave this page.");
-      e.target.reset(); e.target.querySelector("details").open = false;
+      const keepLook = e.target.look.value;
+      e.target.reset(); e.target.look.value = keepLook; e.target.querySelector("details").open = false;
       enter($("#plist"));
       load();
     } catch (x) { toast(x.message, true); } finally { idleBtn(btn); }
@@ -566,7 +570,7 @@ async function viewProject(cid, pid) {
     $("#main").innerHTML = `
       <a class="btn btn-ghost btn-sm" href="#/review" style="margin-bottom:14px">${icon("back")}All videos</a>
       <div class="page-head fade-up">
-        <div style="max-width:780px"><div class="row" style="margin-bottom:10px"><span id="pchip">${statusChip(s)}</span><span class="muted small">${esc(p.style || "")} style · ${p.voice_mode === "human" ? "your voice" : "AI voice"} · ${ago(p.created_at)}</span></div>
+        <div style="max-width:780px"><div class="row" style="margin-bottom:10px"><span id="pchip">${statusChip(s)}</span><span class="muted small">${esc(lookName(p.look))} · ${esc(p.style || "")} style · ${p.voice_mode === "human" ? "your voice" : "AI voice"} · ${ago(p.created_at)}</span></div>
         <h1 style="font-size:clamp(24px,3.2vw,34px)">${esc(p.title || p.topic)}</h1></div>
       </div>
       ${busy ? `<div style="margin-bottom:20px">${progressCard(p)}</div>` : ""}
@@ -622,6 +626,8 @@ async function viewProject(cid, pid) {
         ${d.media.video ? `<a class="btn btn-outline btn-sm" href="${esc(dl(d.media.video))}">${icon("download")}Download video (full HD)</a>` : ""}
         ${d.media.thumbnail ? `<a class="btn btn-outline btn-sm" href="${esc(dl(d.media.thumbnail))}">${icon("download")}Download thumbnail</a>` : ""}
         <button class="btn btn-outline btn-sm" id="fresh" ${BUSY.has(p.status) ? "disabled" : ""}>${icon("refresh")}Edit again from scratch</button>
+        <div class="row" style="gap:8px"><select class="select" id="relook" style="flex:1" aria-label="Make it again as">${LOOKS.filter(([v]) => v !== (p.look || "footage")).map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+        <button class="btn btn-outline btn-sm" id="remake" ${BUSY.has(p.status) ? "disabled" : ""}>Remake</button></div>
         <button class="btn btn-danger btn-sm" id="del" ${BUSY.has(p.status) && p.status !== "queued" ? "disabled" : ""}>${icon("trash")}Delete video</button>
       </div>`;
   };
@@ -1023,6 +1029,11 @@ async function viewProject(cid, pid) {
       if (!confirm("Edit this video again from scratch? The script, voice and footage are kept.")) return;
       try { await api(`/api/projects/${cid}/${pid}/render?fresh=true`, { method: "POST" }); toast("Queued for a fresh edit."); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }
     });
+    $("#remake")?.addEventListener("click", async () => {
+      const look = $("#relook").value;
+      if (!confirm(`Make this video again as "${lookName(look)}"? The script and voice are kept; the picture is made new.`)) return;
+      try { await api(`/api/projects/${cid}/${pid}/render?look=${encodeURIComponent(look)}`, { method: "POST" }); toast(`Queued: ${lookName(look)}.`); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }
+    });
     $("#del")?.addEventListener("click", async () => {
       if (!confirm("Delete this video and all its files? This can't be undone.")) return;
       try { await api(`/api/projects/${cid}/${pid}`, { method: "DELETE" }); toast("Deleted."); location.hash = "#/review"; } catch (x) { toast(x.message, true); }
@@ -1148,7 +1159,7 @@ async function viewChannels() {
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", music_dir: "music", music_volume: 0.08, sfx_amount: "normal", shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_ai_words: true, thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], post_time: "18:00", shorts_per_day: 3, short_times: ["09:00", "15:00", "21:00"], yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", video_look: "footage", music_dir: "music", music_volume: 0.08, sfx_amount: "normal", shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_ai_words: true, thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], post_time: "18:00", shorts_per_day: 3, short_times: ["09:00", "15:00", "21:00"], yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -1166,6 +1177,7 @@ async function viewChannelEdit(cid) {
         <label class="field full">Tone<textarea class="textarea" name="tone" rows="3">${esc(c.tone)}</textarea></label>
         <label class="field full">Rules for the writer <span class="hint">one per line, e.g. "Never give investment advice"</span><textarea class="textarea" name="rules" rows="4">${esc((c.rules || []).join("\n"))}</textarea></label>
         <label class="field full">Lessons learned <span class="hint">one per line. Every new video follows these. "Ask TubePilot" adds to them when you give feedback</span><textarea class="textarea" name="guidelines" rows="4" placeholder="e.g. Thumbnails: maximum 3 words">${esc((c.guidelines || []).join("\n"))}</textarea></label>
+        <label class="field">Video look<select class="select" name="video_look">${opt(LOOKS, c.video_look || "footage")}</select><span class="hint">stock footage, a whole film of motion graphics, or a whiteboard the pen draws on; you can still pick per video</span></label>
         <label class="field">Editing style<select class="select" name="style">${opt([["documentary", "Documentary: story explainers"], ["punchy", "Punchy: fast business style"]], c.style)}</select></label>
         <label class="field">Voice<select class="select" name="voice_mode">${opt([["ai", "AI voice (automatic)"], ["human", "My voice (I record)"]], c.voice_mode)}</select></label>
         <label class="field">AI voice name<input class="input" name="voice" value="${esc(c.voice)}"><span class="hint">e.g. en-US-AndrewMultilingualNeural, en-GB-RyanNeural, en-IN-PrabhatNeural</span></label>
@@ -1237,7 +1249,7 @@ async function viewChannelEdit(cid) {
     const f = e.target, lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
     const body = {
       ...c, name: f.name.value, language: f.language.value, niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
-      rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
+      rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, video_look: f.video_look.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
       music_volume: +f.music_volume.value, sfx_amount: f.sfx_amount.value, subscribe_prompt: f.subscribe_prompt.checked,
       thumb_style: f.thumb_style.value.trim(), thumb_source: f.thumb_source.value, thumb_ai_words: f.thumb_ai_words.checked, thumb_look: readLook(f), thumb_layout: readLook(f).position, thumb_text_color: readLook(f).text_color, thumb_text_look: f.lk_words.value.trim(), description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),

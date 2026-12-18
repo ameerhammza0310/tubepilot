@@ -162,6 +162,34 @@ Set `style:` in the channel file.
 
 Shorts always use fast pacing and big centred captions, with the hook on screen for the first seconds.
 
+## Video looks (TubePilot 2.0)
+
+Pick a look per channel (**Video look** in the channel settings) or per video (the menu next to *Make video*).
+A finished video can be made again in another look from its page (*Remake*); the script and voice are kept.
+
+| Look | What you get |
+|---|---|
+| Stock footage + graphics | real footage cut on the voice's pauses, with motion graphics on top (the classic look) |
+| Premium motion graphics | the whole film is designed motion: words rise out of masks, numbers count up and land, icons draw themselves, charts grow, the camera travels along timelines; each chapter opens with a colour flood and lives in its own world (dark ink, warm paper, deep colour) |
+| Whiteboard drawing | a marker draws the story on a whiteboard while the voice speaks: hand-written words, icons with a quick colour fill, arrows, circles, charts; the camera slides along the board from idea to idea |
+
+How the animated looks are made:
+
+- **The director** (`tubepilot/animate/storyboard.py`) turns every scene into shots (a number, a flow, a
+  comparison, a timeline, a myth vs fact…) and ties every part to the words of the voice that name it. The AI
+  plans it; without AI a rule-based director does.
+- **The clock** (`timeline.py`) puts those words on the frame they are spoken. Each part appears on its word.
+- **The engines** (`premium.py`, `whiteboard.py`) turn the timed storyboard into a HyperFrames film. The
+  whiteboard plans every pen stroke itself, so the marker tip, the ink and the marker sound all come from the
+  same numbers. Long text is written faster (a whole word per sweep) so a page is always finished before the
+  camera moves on.
+- **The sound** is built from the same times as the picture: the marker's scratch follows each stroke (louder
+  when the pen moves faster), page turns whoosh, a number lands with a pop or a coin, a chapter opens with a
+  flood whoosh. Nothing is added "per cut".
+- Shorts use the same look in portrait, keep the lower part of the screen for word-by-word captions, and open
+  with the hook written on screen.
+- Rendering takes about 1.5-2.5 times the length of the video on a 4-core server.
+
 ### Cuts and sound design
 
 - Cuts land on natural pauses in the voice (sentence ends, commas, breaths), never in the middle of a word.
@@ -170,6 +198,9 @@ Shorts always use fast pacing and big centred captions, with the hook on screen 
 - A library of 19 sounds (whooshes, swells, a riser, soft hits, impacts, booms, pops, blips, beeps, mouse
   click, typing, ticks, bell, coin, shutter), each in three slightly different pitches. The same sound is never
   used twice in a row, and some moments are left silent on purpose.
+- Every sound lands on its picture: a pop or click starts one frame after the graphic arrives, and a whoosh
+  is placed so its loudest instant is the fastest frame of the move (the middle of a blend, the moment a
+  panel slides in).
 - Important moments win; small ones are dropped when sounds would come too close together or too often.
   Sounds sit well under the voice.
 - Channel setting **Sound effects**: Normal (key moments), Light (only the big moments) or Off.

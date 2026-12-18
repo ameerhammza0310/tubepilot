@@ -49,10 +49,34 @@ def _score(img: Image.Image) -> float:
     return sat * 0.6 + contrast * 1.2 - abs(bright - 120) * 0.5
 
 
+PICTURE_SHOTS = ("icons", "flow", "mindmap", "cycle", "compare", "bars", "trend", "timeline")
+
+
+def _picture_moments(video: Path, samples: int) -> list[float]:
+    """For an animated video: moments when a picture (not a title or a quote) is fully on screen,
+    so the thumbnail's words never sit on top of other words."""
+    import json
+
+    clock = video.with_name(video.name.replace("video_", "clock_", 1)).with_suffix(".json")
+    try:
+        shots = json.loads(clock.read_text()).get("shots", [])
+    except (OSError, ValueError):
+        return []
+    out = []
+    for sh in shots:
+        if sh.get("shape") in PICTURE_SHOTS:
+            t = max(sh.get("times") or [sh["start"]]) + 1.0
+            if t < sh["end"] - 0.3:
+                out.append(t)
+    step = max(1, len(out) // samples)
+    return out[::step][:samples]
+
+
 def frame_background(video: Path, samples: int = 12, skip: int = 0) -> Image.Image:
     """The most striking frame of the video (skip=n picks the n-th best, for 'try another frame')."""
     dur = probe_duration(video)
-    frames = [f for f in (_frame(video, dur * (i + 0.5) / samples) for i in range(samples)) if f]
+    moments = _picture_moments(video, samples) or [dur * (i + 0.5) / samples for i in range(samples)]
+    frames = [f for f in (_frame(video, t) for t in moments) if f]
     if not frames:
         return Image.new("RGB", SIZE, (20, 16, 18))
     ranked = sorted(frames, key=_score, reverse=True)
@@ -737,9 +761,9 @@ def use_version(d: Path, n: int) -> dict:
 
 def clean_video(d: Path) -> Path | None:
     """The edited long video without burned-in captions (best for frames), else the final video."""
-    clean = sorted((d / "work" / "long").glob("video_h_*.mp4"))
-    if clean:
-        return clean[0]
+    clean = list((d / "work" / "long").glob("video_h_*.mp4"))
+    if clean:  # the newest one (the video may have been remade in another look)
+        return max(clean, key=lambda f: f.stat().st_mtime)
     v = d / "video.mp4"
     return v if v.exists() else None
 

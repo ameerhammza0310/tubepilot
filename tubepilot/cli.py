@@ -137,8 +137,27 @@ def cmd_motion_test(a):
         raise SystemExit(1)
     run(["-f", "lavfi", "-i", "color=c=0x334455:s=1280x720:d=2:r=30", "-c:v", "libvpx-vp9", "-i", ov.path,
          "-filter_complex", f"[1:v]setpts='{ov.setpts}'[o];[0:v][o]overlay=eof_action=pass", "-frames:v", "40", wd / "check.mp4"])
-    shutil.rmtree(wd, ignore_errors=True)
     print("Motion graphics OK: HyperFrames rendered and overlaid a test graphic.")
+    # TubePilot 2.0 looks: a 3-second whiteboard page and a 3-second premium motion shot
+    from .animate import render as anim
+    from .animate.timeline import Clock, Shot
+
+    tests = {
+        "whiteboard": Shot(0, "title", {"shape": "title", "text": "TubePilot 2.0", "key": ""}, 0.0, 3.0, [0.45]),
+        "motion": Shot(0, "number", {"shape": "number", "value": "73%", "label": "motion test", "icon": "chart-bar", "at": ""}, 0.0, 3.0, [0.45]),
+    }
+    ok = True
+    for look, shot in tests.items():
+        try:
+            anim.write_project(look, Clock(3.0, [shot], [0.0], [0.0], []), (1280, 720), "#FFD400", wd / f"film_{look}")
+            anim.render_picture(wd / f"film_{look}", wd / f"{look}.mp4", draft=True)
+            print(f"{look.capitalize()} look OK.")
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            print(f"{look.capitalize()} look FAILED: {e}")
+    shutil.rmtree(wd, ignore_errors=True)
+    if not ok:
+        raise SystemExit(1)
 
 
 def main(argv=None):

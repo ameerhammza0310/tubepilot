@@ -276,23 +276,28 @@ def sound(name: str, pitch: float = 1.0) -> np.ndarray:
 
 # ------------------------------------------------------------------ the sound designer
 # For each kind of moment: the ways an editor could score it. Each way is a list of
-# (offset in seconds, sound, loudness). None = leave it silent.
+# (moment, sound, loudness). None = leave it silent. The moment is when the picture does the thing, in
+# seconds after the graphic starts (taken from the animations in motion.py; "land" = when a number
+# finishes counting). A click or pop starts one frame after its picture; a whoosh or swell is placed so
+# its loudest instant is on that frame. That is what makes a sound feel like part of the picture.
 CHOICES: dict[str, list] = {
-    "hook": [[(0.0, "impact", 1.0)], [(0.0, "boom", 0.9)], [(0.0, "hit_soft", 1.0), (0.0, "whoosh_fast", 0.6)]],
-    "chapter": [[(0.0, "whoosh_deep", 0.9)], [(0.0, "boom", 0.8)], [(-0.55, "swell", 0.8), (0.12, "hit_soft", 0.7)],
-                [(0.0, "whoosh_soft", 0.9), (0.3, "hit_soft", 0.6)]],
-    "money": [[(0.0, "coin", 1.0)], [(0.0, "coin", 0.9)], [(0.0, "pop", 1.0)]],
-    "percent": [[(0.0, "blip", 1.0)], [(0.0, "pop_high", 1.0)], [(0.0, "beep", 0.9)]],
-    "number": [[(0.0, "pop", 1.0)], [(0.0, "pop_low", 1.0)], [(0.0, "blip", 1.0)]],
-    "compare": [[(0.0, "whoosh_fast", 0.8), (0.55, "hit_soft", 0.7)], [(-0.5, "swell", 0.7), (0.2, "hit_soft", 0.7)],
-                [(0.0, "whoosh_fast", 0.8), (0.4, "whoosh_fast", 0.6)]],
-    "quote": [[(0.15, "keys", 0.7)], [(0.0, "whoosh_soft", 0.6)], None],
-    "keyword": [[(0.05, "pop_low", 0.8)], [(0.0, "tick", 0.9)], [(0.0, "whoosh_fast", 0.5)], None, None],
+    "hook": [[(0.0, "impact", 1.0)], [(0.0, "boom", 0.9)], [(0.0, "hit_soft", 1.0), (0.05, "whoosh_fast", 0.5)]],
+    "chapter": [[(0.17, "whoosh_deep", 0.9)], [(0.17, "whoosh_soft", 0.9), (0.62, "hit_soft", 0.6)],
+                [(0.35, "swell", 0.8), (0.4, "hit_soft", 0.6)], [(0.4, "boom", 0.75)]],
+    "money": [[("land", "coin", 1.0)], [(0.1, "pop", 0.9), ("land", "coin", 0.7)], [(0.1, "pop", 1.0)]],
+    "percent": [[(0.1, "blip", 1.0)], [(0.1, "pop_high", 1.0)], [("land", "blip", 0.9)]],
+    "number": [[(0.1, "pop", 1.0)], [(0.1, "pop_low", 1.0)], [(0.1, "blip", 1.0)]],
+    "compare": [[(0.1, "whoosh_fast", 0.7), (0.62, "hit_soft", 0.7)], [(0.1, "whoosh_fast", 0.7), (0.4, "whoosh_fast", 0.55)],
+                [(0.45, "swell", 0.6), (0.62, "hit_soft", 0.7)]],
+    "quote": [[(0.25, "keys", 0.7)], [(0.08, "pop_low", 0.6)], None],
+    "keyword": [[(0.45, "pop_low", 0.8)], [(0.12, "tick", 0.9)], [(0.06, "whoosh_fast", 0.45)], None, None],
     "word": [[(0.0, "impact", 0.8)], [(0.0, "hit_soft", 0.9)], [(0.0, "pop_high", 0.9)], None],
-    "transition": [[(-0.3, "whoosh_soft", 0.7)], [(-0.15, "whoosh_fast", 0.6)], [(-0.55, "swell", 0.55)], None, None],
-    "subscribe": [[(1.45, "click", 1.0), (1.55, "ding", 0.8)]],
+    "transition": [[(0.0, "whoosh_soft", 0.7)], [(0.0, "whoosh_fast", 0.6)], [(0.0, "swell", 0.55)], None, None],
+    "subscribe": [[(1.45, "click", 1.0), (1.6, "pop_high", 0.4)]],
     "list": [["items"]],  # one soft tick or click per item, worked out below
 }
+SWEEPS = {"whoosh_soft", "whoosh_fast", "whoosh_deep", "swell", "riser"}  # placed by their loudest instant
+FRAME = 1 / 30
 PRIORITY = {"hook": 9, "subscribe": 8, "chapter": 8, "money": 6, "percent": 5, "number": 5, "compare": 5,
             "word": 3, "list": 3, "quote": 2, "keyword": 1, "transition": 1}
 # How the amount setting changes things: (lowest priority that may get a sound, seconds between
@@ -361,7 +366,7 @@ def design(cues: list[Cue], vertical: bool, amount: str = "normal", seed: int = 
             snd = rng.choice(["tick", "click", "pop_high"])
             gap_items = c.data.get("gap", 0.8)
             for i in range(min(4, len(c.data.get("items", [])))):
-                out.append((c.t + 0.25 + i * gap_items, snd, 0.7, PITCHES[i % 3]))
+                out.append((c.t + 0.25 + i * gap_items + FRAME, snd, 0.7, PITCHES[i % 3]))
             recent = (recent + [snd])[-2:]
             continue
         fresh = [o for o in options if o is None or o[0][1] not in recent] or options
@@ -369,10 +374,19 @@ def design(cues: list[Cue], vertical: bool, amount: str = "normal", seed: int = 
         if pick is None:
             continue
         pitch = rng.choice(PITCHES)
+        land = 0.75 if c.kind == "number" else 1.15  # the small number pill counts faster than a stat card
         for dt, snd, gain in pick:
-            out.append((c.t + dt, snd, gain, pitch))
+            at = c.t + (land if dt == "land" else dt) + (c.data.get("mid", 0.0) if m == "transition" else 0.0)
+            out.append((_start(at, snd, pitch), snd, gain, pitch))
         recent = (recent + [pick[0][1]])[-2:]
     return out
+
+
+def _start(moment: float, name: str, pitch: float = 1.0) -> float:
+    """When a sound must start so it lands on `moment` (a whoosh peaks there; a hit starts a frame after)."""
+    if name in SWEEPS:
+        return moment - peak_time(sound(name, pitch))
+    return moment + FRAME
 
 
 def build_track(events, duration: float, out: Path, volume: float = 0.35) -> Path:
@@ -387,6 +401,103 @@ def build_track(events, duration: float, out: Path, volume: float = 0.35) -> Pat
         end = min(len(track), start + len(s))
         if end > start:
             track[start:end] += s[: end - start]
+    track = np.clip(track * volume, -1, 1)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((track * 32767).astype("<i2").tobytes())
+    return out
+
+
+# ------------------------------------------------------------------ the whiteboard marker
+# A felt marker on a whiteboard: a dry, grainy hiss whose loudness follows how fast the pen moves
+# (the drawing eases in and out, so does the sound), a tiny tap when the tip touches the board,
+# and a busier scratch for shading. Every stroke is cut from a long texture at a different place,
+# so no two strokes sound the same.
+MARKER_LEVEL = 0.45
+
+
+def _band_noise(n: int, lo: float, hi: float, rng, tilt: float = 0.0) -> np.ndarray:
+    """Noise between lo and hi Hz (soft edges), optionally darker towards the top (tilt)."""
+    X = np.fft.rfft(rng.standard_normal(n))
+    f = np.fft.rfftfreq(n, 1 / SR)
+    mask = 1 / (1 + (lo / np.maximum(f, 1)) ** 4) / (1 + (f / hi) ** 4)
+    if tilt:
+        mask *= (np.maximum(f, 100) / 1000) ** -tilt
+    return np.fft.irfft(X * mask, n)
+
+
+_TEXTURE: dict[int, np.ndarray] = {}
+
+
+def _marker_texture(seed: int = 0) -> np.ndarray:
+    """Eight seconds of felt-on-board grain."""
+    if seed not in _TEXTURE:
+        rng = np.random.default_rng(1000 + seed)
+        n = _n(8.0)
+        hiss = _band_noise(n, 1800, 7500, rng, tilt=0.3)
+        body = _band_noise(n, 350, 1400, rng) * 0.35
+        grain = _band_noise(n, 15, 70, rng)  # the felt catching on the surface, 15-70 times a second
+        grain = 0.55 + 0.45 * np.tanh(2.2 * grain / (np.abs(grain).max() + 1e-9))
+        _TEXTURE[seed] = _norm((hiss + body) * grain)
+    return _TEXTURE[seed]
+
+
+def _tap(rng) -> np.ndarray:
+    k = _n(0.012)
+    return _norm(_band_noise(k, 1200, 6000, rng)) * _env(k, 0.0004, 9)
+
+
+def marker_stroke(seconds: float, px: float, rng) -> np.ndarray:
+    """One pen stroke `px` pixels long drawn in `seconds` (eased like the picture: slow, fast, slow)."""
+    n = _n(max(0.03, seconds))
+    tex = _marker_texture(int(rng.integers(0, 3)))
+    a = int(rng.integers(0, len(tex) - n - 1)) if len(tex) > n + 1 else 0
+    x = np.resize(tex[a: a + n], n).copy()
+    u = np.linspace(0, 1, n)
+    speed = np.sin(np.pi * u) ** 0.6  # the ease-in-out of the drawing
+    x *= 0.3 + 0.7 * speed
+    fast = min(1.25, max(0.55, (px / max(seconds, 0.03)) / 1400))  # quick strokes are louder and brighter
+    x *= fast
+    edge = min(n // 2, _n(0.006))
+    if edge > 1:
+        x[:edge] *= np.linspace(0, 1, edge)
+        x[-edge:] *= np.linspace(1, 0, edge)
+    tap = _tap(rng) * 0.55
+    x[: len(tap)] += tap[: n]
+    return x * MARKER_LEVEL
+
+
+def marker_fill(seconds: float, rng) -> np.ndarray:
+    """Shading: quick back-and-forth strokes, about nine a second."""
+    n = _n(max(0.1, seconds))
+    tex = _marker_texture(int(rng.integers(0, 3)))
+    a = int(rng.integers(0, max(1, len(tex) - n - 1)))
+    x = np.resize(tex[a: a + n], n).copy()
+    t = np.arange(n) / SR
+    rate = 9.0 + rng.uniform(-1.2, 1.2)
+    x *= 0.25 + 0.75 * np.abs(np.sin(np.pi * rate * t + rng.uniform(0, 3))) ** 0.8
+    return _fade_edges(x, 20) * MARKER_LEVEL * 0.8
+
+
+def peak_time(snd: np.ndarray) -> float:
+    """Seconds from the start of a sound to its loudest moment (smoothed over 20 ms)."""
+    k = max(1, int(0.02 * SR))
+    env = np.convolve(np.abs(snd), np.ones(k) / k, mode="same")
+    return float(np.argmax(env)) / SR
+
+
+def place(track: np.ndarray, snd: np.ndarray, t: float, gain: float = 1.0):
+    """Add a sound into a track at time t (seconds)."""
+    start = max(0, int(t * SR))
+    end = min(len(track), start + len(snd))
+    if end > start:
+        track[start:end] += snd[: end - start] * gain
+
+
+def write_wav(track: np.ndarray, out: Path, volume: float = 1.0) -> Path:
     track = np.clip(track * volume, -1, 1)
     out.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(out), "wb") as w:

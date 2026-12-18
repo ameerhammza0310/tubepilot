@@ -12,7 +12,7 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .config import Channel, Settings, slugify
+from .config import LOOKS, Channel, Settings, slugify
 from .llm import get_llm
 from .media_tools import make_preview, require_ffmpeg
 from .qa import run_checks
@@ -24,10 +24,13 @@ from .stock import Asset, StockLibrary
 from . import thumbnail
 from .thumbnail import make_thumbnail
 from .tts import NATURAL, Speech, VoiceUnavailable, Word, synthesize
+from .animate import render as anim
 
 log = logging.getLogger(__name__)
 
 SHORT_MAX_SECONDS = 58.0
+ANIMATED = ("motion", "whiteboard")  # looks drawn by TubePilot itself (no stock footage)
+LOOK_NAMES = {"footage": "stock footage", "motion": "motion graphics", "whiteboard": "whiteboard"}
 
 
 class Project:
@@ -48,7 +51,8 @@ class Project:
         log.info("[%s] %s %s", self.dir.name, status, detail)
 
 
-def new_project(settings: Settings, channel: Channel, topic: str, voice_mode: str | None = None) -> Project:
+def new_project(settings: Settings, channel: Channel, topic: str, voice_mode: str | None = None,
+                look: str | None = None) -> Project:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     folder = settings.data_dir / "projects" / channel.id / f"{stamp}-{slugify(topic, 40)}"
     folder.mkdir(parents=True, exist_ok=True)
@@ -60,6 +64,7 @@ def new_project(settings: Settings, channel: Channel, topic: str, voice_mode: st
             "topic": topic,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "voice_mode": (voice_mode or channel.voice_mode).lower(),
+            "look": look if look in LOOKS else channel.video_look,
             "review": "pending",  # pending | approved | rejected (set from the dashboard)
             "outputs": {},
         }
@@ -117,17 +122,37 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
         project.data["voice_engine"] = speeches[0].engine
         project.data["voice_engines"] = sorted({sp.engine for sp in speeches})
 
-        # 3. Footage + long video ----------------------------------------------
-        long_scenes = _timeline(script, speeches, StockLibrary(settings, settings.stock_dir, "landscape"), channel, project, "landscape", style)
-        project.data["credits"] = _credits(long_scenes)
-        project.data["description"] = _description(script, channel, project.data["credits"])
-        project.status("editing", "rendering long video")
+        # 3. The long video: stock footage, or a whole animated film ----------
+        look = project.data.get("look") or channel.video_look
+        if look in ANIMATED and not anim.available():
+            log.warning("Animated videos need HyperFrames, which is not ready here; using stock footage")
+            project.data["look_note"] = "made with stock footage: the animation engine is not installed on this server"
+            look = "footage"
+        project.data["look"] = look
         long_mp4 = d / "video.mp4"
-        info = render_video(
-            long_scenes, long_mp4, work / "long", LANDSCAPE, channel.accent_color, style,
-            channel.music_dir, channel.music_volume, seed=seed, subscribe=channel.subscribe_prompt, sfx_amount=channel.sfx_amount,
-            progress=lambda a, b: project.status("editing", f"long video scene {a}/{b}"),
-        )
+        boards, anim_scenes, long_scenes = None, [], []
+        if look in ANIMATED:
+            anim_scenes = anim.load_scenes(script, speeches)
+            boards = anim.storyboard_for(d, anim_scenes, get_llm(settings), look,
+                                         progress=lambda m: project.status("editing", m))
+            project.data["credits"] = []
+            project.data["description"] = _description(script, channel, [])
+            project.status("editing", f"{LOOK_NAMES[look]}: drawing the long video")
+            info = anim.render_animation(
+                look, anim_scenes, long_mp4, work / "long", LANDSCAPE, channel.accent_color, style, boards,
+                channel.music_dir, channel.music_volume, seed=seed, sfx_amount=channel.sfx_amount,
+                progress=lambda m: project.status("editing", f"{LOOK_NAMES[look]}: {m}"),
+            )
+        else:
+            long_scenes = _timeline(script, speeches, StockLibrary(settings, settings.stock_dir, "landscape"), channel, project, "landscape", style)
+            project.data["credits"] = _credits(long_scenes)
+            project.data["description"] = _description(script, channel, project.data["credits"])
+            project.status("editing", "rendering long video")
+            info = render_video(
+                long_scenes, long_mp4, work / "long", LANDSCAPE, channel.accent_color, style,
+                channel.music_dir, channel.music_volume, seed=seed, subscribe=channel.subscribe_prompt, sfx_amount=channel.sfx_amount,
+                progress=lambda a, b: project.status("editing", f"long video scene {a}/{b}"),
+            )
         project.data["outputs"]["video"] = long_mp4.name
         try:
             project.status("editing", "making a light copy for smooth playback")
@@ -142,7 +167,7 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
         # 4. Thumbnail ----------------------------------------------------------
         project.status("thumbnail")
         project.save()
-        clean = work / "long" / f"video_h_{style.name}.mp4"  # no captions burned in
+        clean = work / "long" / f"video_h_{look if look in ANIMATED else style.name}.mp4"  # no captions burned in
         try:
             # Edited again: keep an AI picture already made for this video (only the words may change);
             # a video frame is picked again because the video changed.
@@ -165,20 +190,30 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
 
         # 5. Shorts -------------------------------------------------------------
         if make_shorts and script.shorts:
-            stock_v = StockLibrary(settings, settings.stock_dir, "portrait")
+            stock_v = StockLibrary(settings, settings.stock_dir, "portrait") if look not in ANIMATED else None
             short_style = for_shorts(style)
             shorts_out = []
             for k, pick in enumerate(script.shorts[: channel.shorts_per_video]):
                 idx = _fit_short(pick.start, pick.end, speeches)
                 project.status("shorts", f"short {k + 1}: scenes {idx[0] + 1}-{idx[-1] + 1}")
-                sub = VideoScript(script.topic, pick.title, "", "", [], [script.scenes[i] for i in idx])
-                scenes_v = _timeline(sub, [speeches[i] for i in idx], stock_v, channel, project, "portrait", short_style, prefix=f"s{k}")
                 out = d / f"short_{k + 1}.mp4"
-                render_video(
-                    scenes_v, out, work / f"short_{k + 1}", PORTRAIT, channel.accent_color, short_style,
-                    channel.music_dir, channel.music_volume, subscribe=channel.subscribe_prompt, sfx_amount=channel.sfx_amount,
-                    hook_text=pick.hook, seed=seed + k + 1,
-                )
+                if look in ANIMATED:
+                    sub_scenes = [anim_scenes[i] for i in idx]
+                    anim.render_animation(
+                        look, sub_scenes, out, work / f"short_{k + 1}", PORTRAIT, channel.accent_color, short_style,
+                        anim.short_boards(boards, idx, pick.hook), channel.music_dir, channel.music_volume,
+                        seed=seed + k + 1, sfx_amount=channel.sfx_amount,
+                        captions=anim.caption_maker(sub_scenes, PORTRAIT, short_style, channel.accent_color),
+                        progress=lambda m, k=k: project.status("shorts", f"short {k + 1}: {m}"),
+                    )
+                else:
+                    sub = VideoScript(script.topic, pick.title, "", "", [], [script.scenes[i] for i in idx])
+                    scenes_v = _timeline(sub, [speeches[i] for i in idx], stock_v, channel, project, "portrait", short_style, prefix=f"s{k}")
+                    render_video(
+                        scenes_v, out, work / f"short_{k + 1}", PORTRAIT, channel.accent_color, short_style,
+                        channel.music_dir, channel.music_volume, subscribe=channel.subscribe_prompt, sfx_amount=channel.sfx_amount,
+                        hook_text=pick.hook, seed=seed + k + 1,
+                    )
                 shorts_out.append({"file": out.name, "title": pick.title, "scenes": [idx[0], idx[-1]]})
             project.data["outputs"]["shorts"] = shorts_out
 

@@ -192,6 +192,9 @@ def migrate_legacy_layout():
     return True
 
 
+LOOKS = ("footage", "motion", "whiteboard")
+
+
 @dataclass
 class Channel:
     """A channel profile. Every field has a sensible default, so a profile can be tiny."""
@@ -216,6 +219,9 @@ class Channel:
     # Look
     accent_color: str = "#FFD400"
     style: str = "documentary"  # documentary | punchy  (see tubepilot/styles.py)
+    # What the picture is made of: stock footage with motion graphics on top, a whole film of premium
+    # motion graphics, or a hand-drawn whiteboard film (see tubepilot/animate/)
+    video_look: str = "footage"  # footage | motion | whiteboard
     # Thumbnails: where the picture comes from (auto = AI picture when set up, else a video frame),
     # how they should look (plain words, e.g. "dark background, one glowing gold coin, red arrow"),
     # where the text goes (left | right | center | bottom | none) and the text colour
@@ -298,6 +304,8 @@ class Channel:
         self.auto_days = list(self.post_days)  # autopilot makes a video for every posting day
         if self.sfx_amount not in ("normal", "light", "off"):
             self.sfx_amount = "normal"
+        if self.video_look not in LOOKS:
+            self.video_look = "footage"
         if self.voice_mode not in ("ai", "human"):
             raise ValueError("voice_mode must be ai or human")
         if not 1 <= float(self.target_minutes) <= 30:

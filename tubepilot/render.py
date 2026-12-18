@@ -320,7 +320,7 @@ def render_video(
 
         # a new scene is a new thought: it may get a soft whoosh (the sound designer decides)
         if si > 0 and blend[si - 1]:
-            cues.append(sfx.Cue(t, "transition"))
+            cues.append(sfx.Cue(t, "transition", {"mid": tr / 2}))  # the blend is fastest half way through
         elif style.flash_cuts and si > 0 and not has_chapter:
             ass.flash(t)
             cues.append(sfx.Cue(t, "transition"))

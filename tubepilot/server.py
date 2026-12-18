@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from . import __version__, publish, store
 from .config import (
-    EDITABLE_KEYS, OWNER, Settings, account_exists, data_root, list_accounts, migrate_legacy_layout,
+    EDITABLE_KEYS, LOOKS, OWNER, Settings, account_exists, data_root, list_accounts, migrate_legacy_layout,
     read_account, read_system, slugify, write_account, write_system,
 )
 from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available, write_teleprompter
@@ -210,7 +210,7 @@ def _summary(p: dict) -> dict:
         "id": p.get("id"), "channel": p.get("channel"), "topic": p.get("topic"), "title": p.get("title") or p.get("topic"),
         "status": p.get("status"), "detail": p.get("detail", ""), "review": p.get("review", "pending"),
         "created_at": p.get("created_at"), "updated_at": p.get("updated_at"), "duration": p.get("duration"),
-        "voice_mode": p.get("voice_mode", "ai"), "shorts": len(out.get("shorts", [])),
+        "voice_mode": p.get("voice_mode", "ai"), "shorts": len(out.get("shorts", [])), "look": p.get("look", "footage"),
         "thumbnail": f"/media/{p.get('channel')}/{p.get('id')}/{thumb}?v={p.get('updated_at', '')}" if thumb else None,
     }
 
@@ -242,6 +242,7 @@ class NewProject(BaseModel):
     channel: str
     topic: str
     voice_mode: str | None = None
+    look: str | None = None  # footage | motion | whiteboard (default: the channel's)
     make_shorts: bool = True
     idea_id: str | None = None
     thumb_idea: str = ""       # what the thumbnail picture should show (optional)
@@ -280,7 +281,9 @@ def create_project(body: NewProject, aid: str = Depends(account)):
         raise HTTPException(404, "Channel not found") from None
     if body.voice_mode not in (None, "ai", "human"):
         raise HTTPException(400, "voice_mode must be ai or human")
-    p = new_project(Settings.load(aid), ch, topic[:200], body.voice_mode)
+    if body.look not in (None, "", *LOOKS):
+        raise HTTPException(400, "look must be footage, motion or whiteboard")
+    p = new_project(Settings.load(aid), ch, topic[:200], body.voice_mode, body.look or None)
     req = {"idea": body.thumb_idea.strip()[:400], "text": _clean_thumb_text(body.thumb_text),
            "look_words": body.thumb_look_words.strip()[:500]}
     if any(req.values()):
@@ -399,13 +402,22 @@ def publish_on_plan(channel: str, pid: str, aid: str = Depends(account)):
 
 
 @app.post("/api/projects/{channel}/{pid}/render")
-def rerender(channel: str, pid: str, fresh: bool = False, aid: str = Depends(account)):
-    """Continue (after recording voice / after a failure) or, with fresh=true, re-edit from scratch."""
+def rerender(channel: str, pid: str, fresh: bool = False, look: str | None = None, aid: str = Depends(account)):
+    """Continue (after recording voice / after a failure) or, with fresh=true, re-edit from scratch.
+    With look=footage|motion|whiteboard the video is made again in that look."""
     d = _dir(aid, channel, pid)
     data = store.read_project(d)
     if worker.is_current(aid, channel, pid):
         raise HTTPException(409, "It is rendering right now")
     _no_active_publish(d)
+    if look is not None:
+        if look not in LOOKS:
+            raise HTTPException(400, "look must be footage, motion or whiteboard")
+        pr = Project(d)
+        pr.data["look"] = look
+        pr.data.pop("look_note", None)
+        pr.save()
+        fresh = True
     if data.get("voice_mode") == "human" and (d / "script.json").exists():
         n = len(__import__("json").loads((d / "script.json").read_text(encoding="utf-8"))["scenes"])
         if missing_scenes(d, n):
