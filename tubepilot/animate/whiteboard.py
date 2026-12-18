@@ -1,10 +1,13 @@
 """Whiteboard animation: a marker draws the story on a white board, stroke by stroke, with the voice.
 
-TubePilot plans every stroke itself (its path, length, start and duration), so the pen tip, the ink, and
-the marker sound all come from the same numbers and can never drift apart.
+TubePilot plans every stroke itself (its path, length, start and duration), so the pen tip and the ink
+always come from the same numbers and can never drift apart.
 
-Each shot is drawn on its own part of one big board; the camera slides along the board from idea to idea
-(right for a new scene, down for the next idea in the same scene).
+The board fills up like a real one: a chapter's title is written at the top and each new idea is drawn
+beside the ones before it (with an arrow when the voice links them), so the viewer keeps the whole picture
+in sight. When the chapter ends (or the board is full) every drawing is finished, the board holds for a
+moment, and an eraser wipes it clean (or the drawings fade away) before the next one starts. The board
+itself never moves, and the pen makes no sound: the voice is what the viewer listens to.
 """
 from __future__ import annotations
 
@@ -51,7 +54,7 @@ class Stroke:
     dur: float = 0.0
     rest: tuple = (0.0, 0.0)  # where the pen waits off this page
     swept: bool = False  # written as part of a quick word sweep (the pen follows the word, not this stroke)
-    group: str = ""  # strokes of one doodle: their marker sounds run together
+    board: int = 0  # which board it is drawn on (the pen leaves the board between two boards)
 
 
 @dataclass
@@ -88,6 +91,9 @@ class Page:
     ox: float
     oy: float
     beats: list[Beat] = field(default_factory=list)
+    board: int = 0
+    deadline: float | None = None  # everything on it is drawn by then (before its board is wiped)
+    not_before: float = 0.0  # nothing is drawn before this (while the board before is being wiped)
 
 
 class Board:
@@ -246,14 +252,13 @@ class Board:
         appears exactly where the marker passes."""
         p = doodles.people()[pid]
         s = height / p["h"]
-        mid, group = self.nid("m"), self.nid("g")
+        mid = self.nid("m")
         strokes, mask = [], []
         for w, flat in p["strokes"]:
             pts = [(x0 + flat[i] * s, y0 + flat[i + 1] * s) for i in range(0, len(flat), 2)]
             if len(pts) == 1:
                 pts.append((pts[0][0] + 0.6, pts[0][1]))
             svg, st = self._stroke_path(pts, "#fff", max(1.0, w * s))
-            st.group = group
             mask.append(svg)
             strokes.append(st)
         art = []
@@ -448,6 +453,8 @@ def layout(b: Board, page: Page):
         x0, y0, x1, y1 = num.box
         ring = b.loop((x0 + x1) / 2, (y0 + y1) / 2 - u, (x1 - x0) / 2 + u * 7 + size * 0.1, (y1 - y0) / 2 + u * 4.2, RED)
         lab = b.text(_short(d.get("label", ""), 40), lx, ly, u * 7, INK, max_w=W * (0.8 if P else 0.5)) if d.get("label") else None
+        if P and lab:  # a label on two lines pushes the picture down
+            iy = max(iy, lab.box[3] + u * 3 + isz * 0.5)
         ic = b.icon(d.get("icon") or "", ix, iy, isz) if d.get("icon") else None
         add(t[0], num, ring)
         add(t[0] + 0.1, lab, ic)
@@ -649,7 +656,7 @@ def layout(b: Board, page: Page):
                 add(t[0] + 0.1, b.text(_short(label, 40), cx, oy + H * 0.12, u * 9, INK, max_w=W * 0.86))
             else:
                 lx = (max(hx1, px0 + pw) + ox + W) / 2
-                lab = b.text(_short(label, 40), lx, cy, u * 8.5, INK, max_w=W * 0.4)
+                lab = b.text(_short(label, 40), lx, cy, u * 11, INK, max_w=W * 0.42)
                 x0, y0, x1, y1 = lab.box
                 add(t[0] + 0.1, lab, b.underline(x0, x1, y1 + u * 1.6, b.accent if _light_enough(b.accent) else RED))
 
@@ -787,21 +794,21 @@ def _with_hops(items: list[tuple]) -> tuple[list, float]:
     return plan, total
 
 
-def schedule(pages: list[Page], page_size):
-    """Give every stroke its start and length of time. Everything on a page is finished before the
-    camera leaves it: when the voice moves fast the pen speeds up, and long text is written a whole
-    word per quick sweep. Returns (strokes, fills, word sweeps)."""
+def schedule(pages: list[Page], board_size):
+    """Give every stroke its start and length of time. Everything on a page is finished by its deadline:
+    when the voice moves fast the pen speeds up, and long text is written a whole word per quick sweep.
+    Returns (strokes, fills, word sweeps)."""
     strokes, fills, runs = [], [], []
     cursor = 0.0
+    rest = (board_size[0] * 1.08, board_size[1] * 1.12)  # where the pen waits, off the board
     for page in pages:
-        rest = (page.ox + page_size[0] * 1.08, page.oy + page_size[1] * 1.12)
         beats = sorted(page.beats, key=lambda bt: bt.t)
-        end_of_shot = page.shot.end - 0.3
-        cursor = max(cursor, page.shot.start + 0.4)  # one pen: never two things drawn at once
+        end_of_shot = page.deadline if page.deadline is not None else page.shot.end - 0.3
+        cursor = max(cursor, page.shot.start + 0.4, page.not_before)  # one pen: never two things drawn at once
         for k, beat in enumerate(beats):
             t0 = max(beat.t, cursor)
-            nxt = beats[k + 1].t if k + 1 < len(beats) else end_of_shot
-            budget = max(0.35, nxt - t0 - 0.1)
+            nxt = max(beats[k + 1].t, t0) if k + 1 < len(beats) else end_of_shot
+            budget = max(0.35, min(nxt, end_of_shot) - t0 - 0.1)
             plan, ideal = _with_hops(_items(beat, False))
             if ideal > budget * 1.6 and any(dr.words for dr in beat.drawings):
                 plan, ideal = _with_hops(_items(beat, True))
@@ -811,10 +818,10 @@ def schedule(pages: list[Page], page_size):
                 t += hop / squeeze
                 d = d / squeeze
                 if kind == "stroke":
-                    obj.t, obj.dur, obj.rest = frame(t), max(1 / FPS, frame(d)), rest
+                    obj.t, obj.dur, obj.rest, obj.board = frame(t), max(1 / FPS, frame(d)), rest, page.board
                     strokes.append(obj)
                 elif kind == "fill":
-                    obj["t"], obj["dur"], obj["rest"] = frame(t), max(1 / FPS, frame(d)), rest
+                    obj["t"], obj["dur"], obj["rest"], obj["board"] = frame(t), max(1 / FPS, frame(d)), rest, page.board
                     fills.append(obj)
                 else:  # a word in one sweep: each letter appears as the pen passes over it
                     span = max(1e-6, obj.x1 - obj.x0)
@@ -822,9 +829,10 @@ def schedule(pages: list[Page], page_size):
                         cx = sum(p[0] for p in st.pts) / len(st.pts)
                         f = min(1.0, max(0.0, (cx - obj.x0) / span))
                         st.t, st.dur, st.rest, st.swept = frame(t + d * 0.72 * f), max(1 / FPS, frame(d * 0.3)), rest, True
+                        st.board = page.board
                         strokes.append(st)
                     runs.append({"t": frame(t), "dur": max(1 / FPS, frame(d)), "x0": obj.x0, "x1": obj.x1, "y": obj.y,
-                                 "size": obj.size, "rest": rest})
+                                 "size": obj.size, "rest": rest, "board": page.board})
                 t += d
             cursor = t + 0.05
     return strokes, fills, runs
@@ -855,7 +863,7 @@ def pen_track(strokes: list[Stroke], fills: list[dict], runs: list[dict], durati
             f = (s - cum[lo]) / seg
             return (pts[lo][0] + (pts[hi][0] - pts[lo][0]) * f, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * f)
 
-        events.append((st.t, st.t + st.dur, at, st.rest))
+        events.append((st.t, st.t + st.dur, at, st.rest, st.board))
     for fl in fills:  # scribble across the box while the colour goes in
         x, y, w, h = fl["x"], fl["y"], fl["w"], fl["h"]
 
@@ -864,14 +872,14 @@ def pen_track(strokes: list[Stroke], fills: list[dict], runs: list[dict], durati
             zig = zig if zig < 1 else 2 - zig
             return (x + w * p, y + h * (0.15 + 0.7 * zig))
 
-        events.append((fl["t"], fl["t"] + fl["dur"], at, fl["rest"]))
+        events.append((fl["t"], fl["t"] + fl["dur"], at, fl["rest"], fl["board"]))
     for r in runs:  # a quick word: the tip runs along it, bobbing up and down like handwriting
         letters = max(1.0, (r["x1"] - r["x0"]) / (r["size"] * 0.42))
 
         def at(p, r=r, letters=letters):
             return (r["x0"] + (r["x1"] - r["x0"]) * p, r["y"] + r["size"] * 0.16 * math.sin(p * letters * 2 * math.pi))
 
-        events.append((r["t"], r["t"] + r["dur"], at, r["rest"]))
+        events.append((r["t"], r["t"] + r["dur"], at, r["rest"], r["board"]))
     events.sort(key=lambda e: e[0])
     n = int(duration * FPS) + 2
     track = []
@@ -883,7 +891,7 @@ def pen_track(strokes: list[Stroke], fills: list[dict], runs: list[dict], durati
         if not events:
             track.append(None)
             continue
-        e0, e1, fn, rest = events[k]
+        e0, e1, fn, rest, board = events[k]
         if e0 <= t <= e1:
             track.append(fn((t - e0) / max(1e-6, e1 - e0)))
             continue
@@ -897,7 +905,7 @@ def pen_track(strokes: list[Stroke], fills: list[dict], runs: list[dict], durati
             continue
         gap = nxt[0] - e1
         first = nxt[2](0)
-        if gap <= 1.4:  # short pause: glide to the next stroke's start
+        if gap <= 1.4 and nxt[4] == board:  # short pause on the same board: glide to the next stroke's start
             p = ease(min(1, max(0, (t - e1) / gap)))
             track.append((last[0] + (first[0] - last[0]) * p, last[1] + (first[1] - last[1]) * p))
         else:  # long pause: the pen leaves the board and comes back
@@ -916,6 +924,185 @@ def _off(p, rest, amount):
     return (p[0] + (rest[0] - p[0]) * amount, p[1] + (rest[1] - p[1]) * amount)
 
 
+# ------------------------------------------------------------------ boards: which ideas share a board
+CAP = {False: 3, True: 4}  # the most ideas on one board: landscape (side by side), portrait (two rows of two)
+HOLD = 0.6  # a finished board stays this long, complete, before it is wiped
+WIPES = {"rows": 1.15, "columns": 1.15, "fade": 0.75}  # seconds each way of clearing the board takes
+LINKS = {"so", "then", "this", "that", "that's", "thats", "which", "because", "therefore", "thus", "hence", "and",
+         "now", "as", "it", "these", "those", "result", "meaning", "means"}  # words that carry the story on
+
+
+@dataclass
+class Sheet:
+    """One board: an optional heading (the chapter's title) and the ideas drawn on it, in order."""
+    head: Shot | None
+    cells: list[Shot]
+    wipe: str = ""  # how it is cleared ("" for the last board)
+    wipe_t: float = 0.0
+
+    @property
+    def shots(self) -> list[Shot]:
+        return ([self.head] if self.head else []) + self.cells
+
+
+def _is_heading(sh: Shot, chapter_starts: list[float]) -> bool:
+    return sh.shape == "title" and (bool(sh.data.get("hook")) or any(abs(sh.start - c) < 0.05 for c in chapter_starts))
+
+
+def sheets(shots: list[Shot], portrait: bool, chapter_starts: list[float]) -> list[Sheet]:
+    """Group the shots into boards: a new board for each chapter, and more boards when a chapter has more
+    ideas than fit (shared out evenly, so no board is left with one lonely drawing)."""
+    cap = CAP[portrait]
+    segs: list[list[Shot]] = []
+    for sh in shots:
+        if not segs or _is_heading(sh, chapter_starts):
+            segs.append([])
+        segs[-1].append(sh)
+    out = []
+    for seg in segs:
+        head = seg[0] if len(seg) > 1 and _is_heading(seg[0], chapter_starts) else None
+        body = seg[1:] if head else seg
+        n = max(1, math.ceil(len(body) / cap))
+        k = 0
+        for i in range(n):
+            size = len(body) // n + (1 if i < len(body) % n else 0)
+            out.append(Sheet(head if i == 0 else None, body[k:k + size]))
+            k += size
+    return [sh for sh in out if sh.shots]
+
+
+def _area(W: int, H: int, captions: bool) -> tuple:
+    """The part of the frame drawings may use."""
+    if H > W:  # Shorts: the drawings stay above the captions
+        return (W * 0.05, H * 0.04, W * 0.95, H * 0.62)
+    if captions:  # a long video with captions: a strip at the bottom stays free for them
+        return (W * 0.04, H * 0.05, W * 0.96, H * 0.8)
+    return (W * 0.04, H * 0.06, W * 0.96, H * 0.94)
+
+
+def _cells(k: int, box: tuple, portrait: bool, gap: float) -> list[tuple]:
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if k <= 1:
+        return [box]
+    if not portrait:  # side by side, read left to right
+        cw = (w - gap * (k - 1)) / k
+        return [(x0 + i * (cw + gap), y0, x0 + i * (cw + gap) + cw, y1) for i in range(k)]
+    ch = (h - gap) / 2
+    if k == 2:
+        return [(x0, y0, x1, y0 + ch), (x0, y0 + ch + gap, x1, y1)]
+    cw = (w - gap) / 2
+    top = [(x0, y0, x1, y0 + ch)] if k == 3 else [(x0, y0, x0 + cw, y0 + ch), (x0 + cw + gap, y0, x1, y0 + ch)]
+    return top + [(x0, y0 + ch + gap, x0 + cw, y1), (x0 + cw + gap, y0 + ch + gap, x1, y1)]
+
+
+DESIGN = {False: (194, 100), True: (100, 115)}  # the board shapes the layouts were made for, in units: wide, tall
+
+
+def _in_cell(b: Board, page: Page, cell: tuple, unit: float):
+    """Lay a shot out on a board of the shape its layout was made for, then fit the drawing into its cell
+    (so nothing spills out of its part of the board or crowds the next idea, and a small drawing grows)."""
+    keep = (b.w, b.h, b.u, b.portrait, b.top)
+    x0, y0, x1, y1 = cell
+    cw, ch = x1 - x0, y1 - y0
+    tall = cw / ch < 1.3  # nearer the tall shape than the wide one
+    b.w, b.h = DESIGN[tall][0] * unit, DESIGN[tall][1] * unit
+    b.u, b.portrait, b.top = unit, tall, 0.0
+    page.ox, page.oy = 0.0, 0.0
+    try:
+        layout(b, page)
+    finally:
+        b.w, b.h, b.u, b.portrait, b.top = keep
+    drawings = [dr for bt in page.beats for dr in bt.drawings]
+    if not drawings:
+        return
+    bx0 = min(dr.box[0] for dr in drawings)
+    by0 = min(dr.box[1] for dr in drawings)
+    bx1 = max(dr.box[2] for dr in drawings)
+    by1 = max(dr.box[3] for dr in drawings)
+    bw, bh = max(1.0, bx1 - bx0), max(1.0, by1 - by0)
+    s = min(cw * 0.94 / bw, ch * 0.94 / bh, 1.1)
+    tx = x0 + (cw - bw * s) / 2 - bx0 * s
+    ty = y0 + (ch - bh * s) / 2 - by0 * s
+    for dr in drawings:
+        _move(dr, s, tx, ty)
+    page.ox, page.oy = x0, y0
+
+
+def _move(dr: Drawing, s: float, tx: float, ty: float):
+    """Scale a finished drawing by s and move it by (tx, ty): the picture and everything the pen follows."""
+    def pt(p):
+        return (p[0] * s + tx, p[1] * s + ty)
+
+    dr.svg = f'<g transform="translate({tx:.1f} {ty:.1f}) scale({s:.4f})">{dr.svg}</g>'
+    for st in dr.strokes:
+        st.pts = [pt(q) for q in st.pts]
+        st.px *= s
+    for wr in dr.words:
+        wr.x0, wr.x1, wr.y, wr.size = wr.x0 * s + tx, wr.x1 * s + tx, wr.y * s + ty, wr.size * s
+    x0, y0 = pt(dr.box[:2])
+    x1, y1 = pt(dr.box[2:])
+    dr.box = (x0, y0, x1, y1)
+    if dr.fill:
+        f = dr.fill
+        f.setdefault("rw", f["w"])  # the colour's own width, which the page animates
+        f["x"], f["y"] = pt((f["x"], f["y"]))
+        f["w"], f["h"] = f["w"] * s, f["h"] * s
+
+
+def _heading(b: Board, page: Page, band: tuple):
+    """A chapter's title, written across the top of its board and underlined."""
+    x0, y0, x1, y1 = band
+    text = page.shot.data.get("text", "")
+    size = (y1 - y0) * 0.62
+    while size > (y1 - y0) * 0.3 and len(b.wrap(text, size, (x1 - x0) * 0.9)) > 1:
+        size *= 0.92
+    txt = b.text(text, (x0 + x1) / 2, y0 + (y1 - y0) * 0.66, size, INK, max_w=(x1 - x0) * 0.9)
+    tx0, _ty0, tx1, ty1 = txt.box
+    line = b.underline(tx0 - b.u, tx1 + b.u, ty1 + b.u * 1.2, RED)
+    page.beats.append(Beat(page.shot.times[0] if page.shot.times else page.shot.start + 0.3, [txt, line]))
+
+
+def _links(sh: Shot) -> bool:
+    first = next((re.sub(r"[^a-z']", "", w.text.lower()) for w in sh.words if re.sub(r"[^a-z']", "", w.text.lower())), "")
+    return first in LINKS
+
+
+def _arrow_between(b: Board, a: tuple, z: tuple, gap: float) -> Drawing:
+    """A short curved arrow from one idea's cell to the next one's, across the gap between them."""
+    ca = ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2)
+    cz = ((z[0] + z[2]) / 2, (z[1] + z[3]) / 2)
+    mx, my = (ca[0] + cz[0]) / 2, (ca[1] + cz[1]) / 2
+    dx, dy = cz[0] - ca[0], cz[1] - ca[1]
+    n = math.hypot(dx, dy) or 1
+    half = gap * 0.95
+    p0 = (mx - dx / n * half, my - dy / n * half)
+    p1 = (mx + dx / n * half, my + dy / n * half)
+    return b.curve(p0, p1, -0.22, BLUE)
+
+
+def _wipe_path(kind: str, box: tuple, W: float) -> tuple[list, float]:
+    """The eraser's zig-zag across the board: (points, band width)."""
+    x0, y0, x1, y1 = box
+    over = W * 0.12
+    pts = []
+    if kind == "rows":
+        n = 3
+        band = (y1 - y0) / n * 1.2
+        for r in range(n):
+            y = y0 + (r + 0.5) * (y1 - y0) / n
+            xs = (x0 - over, x1 + over) if r % 2 == 0 else (x1 + over, x0 - over)
+            pts += [(xs[0], y), (xs[1], y)]
+    else:
+        n = 4 if (x1 - x0) > (y1 - y0) else 3
+        band = (x1 - x0) / n * 1.2
+        for c in range(n):
+            x = x0 + (c + 0.5) * (x1 - x0) / n
+            ys = (y0 - over, y1 + over) if c % 2 == 0 else (y1 + over, y0 - over)
+            pts += [(x, ys[0]), (x, ys[1])]
+    return pts, band
+
+
 # ------------------------------------------------------------------ the page
 CSS = """
 html, body { margin: 0; background: %(paper)s; }
@@ -923,13 +1110,13 @@ html, body { margin: 0; background: %(paper)s; }
 .board { position: absolute; inset: 0; background:
   radial-gradient(ellipse at 30%% 20%%, rgba(255,255,255,.9) 0%%, rgba(255,255,255,0) 55%%),
   radial-gradient(ellipse at 50%% 50%%, %(paper)s 55%%, #eceae4 140%%); }
-#zoom { position: absolute; inset: 0; transform-origin: 50%% 50%%; will-change: transform; }
-#cam { position: absolute; left: 0; top: 0; width: 1px; height: 1px; will-change: transform; }
-.page { position: absolute; width: %(w)dpx; height: %(h)dpx; }
+.page { position: absolute; left: 0; top: 0; width: %(w)dpx; height: %(h)dpx; }
 .page svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .st { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.er { fill: none; stroke: #000; stroke-linecap: round; stroke-linejoin: round; }
 #pen { position: absolute; left: 0; top: 0; width: %(pen)dpx; height: %(pen)dpx; will-change: transform; z-index: 10; }
-#pen img { width: 100%%; height: 100%%; display: block; }
+#pen img, #eraser img { width: 100%%; height: 100%%; display: block; }
+#eraser { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; z-index: 11; }
 .vignette { position: absolute; inset: 0; pointer-events: none;
   background: radial-gradient(ellipse at center, rgba(0,0,0,0) 62%%, rgba(40,36,30,.10) 100%%); }
 """
@@ -946,12 +1133,16 @@ for (const [id, t, d] of SPEC.strokes) {
 for (const [id, t, d, w] of SPEC.fills) {
   const el = byId(id); if (el) tl.to(el, { attr: { width: w }, duration: d, ease: "none" }, t);
 }
-const cam = byId("cam");
-gsap.set(cam, { x: SPEC.cam0[0], y: SPEC.cam0[1] });
-for (const [t, d, x, y] of SPEC.camera) tl.to(cam, { x: x, y: y, duration: d, ease: "power2.inOut" }, t);
-const zoom = byId("zoom");
-gsap.set(zoom, { scale: 1 });
-for (const [t, d, s, e] of SPEC.zoom) tl.to(zoom, { scale: s, duration: d, ease: e }, t);
+const eraser = byId("eraser");
+for (const w of SPEC.wipes) {
+  const el = byId(w.id); if (!el) continue;
+  if (w.kind === "fade") { tl.to(el, { opacity: 0, duration: w.d, ease: "power1.inOut" }, w.t); continue; }
+  const L = parseFloat(el.style.strokeDashoffset);
+  tl.fromTo(el, { strokeDashoffset: L }, { strokeDashoffset: 0, duration: w.d, ease: "none", immediateRender: false }, w.t);
+  tl.set(eraser, { opacity: 1, width: w.ew, height: w.eh, rotation: w.rot, x: w.keys[0][2] - w.ew / 2, y: w.keys[0][3] - w.eh / 2 }, w.t);
+  for (const [t, d, x, y] of w.keys.slice(1)) tl.to(eraser, { x: x - w.ew / 2, y: y - w.eh / 2, duration: d, ease: "none" }, t);
+  tl.set(eraser, { opacity: 0 }, w.t + w.d);
+}
 const pen = byId("pen"), track = SPEC.pen, nib = SPEC.nib;
 function placePen(t) {
   const f = Math.max(0, Math.min(track.length / 2 - 1, Math.round(t * SPEC.fps)));
@@ -969,81 +1160,97 @@ def build(clock: Clock, size: tuple[int, int], accent: str, seed: int = 0, capti
     """The whiteboard film for a storyboard on the clock.
     Returns (css, body, runtime, spec, sound events, asset files)."""
     W, H = size
-    if caption_space and H > W:  # Shorts: drawings stay in the top part, captions go underneath
-        b = Board(W, round(H * 0.58), accent, seed, top=H * 0.05)
-    else:
-        b = Board(W, H, accent, seed)
+    portrait = H > W
+    area = _area(W, H, caption_space)
+    ax0, ay0, ax1, ay1 = area
+    b = Board(round(ax1 - ax0), round(ay1 - ay0), accent, seed)
+    rng = random.Random(seed * 7 + 3)
+    gap = (W if not portrait else H) * 0.05
+    boards = sheets(clock.shots, portrait, [c[0] for c in clock.chapters])
     pages: list[Page] = []
-    col, row = -1, 0
-    last_scene = None
-    for sh in clock.shots:
-        if sh.scene != last_scene:
-            col, row = col + 1, 0
-            last_scene = sh.scene
-        else:
-            row += 1
-        page = Page(sh, col * (W + 260), row * (H + 180) + (col % 2) * 40)
-        layout(b, page)
-        pages.append(page)
+    for bi, sheet in enumerate(boards):
+        cells_box = area
+        if sheet.head:
+            band_h = (ay1 - ay0) * (0.15 if not portrait else 0.14)
+            page = Page(sheet.head, ax0, ay0, board=bi)
+            _heading(b, page, (ax0, ay0, ax1, ay0 + band_h))
+            pages.append(page)
+            cells_box = (ax0, ay0 + band_h + gap * 0.3, ax1, ay1)
+        rects = _cells(len(sheet.cells), cells_box, portrait, gap)
+        for k, (sh, cell) in enumerate(zip(sheet.cells, rects)):
+            page = Page(sh, cell[0], cell[1], board=bi)
+            _in_cell(b, page, cell, b.u)
+            if k and _links(sh):  # the voice carries the story on from the idea before: an arrow says so
+                when = min(sh.start + 0.25, min((bt.t for bt in page.beats), default=sh.start + 0.25) - 0.02)
+                page.beats.append(Beat(when, [_arrow_between(b, rects[k - 1], cell, gap)]))
+            pages.append(page)
+    # when each board is wiped: complete and held for a moment, cleared just as the next one begins
+    last_kind = ""
+    for bi in range(len(boards) - 1):
+        nxt = boards[bi + 1]
+        kinds = ["rows", "columns"] if nxt.head else ["rows", "columns", "fade"]
+        kinds = [k for k in kinds if k != last_kind] or kinds
+        kind = rng.choice(kinds)
+        last_kind = kind
+        t_next = nxt.shots[0].start
+        wipe_t = frame(max(t_next - 0.45, boards[bi].shots[-1].start + 1.2))
+        boards[bi].wipe, boards[bi].wipe_t = kind, wipe_t
+        for page in pages:
+            if page.board == bi and page.shot is boards[bi].shots[-1]:
+                page.deadline = wipe_t - HOLD
+            if page.board == bi + 1:
+                page.not_before = wipe_t + WIPES[kind] + 0.05
+    for page in pages:  # an earlier idea on a board also finishes before the next one is drawn
+        if page.deadline is None:
+            page.deadline = page.shot.end - 0.3
     strokes, fills, runs = schedule(pages, (W, H))
-    pen_size = round(300 * b.u / 10.8)
+    pen_size = round(300 * b.u * 0.8 / 10.8)
     nib = 27.3 * pen_size / 300
     track = pen_track(strokes, fills, runs, clock.duration)
     flat = []
     for p in track:
         p = p or (W * 2, H * 2)
         flat += [round(p[0], 1), round(p[1], 1)]
-    camera, zoom, events = [], [], []
-    moves = [0.0]
-    for k, page in enumerate(pages):
-        if k == 0:
-            continue
-        t0 = frame(max(page.shot.start - 0.35, pages[k - 1].shot.start + 0.5))
-        camera.append([t0, 0.8, -page.ox, -page.oy])
-        zoom += [[t0, 0.4, 0.94, "sine.inOut"], [frame(t0 + 0.4), 0.4, 1.0, "sine.inOut"]]  # step back, glide, step in
-        moves.append(t0 + 0.8)
-        events.append((t0 + 0.4, "pan"))
-    for k, a in enumerate(moves):  # while a page holds, the camera leans in very slowly
-        b_ = (camera[k][0] if k < len(camera) else clock.duration) - 0.05
-        if b_ - a > 1.0:
-            zoom.append([frame(a), frame(b_ - a), 1.025, "none"])
-    run = None  # a doodle's many little strokes: one marker sound while the pen keeps going
-    for st in strokes:
-        if st.swept:
-            continue
-        if run and st.group and st.group == run[4] and st.t - (run[0] + run[1]) < 0.12:
-            run[1] = st.t + st.dur - run[0]
-            run[2] += st.px
-            continue
-        if run:
-            events.append((run[0], "marker", run[1], run[2]))
-        run = [st.t, st.dur, st.px, None, st.group] if st.group else None
-        if not st.group:
-            events.append((st.t, "marker", st.dur, st.px))
-    if run:
-        events.append((run[0], "marker", run[1], run[2]))
-    for r in runs:
-        events.append((r["t"], "marker", r["dur"], (r["x1"] - r["x0"]) * 2.5))
-    for fl in fills:
-        events.append((fl["t"], "marker_fill", fl["dur"], fl["w"]))
-    page_html = []
-    for k, page in enumerate(pages):
-        a = max(0.0, page.shot.start - 1.4)
-        e = min(clock.duration, page.shot.end + 1.4) if k + 1 < len(pages) else clock.duration
-        inner = "".join(dr.svg for bt in page.beats for dr in bt.drawings)
-        page_html.append(f'<div class="clip page" data-start="{frame(a):.3f}" data-duration="{frame(e - a):.3f}" '
-                         f'style="left:0;top:0"><svg width="1" height="1">{inner}</svg></div>')
+    wipes, html_pages = [], []
+    for bi, sheet in enumerate(boards):
+        inner = "".join(dr.svg for page in pages if page.board == bi for bt in page.beats for dr in bt.drawings)
+        a = max(0.0, sheet.shots[0].start - 0.2)
+        e = clock.duration if not sheet.wipe else min(clock.duration, sheet.wipe_t + WIPES[sheet.wipe] + 0.1)
+        gid = f"w{bi}"
+        if sheet.wipe in ("rows", "columns"):
+            pts, band = _wipe_path(sheet.wipe, (0, 0, W, H) if not portrait else (0, 0, W, ay1 + H * 0.02), W)
+            L = svgpath.length(pts)
+            d = WIPES[sheet.wipe]
+            eid = f"e{bi}"
+            inner = (f'<mask id="m{gid}" maskUnits="userSpaceOnUse" x="{-W}" y="{-H}" width="{W * 3}" height="{H * 3}">'
+                     f'<rect x="{-W}" y="{-H}" width="{W * 3}" height="{H * 3}" fill="#fff"/>'
+                     f'<path id="{eid}" class="er" d="{svgpath.to_d(pts, 1)}" stroke-width="{band:.0f}" '
+                     f'style="stroke-dasharray:{L:.1f} {L + 400:.1f};stroke-dashoffset:{L:.1f}"/></mask>'
+                     f'<g mask="url(#m{gid})">{inner}</g>')
+            keys, cum = [[sheet.wipe_t, 0, pts[0][0], pts[0][1]]], 0.0
+            for k in range(1, len(pts)):
+                seg = math.dist(pts[k - 1], pts[k])
+                keys.append([round(sheet.wipe_t + d * cum / L, 3), round(d * seg / L, 3), round(pts[k][0], 1), round(pts[k][1], 1)])
+                cum += seg
+            ew, eh = band * 0.98, band * 0.98 * 190 / 440  # the eraser's long side spans the band
+            wipes.append({"kind": sheet.wipe, "t": sheet.wipe_t, "d": d, "id": eid, "keys": keys,
+                          "ew": round(ew, 1), "eh": round(eh, 1), "rot": 90 if sheet.wipe == "rows" else 0})
+        elif sheet.wipe == "fade":
+            inner = f'<g id="{gid}">{inner}</g>'
+            wipes.append({"kind": "fade", "t": sheet.wipe_t, "d": WIPES["fade"], "id": gid})
+        html_pages.append(f'<div class="clip page" data-start="{frame(a):.3f}" data-duration="{frame(e - a):.3f}">'
+                          f'<svg width="1" height="1">{inner}</svg></div>')
     spec = {
         "strokes": [[s.id, s.t, s.dur] for s in strokes],
-        "fills": [[f["id"], f["t"], f["dur"], round(f["w"], 1)] for f in fills],
-        "camera": camera, "zoom": zoom, "cam0": [-pages[0].ox, -pages[0].oy] if pages else [0, 0],
-        "pen": flat, "nib": round(nib, 2), "fps": FPS, "duration": clock.duration,
+        "fills": [[f["id"], f["t"], f["dur"], round(f.get("rw", f["w"]), 1)] for f in fills],
+        "wipes": wipes, "pen": flat, "nib": round(nib, 2), "fps": FPS, "duration": clock.duration,
     }
     css = CSS % {"w": W, "h": H, "paper": PAPER, "pen": pen_size}
     body = (f'<div class="clip board" data-start="0" data-duration="{clock.duration:.3f}"></div>'
-            f'<div id="zoom"><div id="cam">{"".join(page_html)}<div id="pen"><img src="assets/marker.svg" alt=""></div></div></div>'
+            f'{"".join(html_pages)}<div id="pen"><img src="assets/marker.svg" alt=""></div>'
+            f'<div id="eraser"><img src="assets/eraser.svg" alt=""></div>'
             f'<div class="clip vignette" data-start="0" data-duration="{clock.duration:.3f}"></div>')
-    return css, body, RUNTIME, spec, events, ["marker.svg"]
+    return css, body, RUNTIME, spec, [], ["marker.svg", "eraser.svg"]
 
 
 def escape(s: str) -> str:

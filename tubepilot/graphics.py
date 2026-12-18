@@ -15,6 +15,7 @@ from .styles import Style
 from .tts import Word
 
 WHITE, BLACK = "&H00FFFFFF&", "&H00000000&"
+YELLOW = "&H0000D4FF&"  # #FFD400, the karaoke highlight
 
 
 @dataclass
@@ -91,7 +92,9 @@ class AssBuilder:
                 end = min(end, chunks[k + 1][0].start)  # never two lines on screen at once
             if boxed:
                 self._caption_box(chunk, chunk[0].start, end)
-            if st.captions == "lower":
+            if st.captions == "lower" and st.caption_karaoke:
+                self._karaoke(chunk, end)
+            elif st.captions == "lower":
                 self._reveal(chunk, emphasis, "Cap", end, pop=False)
             else:
                 self._reveal(chunk, emphasis, "CapBig", end, pop=True)
@@ -132,6 +135,22 @@ class AssBuilder:
 
     def _word(self, w: Word) -> str:
         return _esc(w.text.upper() if self.st.caption_upper else w.text)
+
+    def _karaoke(self, chunk: list[Word], chunk_end: float):
+        """The whole line at once; the word being spoken is yellow, and the highlight moves word by word.
+
+        Only colours change between events, so the line never shifts."""
+        start = chunk[0].start
+        for i, w in enumerate(chunk):
+            end = chunk[i + 1].start if i + 1 < len(chunk) else chunk_end
+            if end - start < 0.05 and i + 1 < len(chunk):
+                continue  # too short to see: the next word takes over from here
+            parts = [self._word(x) for x in chunk]
+            fade = "\\t(0,70,\\c" + YELLOW + ")" if start > chunk[0].start else ""
+            parts[i] = f"{{\\c{WHITE if fade else YELLOW}{fade}}}{parts[i]}{{\\c{WHITE}}}"
+            lead = "" if start > chunk[0].start else "{\\fad(80,0)}"
+            self._ev(10, start, end, "Cap", lead + " ".join(parts))
+            start = end
 
     def _reveal(self, chunk: list[Word], emphasis: set[str], style: str, chunk_end: float, pop: bool):
         hidden = "{\\alpha&HFF&}"

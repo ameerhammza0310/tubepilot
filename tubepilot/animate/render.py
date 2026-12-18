@@ -296,11 +296,12 @@ def short_boards(boards: list[list[dict]], idx: list[int], hook: str) -> list[li
 
 
 def simple_captions(style):
-    """Plain subtitle-line captions (for long animated films: readable, never in the way of the pictures)."""
+    """Simple subtitle-line captions for long animated films: the whole line shows and the spoken word turns yellow."""
     import dataclasses
 
     return dataclasses.replace(style, captions="lower", caption_words=min(style.caption_words, 7) if style.captions == "lower" else 6,
-                               caption_upper=False, caption_scale=0.07, caption_box=True)
+                               caption_upper=False, caption_scale=0.07, caption_box=True,
+                               caption_karaoke=True)
 
 
 def caption_maker(scenes: list[AnimScene], size, style, accent: str):

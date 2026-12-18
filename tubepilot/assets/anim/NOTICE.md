@@ -7,6 +7,7 @@ TubePilot's animated looks use these open resources. All of them allow commercia
 | `icons.json.gz` | 5,683 line and solid icons (paths, names, tags) | Tabler Icons, https://tabler.io/icons, by Paweł Kuna and contributors | MIT |
 | `pen-font.json.gz` | pen centre-lines and outlines of the Caveat typeface (Latin letters, digits, punctuation), plus centre-lines for a few symbols added by TubePilot | Caveat by Impallari Type (https://github.com/googlefonts/caveat); the letter centre-lines are taken from HyperFrames' hand-writing block (https://github.com/heygen-com/hyperframes) | Caveat: SIL Open Font License 1.1; HyperFrames: Apache 2.0 |
 | `marker.svg` | the whiteboard marker | drawn for TubePilot | part of TubePilot |
+| `eraser.svg` | the whiteboard eraser | drawn for TubePilot | part of TubePilot |
 | `people.json.gz` | 16 doodle characters (drawing and the pen strokes that draw it) | Open Peeps by Pablo Stanley, https://www.openpeeps.com; the path data comes from react-peeps by Emre Çakır, https://github.com/CeamKrier/react-peeps (the pen strokes were traced by TubePilot) | drawings: CC0 (public domain); react-peeps: MIT |
 | `countries.json.gz` | outlines of 241 countries and territories, with their common names | Natural Earth 1:50m admin-0 countries, https://www.naturalearthdata.com (borders as drawn de facto) | public domain |
 

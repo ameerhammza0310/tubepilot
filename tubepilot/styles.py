@@ -30,6 +30,7 @@ class Style:
     sfx_volume: float
     music_duck: bool
     caption_box: bool = False  # a soft dark box behind each caption line (readable on any background)
+    caption_karaoke: bool = False  # the whole line shows at once and the word being spoken turns yellow
 
 
 STYLES = {

@@ -185,7 +185,7 @@ A finished video can be made again in another look from its page (*Remake*); the
 |---|---|
 | Stock footage + graphics | real footage cut on the voice's pauses, with motion graphics on top (the classic look) |
 | Premium motion graphics | the whole film is designed motion: words rise out of masks, numbers count up and land, icons draw themselves, charts grow, the camera travels along timelines; each chapter opens with a colour flood and lives in its own world (dark ink, warm paper, deep colour) |
-| Whiteboard drawing | a marker draws the story on a whiteboard while the voice speaks: hand-written words, icons with a quick colour fill, arrows, circles, charts, doodle people who feel or say something (in a speech or thought bubble) and maps of the countries the voice names; the camera slides along the board from idea to idea |
+| Whiteboard drawing | a marker draws the story on a whiteboard while the voice speaks: hand-written words, icons with a quick colour fill, arrows, circles, charts, doodle people who feel or say something (in a speech or thought bubble) and maps of the countries the voice names. Each chapter fills one board: its title at the top, then each new idea drawn beside the last (arrows link ideas that follow on). A full board is wiped with an eraser or fades away; the board itself never moves |
 
 How the animated looks are made:
 
@@ -200,14 +200,18 @@ How the animated looks are made:
   shot in four, and a map only for countries the voice actually names. Both are free artwork (see
   `tubepilot/assets/anim/NOTICE.md`), safe for monetised channels.
 - **The engines** (`premium.py`, `whiteboard.py`) turn the timed storyboard into a HyperFrames film. The
-  whiteboard plans every pen stroke itself, so the marker tip, the ink and the marker sound all come from the
-  same numbers. Long text is written faster (a whole word per sweep) so a page is always finished before the
-  camera moves on.
+  whiteboard plans every pen stroke itself, so the marker tip and the ink always move together. Long text is
+  written faster (a whole word per sweep).
+- **Whiteboard boards**: one board per chapter. The chapter's title is written across the top and
+  underlined; each idea gets its own part of the board (up to 3 side by side in a long video, 4 in a Short)
+  and earlier drawings stay while new ones are added. When a chapter has more ideas than fit, it continues on
+  a fresh board. A board is cleared only once every drawing on it is finished and has been seen for a moment:
+  an eraser wipes it row by row or column by column, or (inside a chapter) it fades away. The whiteboard is
+  silent apart from the voice and music: no pen scratch and no whooshes.
 - **The sound** is built from the same times as the picture, and a sound director decides which sounds are
   really played: the most meaningful win (a chapter opening, money arriving, a number landing), every sound
   gets room around it (about 2 s), alike sounds are spread further apart, and whooshes are rare (8 s or
-  more apart). Most moves and most elements are silent. The whiteboard marker's scratch follows each stroke
-  (louder when the pen moves faster). Nothing is added "per cut".
+  more apart). Most moves and most elements are silent. Nothing is added "per cut".
 - **Motion graphics tell the story shot by shot.** The director gives a new shot to every sentence or clause
   (about every 6-14 words), so the picture changes as fast as the story does. Between two ideas the film
   makes a move, picked from what the voice is doing and never the same twice in a row: the camera travels
@@ -217,9 +221,9 @@ How the animated looks are made:
   Story shots: words that rise one by one as they are spoken (the key word marked), money or goods moving
   from one side to another, one icon multiplying into a crowd, a ring that fills to a percentage, a checklist
   that ticks itself. Plus numbers, comparisons, timelines, mind maps and the rest.
-- **Captions on long motion videos**: simple lower-third captions (a few words at a time, the spoken word
-  highlighted). The motion shots leave that strip free. Footage videos already have their own captions; the
-  whiteboard look has none.
+- **Captions on long animated videos** (motion graphics and whiteboard): simple captions at the bottom. The
+  whole line shows at once and the word being spoken turns yellow, moving word by word. The pictures leave
+  that strip free. Footage videos already have their own captions.
 - Shorts use the same look in portrait, keep the lower part of the screen for word-by-word captions, and open
   with the hook written on screen.
 - Rendering takes about 1.5-2.5 times the length of the video on a 4-core server (motion graphics, now with

@@ -139,9 +139,8 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             project.data["credits"] = []
             project.data["description"] = _description(script, channel, [])
             project.status("editing", f"{LOOK_NAMES[look]}: drawing the long video")
-            # motion graphics carry simple captions (a whiteboard already writes its words on the board)
-            long_captions = anim.caption_maker(anim_scenes, LANDSCAPE, anim.simple_captions(style), channel.accent_color) \
-                if look == "motion" else None
+            # simple captions under the pictures: the whole line, with the spoken word in yellow
+            long_captions = anim.caption_maker(anim_scenes, LANDSCAPE, anim.simple_captions(style), channel.accent_color)
             info = anim.render_animation(
                 look, anim_scenes, long_mp4, work / "long", LANDSCAPE, channel.accent_color, style, boards,
                 channel.music_dir, channel.music_volume, seed=seed, sfx_amount=channel.sfx_amount, captions=long_captions,
