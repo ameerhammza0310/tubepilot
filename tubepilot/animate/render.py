@@ -121,6 +121,40 @@ def narration_track(scenes: list[AnimScene], clock: timeline.Clock, out: Path) -
     return sfx.write_wav(track[: int(clock.duration * sfx.SR)], out)
 
 
+# sounds that feel alike: the ear hears them as the same sound, so they need more room between them
+FAMILY = {"whoosh_soft": "air", "whoosh_fast": "air", "whoosh_deep": "air", "swell": "air", "riser": "air",
+          "pop": "pop", "pop_high": "pop", "pop_low": "pop", "blip": "pop", "tick": "tick", "click": "tick",
+          "hit_soft": "hit", "impact": "hit", "boom": "hit"}
+# (fewest seconds between any two sounds, between two of a family, between two whooshes, lowest priority kept)
+BUDGET = {"normal": (1.9, 3.5, 8.0, 3), "light": (3.2, 6.0, 14.0, 5)}
+
+
+def direct_sounds(events: list[tuple], amount: str) -> list[tuple]:
+    """Choose which of the sounds the picture asked for are really played. Not every move and not every
+    element gets one: the most meaningful win (a chapter opening, money arriving, a number landing), each
+    sound gets room around it, alike sounds are spread further apart, and whooshes are rare."""
+    if amount not in BUDGET:
+        return []
+    gap, fam_gap, air_gap, floor = BUDGET[amount]
+
+    def prio(ev):
+        return ev[3] if len(ev) > 3 else 5
+
+    kept: list[tuple] = []
+    for ev in sorted((ev for ev in events if prio(ev) >= floor), key=lambda ev: (-prio(ev), ev[0])):
+        t, fam = ev[0], FAMILY.get(ev[1], ev[1])
+        ok = True
+        for k in kept:
+            dt = abs(k[0] - t)
+            kfam = FAMILY.get(k[1], k[1])
+            if dt < 0.09 or dt < gap or (kfam == fam and dt < fam_gap) or (fam == kfam == "air" and dt < air_gap):
+                ok = False
+                break
+        if ok:
+            kept.append(ev)
+    return sorted(kept, key=lambda ev: ev[0])
+
+
 def effects_track(events, duration: float, out: Path, volume: float, amount: str, seed: int) -> Path:
     """The marker, the page turns and any other sound the engine asked for, at its exact time."""
     track = np.zeros(int((duration + 2) * sfx.SR))
@@ -133,24 +167,12 @@ def effects_track(events, duration: float, out: Path, volume: float, amount: str
                 sfx.place(track, sfx.marker_stroke(ev[2], ev[3], rng), t, marker)
             elif kind == "marker_fill":
                 sfx.place(track, sfx.marker_fill(ev[2], rng), t, marker)
-            elif kind == "pan":
-                if amount != "light":
-                    sfx.place(track, sfx.sound("whoosh_soft", float(rng.choice(sfx.PITCHES))), t - 0.3, 0.45)
-        designed = sorted((ev for ev in events if ev[1] in sfx.SOUNDS), key=lambda ev: ev[0])
-        kept: list[tuple] = []
-        for ev in designed:
-            prio = ev[3] if len(ev) > 3 else 5
-            if amount == "light" and prio < 5:
-                continue
-            clash = [k for k in kept if abs(k[0] - ev[0]) < 0.09]  # never two sounds on top of each other
-            if clash:
-                if prio <= max(k[3] if len(k) > 3 else 5 for k in clash):
-                    continue
-                kept = [k for k in kept if k not in clash]
-            kept.append(ev)
+        # a page turn is a soft whoosh, but it has to win its place like any other sound
+        designed = [(ev[0] - 0.3, "whoosh_soft", 0.45, 3, "onset") if ev[1] == "pan" else ev for ev in events]
+        kept = direct_sounds([ev for ev in designed if ev[1] in sfx.SOUNDS], amount)
         for ev in kept:
             t, name = ev[0], ev[1]
-            gain = ev[2] if len(ev) > 2 else 1.0
+            gain = (ev[2] if len(ev) > 2 else 1.0) * float(rng.uniform(0.88, 1.08))
             snd = sfx.sound(name, float(rng.choice(sfx.PITCHES)))
             if len(ev) > 4 and ev[4] == "peak":  # a whoosh peaks on the move's fastest frame
                 t -= sfx.peak_time(snd)

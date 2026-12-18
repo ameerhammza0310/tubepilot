@@ -197,12 +197,17 @@ How the animated looks are made:
   whiteboard plans every pen stroke itself, so the marker tip, the ink and the marker sound all come from the
   same numbers. Long text is written faster (a whole word per sweep) so a page is always finished before the
   camera moves on.
-- **The sound** is built from the same times as the picture: the marker's scratch follows each stroke (louder
-  when the pen moves faster), page turns whoosh, a number lands with a pop or a coin, a chapter opens with a
-  flood whoosh. Nothing is added "per cut".
+- **The sound** is built from the same times as the picture, and a sound director decides which sounds are
+  really played: the most meaningful win (a chapter opening, money arriving, a number landing), every sound
+  gets room around it (about 2 s), alike sounds are spread further apart, and whooshes are rare (8 s or
+  more apart). Most moves and most elements are silent. The whiteboard marker's scratch follows each stroke
+  (louder when the pen moves faster). Nothing is added "per cut".
 - **Motion graphics tell the story shot by shot.** The director gives a new shot to every sentence or clause
-  (about every 6-14 words), so the picture changes as fast as the story does. Shots live on one long canvas
-  and the camera travels from one to the next along a drawn thread, with floating light in the background.
+  (about every 6-14 words), so the picture changes as fast as the story does. Between two ideas the film
+  makes a move, picked from what the voice is doing and never the same twice in a row: the camera travels
+  along a drawn line (onward, up, down or across), whips with a blur, pushes through the old idea, pulls
+  back from it, lifts the next idea in, or (on a "but" or "however") sweeps a band of colour across. An idea
+  is always complete before the film moves on: a build that would still be running is played faster.
   Story shots: words that rise one by one as they are spoken (the key word marked), money or goods moving
   from one side to another, one icon multiplying into a crowd, a ring that fills to a percentage, a checklist
   that ticks itself. Plus numbers, comparisons, timelines, mind maps and the rest.

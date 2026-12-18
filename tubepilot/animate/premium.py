@@ -24,6 +24,12 @@ from .timeline import FPS, Clock, Shot, frame
 FONTS = ("Poppins-Bold.ttf", "Poppins-SemiBold.ttf", "Anton-Regular.ttf")
 EXIT = 0.38  # an idea steps out in this long (exits are shorter than arrivals)
 PAN = 0.8  # the camera travels from one idea to the next in this long
+SETTLE = 0.4  # a finished idea holds still this long before the camera leaves it
+
+# how the film gets from one idea to the next, and how long each move takes
+MOVES = {"slide": 0.8, "whip": 0.5, "push": 0.6, "pull": 0.6, "rise": 0.65, "sweep": 0.7}
+CONTRAST = {"but", "however", "yet", "instead", "except", "although", "though", "unlike", "meanwhile", "actually", "still"}
+VOID = {"img", "br", "input", "hr", "meta", "link"}
 
 
 def _nw(w: str) -> str:
@@ -230,16 +236,17 @@ class Film:
             self.op("ft", f"#{gid}o", start, max(1.0, t1 - start), f={"xPercent": -8, "yPercent": -4}, to={"xPercent": 10, "yPercent": 6}, e="sine.inOut")
             if ri == 0:
                 continue
-            cx, cy = (50, 50)
             if world == "flood" or shots[a].scene != shots[a - 1].scene:
-                # a colour flood opens the new chapter / world from the middle of the screen
+                # a colour flood opens the new chapter / world, from a different place each time
+                cx, cy = ((50, 50), (12, 88), (88, 14), (50, 100), (0, 50))[ri % 5]
                 self.op("ft", f"#{gid}", t0 - 0.6, 0.75, f={"clipPath": f"circle(0% at {cx}% {cy}%)"},
                         to={"clipPath": f"circle(150% at {cx}% {cy}%)"}, e="power3.inOut")
                 self.sound(t0 - 0.6 + 0.4, "flood", 0.85, prio=8, align="peak")
             else:
-                self.op("ft", f"#{gid}", t0 - 0.55, 0.6, f={"clipPath": "inset(0% 0% 0% 100%)"},
+                side = ("inset(0% 0% 0% 100%)", "inset(100% 0% 0% 0%)", "inset(0% 100% 0% 0%)", "inset(0% 0% 100% 0%)")[ri % 4]
+                self.op("ft", f"#{gid}", t0 - 0.55, 0.6, f={"clipPath": side},
                         to={"clipPath": "inset(0% 0% 0% 0%)"}, e="expo.inOut")
-                self.sound(t0 - 0.55 + 0.3, "whip", 0.6, prio=6, align="peak")
+                self.sound(t0 - 0.55 + 0.3, "whip", 0.55, prio=6, align="peak")
         for ri, (a, b, world) in enumerate(runs):
             self.camera_run(ri, a, b, worlds)
         return self
@@ -257,50 +264,143 @@ class Film:
                     to={"x": self.u * self.rng.uniform(-9, 9), "y": -self.u * self.rng.uniform(3, 12)}, e="sine.inOut")
         return "".join(out)
 
-    def _spot(self, j: int) -> tuple[float, float]:
-        """Where idea j of a world sits on the camera's road (the camera travels from one to the next)."""
-        if self.P:
-            return self.W * (0.0, 0.1, -0.08, 0.05)[j % 4], j * self.H * 1.05
-        return j * self.W * 1.12, self.H * (0.0, -0.12, 0.08, -0.05)[j % 4]
+    def _pick_move(self, prev: Shot, sh: Shot, history: list[str]) -> str:
+        """How the story gets from one idea to the next, read from what the voice is doing there: a turn
+        ("but", "however") gets a colour sweep or a whip, a new thought pushes in, a list keeps rising,
+        otherwise the camera travels (at most twice in a row, each time another way). No other move twice in a row."""
+        first = _nw(sh.words[0].text) if sh.words else ""
+        w = {"slide": 3.0, "rise": 2.0, "push": 1.6, "pull": 1.2, "whip": 1.0, "sweep": 0.35}
+        if first in CONTRAST:
+            w.update(sweep=4.0, whip=2.5, pull=1.5, slide=1.0)
+        elif sh.scene != prev.scene:
+            w.update(push=3.5, whip=2.5, slide=2.0)
+        elif sh.shape in ("number", "donut", "multiply"):
+            w.update(push=3.0, pull=2.2)
+        elif sh.shape == prev.shape:
+            w.update(rise=3.5)
+        for m in history[-4:]:
+            if m != "slide":  # the camera's travel is the film's home move; the others are accents
+                w[m] *= 0.55
+        if "sweep" in history[-6:]:  # the big moves stay rare, or they stop meaning anything
+            w["sweep"] = 0.0
+        if "whip" in history[-3:]:
+            w["whip"] = 0.0
+        if history and history[-1] != "slide":
+            w[history[-1]] = 0.0
+        if history[-2:] == ["slide", "slide"]:
+            w["slide"] = 0.0
+        names = list(w)
+        return self.rng.choices(names, weights=[w[n] for n in names])[0]
+
+    def _direction(self, last) -> tuple[int, int]:
+        """Which way the camera travels: mostly onward, sometimes up, down or across, never back where it came from."""
+        dirs = [(0, 1), (1, 0), (-1, 0), (1, 1), (-1, 1)] if self.P else [(1, 0), (0, 1), (1, 1), (1, -1), (0, -1)]
+        weights = [3, 1.2, 1.2, 1, 1] if self.P else [3, 1.2, 1.2, 1, 0.8]
+        if last:
+            back = (-last[0], -last[1])
+            weights = [0 if d in (last, back) else wt for d, wt in zip(dirs, weights)]
+        return self.rng.choices(dirs, weights=weights)[0]
 
     def camera_run(self, ri: int, a: int, b: int, worlds: list[str]):
-        """All ideas of one world on one long road: the camera travels from each idea to the next while a
-        line draws the way, so the film reads as one story instead of a stack of slides."""
+        """All ideas of one world on one canvas. Between two ideas the film makes a move: the camera travels
+        (with a line drawing the way), whips, pushes through, pulls back, lifts the next idea in, or sweeps a
+        band of colour across. The camera never leaves an idea before it is complete."""
         shots = self.clock.shots
         cid = self.nid("c")
-        parts, links = [], []
-        pos = [self._spot(j) for j in range(b - a + 1)]
-        run_end = shots[b].end + 0.4 if b + 1 < len(shots) else self.clock.duration
-        for k in range(a, b + 1):
-            j = k - a
+        n = b - a + 1
+        moves, dirs, pos, tps = [None], [None], [(0.0, 0.0)], [None]
+        history, last_dir = [], None
+        for k in range(a + 1, b + 1):
+            m = self._pick_move(shots[k - 1], shots[k], history)
+            history.append(m)
+            px, py = pos[-1]
+            if m in ("slide", "whip"):
+                last_dir = self._direction(last_dir)
+                dx, dy = last_dir
+                pos.append((px + dx * self.W * 1.15, py + dy * self.H * 1.15))
+            else:
+                pos.append((px, py))
+            moves.append(m)
+            dirs.append(last_dir if m in ("slide", "whip") else None)
             sh = shots[k]
-            x, y = pos[j]
-            parts.append(self.shot(sh, worlds[k], k, x, y, first=j == 0, last_in_run=k == b, final=k == len(shots) - 1))
-            if j == 0:
-                self.op("set", f"#{cid}", max(0.0, sh.start - 0.9), to={"x": -x, "y": -y})
-                continue
-            # the camera lands as the idea's first part arrives, so the old idea stays until the move
+            md = MOVES[m]
+            # the move ends as the idea's first part arrives, so the old idea stays until the move
             first_part = sh.times[0] if sh.times else sh.start + 0.45
-            tp = min(max(shots[k - 1].start + 0.4, first_part - PAN - 0.1), sh.start + 0.3)
-            self.op("to", f"#{cid}", tp, PAN, to={"x": -x, "y": -y}, e="power3.inOut")
-            self.op("to", f"#{cid}z", tp, PAN / 2, to={"scale": 0.93}, e="sine.inOut")
-            self.op("to", f"#{cid}z", tp + PAN / 2, PAN / 2, to={"scale": 1.0}, e="sine.inOut")
-            self.op("to", f"#{self.grounds[ri]}k", tp, PAN + 0.3, to={"x": -x * 0.05, "y": -y * 0.05}, e="power2.inOut")
-            links.append(self._link(pos[j - 1], (x, y), tp, run_end, worlds[k]))
-            self.sound(tp + PAN / 2, "soft", 0.3, prio=3, align="peak")
+            tps.append(min(max(shots[k - 1].start + 0.4, first_part - md - 0.1), sh.start + 0.3))
+        parts, links, sids = [], [], []
+        for j in range(n):
+            k = a + j
+            sh = shots[k]
+            final = k == len(shots) - 1
+            if final:
+                deadline = self.clock.duration
+            elif j + 1 < n:
+                deadline = tps[j + 1]
+            else:
+                deadline = sh.end - EXIT
+            x, y = pos[j]
+            sid, html_ = self.shot(sh, worlds[k], k, x, y, first=j == 0, last_in_run=k == b, final=final, deadline=deadline)
+            sids.append(sid)
+            parts.append(html_)
+        for j in range(n):
+            k = a + j
+            x, y = pos[j]
+            if j == 0:
+                self.op("set", f"#{cid}", max(0.0, shots[k].start - 0.9), to={"x": -x, "y": -y})
+                continue
+            links.append(self._move(moves[j], dirs[j], tps[j], cid, ri, sids[j - 1], sids[j], pos[j - 1], pos[j],
+                                    shots[b].end + 0.4 if b + 1 < len(shots) else self.clock.duration, worlds[k]))
         self.html.append(f'<div class="camz" id="{cid}z" style="z-index:{20 + ri}"><div class="cam" id="{cid}">{"".join(links)}{"".join(parts)}</div></div>')
 
-    def _link(self, p0, p1, t: float, end: float, world: str) -> str:
-        """The line the camera follows from one idea to the next, drawn as it travels."""
+    def _move(self, m: str, d, tp: float, cid: str, ri: int, old: str, new: str, p0, p1, run_end: float, world: str) -> str:
+        """One move between two ideas. Returns any line it draws on the canvas."""
+        md = MOVES[m]
+        x, y = p1
+        ah = self.area_h
+        if m in ("slide", "whip"):
+            ease = "power3.inOut" if m == "slide" else "expo.inOut"
+            self.op("to", f"#{cid}", tp, md, to={"x": -x, "y": -y}, e=ease)
+            self.op("to", f"#{cid}z", tp, md / 2, to={"scale": 0.93 if m == "slide" else 0.97}, e="sine.inOut")
+            self.op("to", f"#{cid}z", tp + md / 2, md / 2, to={"scale": 1.0}, e="sine.inOut")
+            self.op("to", f"#{self.grounds[ri]}k", tp, md + 0.3, to={"x": -x * 0.05, "y": -y * 0.05}, e="power2.inOut")
+            if m == "whip":  # the eye cannot follow it: a blur while it travels
+                self.op("to", f"#{cid}z", tp + 0.06, md * 0.4, to={"filter": "blur(9px)"}, e="power2.in")
+                self.op("to", f"#{cid}z", tp + md * 0.46, md * 0.45, to={"filter": "blur(0px)"}, e="power2.out")
+                self.sound(tp + md / 2, "whip", 0.5, prio=4, align="peak")
+                return ""
+            return self._link(p0, p1, d, tp, run_end, world)
+        if m == "push":  # through the old idea into the next one
+            self.op("to", f"#{old}", tp, 0.45, to={"scale": 1.32, "opacity": 0}, e="power2.in")
+            self.op("ft", f"#{new}", tp + 0.2, 0.6, f={"scale": 0.84, "opacity": 0}, to={"scale": 1, "opacity": 1}, e="power3.out")
+            self.sound(tp + 0.3, "swell", 0.3, prio=3, align="peak")
+        elif m == "pull":  # the old idea falls back, the next one comes forward
+            self.op("to", f"#{old}", tp, 0.42, to={"scale": 0.8, "opacity": 0}, e="power2.in")
+            self.op("ft", f"#{new}", tp + 0.2, 0.6, f={"scale": 1.16, "opacity": 0}, to={"scale": 1, "opacity": 1}, e="power3.out")
+        elif m == "rise":  # the next idea lifts the old one out of frame
+            self.op("to", f"#{old}", tp, 0.45, to={"y": -ah * 0.3, "opacity": 0}, e="power3.in")
+            self.op("ft", f"#{new}", tp + 0.18, 0.62, f={"y": ah * 0.35, "opacity": 0}, to={"y": 0, "opacity": 1}, e="power3.out")
+        elif m == "sweep":  # a band of colour crosses the screen and carries the turn in the story
+            bid = self.nid("w")
+            self.html.append(f'<div class="clip sweep w-{world}" data-start="{frame(max(0.0, tp - 0.05)):.3f}" data-duration="{frame(md + 0.15):.3f}" '
+                             f'style="z-index:{45 + ri}"><div class="band" id="{bid}"></div></div>')
+            self.op("ft", f"#{bid}", tp, md, f={"x": -self.W * 1.75}, to={"x": self.W * 1.15}, e="power2.inOut")
+            self.op("set", f"#{old}", tp + md * 0.5, to={"opacity": 0})
+            self.op("ft", f"#{new}", tp + md * 0.5, 0.01, f={"opacity": 0}, to={"opacity": 1}, e="none")
+            self.sound(tp + md * 0.45, "whip", 0.55, prio=5, align="peak")
+        return ""
+
+    def _link(self, p0, p1, d, t: float, end: float, world: str) -> str:
+        """The line the camera follows from one idea to the next, drawn as it travels. It runs between the
+        frames, so it is seen while the camera travels and never sits on an idea."""
         (px, py), (x, y) = p0, p1
-        mid = self.top + self.area_h / 2
-        # it runs between the frames, so it is seen while the camera travels and never sits on an idea
-        if self.P:
-            sx, sy, ex, ey = px + self.W / 2, py + self.H * 1.02, x + self.W / 2, y - self.H * 0.02
-            c = f"C{sx:.0f} {sy + self.H * 0.03:.0f} {ex:.0f} {ey - self.H * 0.03:.0f}"
-        else:
-            sx, sy, ex, ey = px + self.W * 1.01, py + mid, x - self.W * 0.01, y + mid
-            c = f"C{sx + self.W * 0.06:.0f} {sy:.0f} {ex - self.W * 0.06:.0f} {ey:.0f}"
+        dx, dy = d or ((0, 1) if self.P else (1, 0))
+        # across: at the ideas' height; up or down: from the frame's edge, outside the picture
+        cy0 = self.H / 2 if dy else self.top + self.area_h / 2
+        hx, hy = self.W * 0.51, self.H * 0.52
+        sx, sy = px + self.W / 2 + dx * hx, py + cy0 + dy * hy
+        ex, ey = x + self.W / 2 - dx * hx, y + cy0 - dy * hy
+        k = self.u * 6
+        c = f"C{sx + dx * k:.0f} {sy + dy * k:.0f} {ex - dx * k:.0f} {ey - dy * k:.0f}"
         lid = self.nid("l")
         self.op("draw", f"#{lid}", t, PAN, e="power3.inOut")
         self.op("ride", f"#{lid}d", t, PAN, p=f"#{lid}", e="power3.inOut")
@@ -309,17 +409,83 @@ class Film:
                 f'<svg width="1" height="1" style="overflow:visible"><path id="{lid}" class="thread" d="M{sx:.0f} {sy:.0f} {c} {ex:.0f} {ey:.0f}"/>'
                 f'<circle id="{lid}d" class="tdot" r="{self.u * 1.1:.1f}" cx="{sx:.0f}" cy="{sy:.0f}"/></svg></div>')
 
-    def shot(self, sh: Shot, world: str, k: int, x: float, y: float, first: bool, last_in_run: bool, final: bool) -> str:
+    def shot(self, sh: Shot, world: str, k: int, x: float, y: float, first: bool, last_in_run: bool, final: bool,
+             deadline: float | None = None) -> tuple[str, str]:
         sid = self.nid("s")
         a = max(0.0, sh.start - (0.1 if first else 0.45))
         end = self.clock.duration if final else sh.end + (0.05 if last_in_run else 0.5)
+        i0, s0 = len(self.ops), len(self.sounds)
         inner = getattr(self, "_" + sh.shape, self._title)(sh, sid, world)
+        if deadline is not None:
+            self._finish_by(i0, s0, inner, deadline - SETTLE)
         # the camera leans in while the idea holds
         self.op("ft", f"#{sid}d", sh.start + 0.3, max(0.5, sh.end - sh.start), f={"scale": 1.0}, to={"scale": 1.03}, e="none")
         if last_in_run and not final:  # the next world floods in: the idea steps out of its way
             self.leave(f"#{sid} .out", sh.end - EXIT, EXIT, stagger=0.03)
-        return (f'<div id="{sid}" class="clip shot w-{world}" data-start="{frame(a):.3f}" data-duration="{frame(end - a):.3f}" '
-                f'style="left:{x:.0f}px;top:{y + self.top:.0f}px;height:{self.area_h:.0f}px"><div class="drift" id="{sid}d">{inner}</div></div>')
+        return sid, (f'<div id="{sid}" class="clip shot w-{world}" data-start="{frame(a):.3f}" data-duration="{frame(end - a):.3f}" '
+                     f'style="left:{x:.0f}px;top:{y + self.top:.0f}px;height:{self.area_h:.0f}px"><div class="drift" id="{sid}d">{inner}</div></div>')
+
+    # -------------------------------------------------------------- an idea is complete before the camera leaves
+    @staticmethod
+    def _inside(html_: str, el_id: str) -> str:
+        """The markup of the element with this id (its own tag to its closing tag)."""
+        i = html_.find(f'id="{el_id}"')
+        if i < 0:
+            return ""
+        i = html_.rfind("<", 0, i)
+        depth = 0
+        for m in re.finditer(r"<(/?)([a-zA-Z][\w-]*)[^>]*?(/?)>", html_[i:]):
+            closing, tag, selfclose = m.group(1), m.group(2).lower(), m.group(3)
+            if closing:
+                depth -= 1
+            elif not selfclose and tag not in VOID:
+                depth += 1
+            if depth == 0:
+                return html_[i: i + m.end()]
+        return html_[i:]
+
+    def _count(self, sel: str, html_: str) -> int:
+        """How many elements an op moves (for its stagger)."""
+        n = 0
+        for part in sel.split(","):
+            toks = part.split()
+            if not toks:
+                continue
+            scope = self._inside(html_, toks[0][1:]) if toks[0].startswith("#") else html_
+            if len(toks) == 1:
+                n += 1 if scope else 0
+                continue
+            cls = toks[-1].lstrip(".").split(".")[0]
+            n += sum(1 for c in re.findall(r'class="([^"]*)"', scope) if cls in c.split())
+        return max(1, n)
+
+    def _finish_by(self, i0: int, s0: int, html_: str, done: float):
+        """Every animation of the idea ends by `done`: a build that would still be running when the film moves
+        on (a long quote, a chart, a count) is played faster, so the idea is always seen complete."""
+        for o in self.ops[i0:]:
+            if o["op"] in ("float", "set") or o.get("rep"):
+                continue
+            d = o.get("d", 0.0)
+            st = o.get("st") or 0
+            if isinstance(st, dict):
+                spread = st.get("amount", 0.0)
+            else:
+                spread = st * (self._count(o["s"], html_) - 1)
+            total = d + spread
+            if o["t"] + total <= done or total <= 0:
+                if o["t"] > done:
+                    o["t"] = round(frame(max(0.0, done - 0.05)), 4)
+                continue
+            t = min(o["t"], done - 0.3)
+            f = max(0.05, done - t) / total
+            o["t"] = round(frame(max(0.0, t)), 4)
+            if d:
+                o["d"] = round(max(0.12, d * f), 3)
+            if isinstance(st, dict):
+                o["st"] = dict(st, amount=round(spread * f, 3))
+            elif st:
+                o["st"] = round(st * f, 4)
+        self.sounds[s0:] = [(min(sn[0], done), *sn[1:]) for sn in self.sounds[s0:]]
 
     def bob(self, sel: str, t: float, end: float, amp: float = 0.9):
         """A gentle idle bob for a picture that has landed (life while the voice talks)."""
@@ -363,7 +529,8 @@ class Film:
         self.op("ft", f"#{sid} .wi", t0 + 0.15, 0.9, f={"yPercent": 115}, to={"yPercent": 0}, e="power4.out", st=0.07)
         if d.get("key"):
             self.op("ft", f"#{sid} .key", t0 + 0.75, 0.45, f={"backgroundSize": "0% 38%"}, to={"backgroundSize": "100% 38%"}, e="power2.out")
-        self.sound(t0 + 0.2, "land" if world == "flood" else "soft", 0.7 if world == "flood" else 0.5, prio=7 if world == "flood" else 4)
+        if world == "flood":
+            self.sound(t0 + 0.2, "land", 0.7, prio=7)
         return (f'<div class="center col">{kicker}<h1 class="title out" style="font-size:{size:.0f}px;max-width:{self.W * (0.86 if self.P else 0.78):.0f}px">'
                 f'{masked_words(text, d.get("key", ""))}</h1></div>')
 
@@ -1019,6 +1186,9 @@ html, body { margin: 0; background: #0d1016; }
 .hub { position: absolute; left: 50%%; top: 50%%; transform: translate(-50%%, -50%%); font-family: "PB"; font-size: calc(var(--u) * 5.4);
   background: var(--hi); color: var(--on-hi); padding: calc(var(--u) * 2.2) calc(var(--u) * 4); border-radius: 99px; white-space: nowrap; }
 .camz { position: absolute; inset: 0; transform-origin: 50%% 50%%; pointer-events: none; }
+.sweep { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.band { position: absolute; top: -15%%; left: 0; height: 130%%; width: 165%%; transform: skewX(-14deg);
+  background: linear-gradient(90deg, transparent 0%%, var(--hi) 5%%, var(--hi) 95%%, transparent 100%%); }
 .cam { position: absolute; left: 0; top: 0; width: %(w)dpx; height: %(h)dpx; }
 .link { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
 .thread { fill: none; stroke: var(--muted); stroke-width: calc(var(--u) * .45); stroke-linecap: round; opacity: .55; }
