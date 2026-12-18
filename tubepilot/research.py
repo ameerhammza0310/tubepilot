@@ -1,6 +1,6 @@
 """Niche research with real YouTube data: which recent videos in the niche are getting views.
 
-Uses the YouTube Data API search (100 quota units per search, 3 searches per run) with the
+Uses the YouTube Data API search (3 searches per run; 1 quota unit each since 2026) with the
 YouTube API key from Settings, or the channel's YouTube connection if no key is set. Results are
 kept for RESEARCH_EVERY so the free daily quota stays free for uploads.
 """

@@ -271,13 +271,16 @@ def _run(aid: str, d: Path, job: dict, progress) -> dict:
         token = youtube.access_token(conn, settings.google_client_id, settings.google_client_secret)
         save_connection(aid, channel, "youtube", conn)
         ch = store.get_channel(aid, channel)
-        privacy = job.get("privacy", "public") if youtube_audited(aid) else "private"
+        # Google no longer needs an audit for public uploads, so upload as asked and then check what YouTube did
+        privacy = job.get("privacy", "public")
         vid = youtube.upload(token, video, item["title"] + (" #Shorts" if item["short"] and "#shorts" not in item["title"].lower() else ""),
                              _description_for(project, item, links), project.get("tags", []), privacy=privacy,
                              language=ch.language or "en", progress=progress)
         out = {"remote_id": vid, "url": youtube.watch_url(vid, item["short"]), "privacy_used": privacy}
-        if not youtube_audited(aid):
-            out["warning"] = "Uploaded as private (Google audit not passed yet). Make it public in YouTube Studio."
+        if privacy != "private" and youtube.privacy_of(token, vid) == "private":
+            out["privacy_used"] = "private"
+            out["warning"] = ("YouTube kept this video private (YouTube Studio may say \"Locked as private\": a channel "
+                              "restriction, or the Google project still needs YouTube's API audit). Make it public in YouTube Studio.")
         thumb = project.get("outputs", {}).get("thumbnail")
         if not item["short"] and thumb and (d / thumb).exists():
             problem = youtube.set_thumbnail(token, vid, d / thumb)

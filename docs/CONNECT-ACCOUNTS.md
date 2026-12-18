@@ -46,19 +46,16 @@ Use the copy buttons; they must match exactly.
 **Custom thumbnails:** YouTube only accepts them from phone-verified channels. Verify once at
 **youtube.com/verify**.
 
-### Google's API audit (so videos can be public)
+### Public uploads
 
-Google keeps uploads from new API projects **private** until the project passes a free audit.
-Until then TubePilot uploads as private and tells you; you press *Public* in YouTube Studio
-(one click per video).
+Google no longer needs an API audit for public uploads (YouTube API Services, December 2026), so
+TubePilot uploads with the privacy you pick (public by default). Right after each upload it asks
+YouTube what it really set. If YouTube kept the video private anyway (YouTube Studio may say
+"Locked as private": a channel restriction, or a project that still needs the audit), the publish
+job says so and you press *Public* in YouTube Studio.
 
-To remove this, apply with the **YouTube API Services – Audit and Quota Extension Form**
-(search that name, it is on support.google.com). Describe TubePilot honestly: an internal tool
-that uploads your own videos to your own channel, with AI use disclosed. It can take a few weeks.
-When approved, tick **"Google approved my YouTube API audit"** in Settings.
-
-**Daily limit:** the free API quota caps how many uploads you can make per day (Google lists the
-current numbers on its "quota cost" page). A video plus its Shorts a day fits comfortably.
+**Daily limit:** uploads have their own free allowance of 100 a day (1 unit each), separate from
+the other API calls. A video plus its Shorts a day fits easily.
 
 ---
 

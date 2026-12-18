@@ -836,7 +836,6 @@ async function viewProject(cid, pid) {
       </div>`;
     return `
       ${pub.review !== "approved" ? `<div class="banner gold fade-up" style="margin-bottom:16px">${icon("info")}<div><strong>Approve it first</strong><span class="small">Watch the video, then press Approve on the right. Only approved videos can be published.</span></div></div>` : ""}
-      ${yt.connected && !pub.audited ? `<div class="banner fade-up" style="margin-bottom:16px">${icon("info")}<div class="small">YouTube uploads stay <b>private</b> until Google approves your API project (a free audit). After uploading, make the video public in YouTube Studio, or tick “audit passed” in Settings once it is approved.</div></div>` : ""}
       ${planCard()}
       <details class="card pad fade-up pub-more" ${hasYt ? "" : ""}><summary><h3 style="display:inline">Post at another time, or to Instagram</h3> <span class="muted small">instead of the plan</span></summary>
       <form id="pubf" style="margin-top:14px">
@@ -1341,7 +1340,7 @@ async function viewSettings() {
             ${[["GOOGLE_CLIENT_ID", "Google client ID", false], ["GOOGLE_CLIENT_SECRET", "Google client secret", true], ["INSTAGRAM_APP_ID", "Instagram app ID", false], ["INSTAGRAM_APP_SECRET", "Instagram app secret", true]].map(([k, l, sec]) => `
               <label class="field">${l}<div class="row" style="flex-wrap:nowrap"><input class="input ${sec ? "secret-input" : ""}" type="text" name="${k}" placeholder="${esc(s.keys[k].value || "Paste here")}" ${NOFILL}>
               ${s.keys[k].set ? `<button type="button" class="btn btn-ghost btn-sm" data-clear="${k}" title="Remove">${icon("trash")}</button>` : ""}</div></label>`).join("")}
-            <label class="check"><input type="checkbox" name="audited" ${s.publishing.youtube_audited ? "checked" : ""}> Google approved my YouTube API audit (allow public uploads)</label>
+            <div class="hint small">Videos go up with the privacy you pick when publishing. If YouTube keeps one private anyway, the publish job says so.</div>
           </div>
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save publishing settings</button></div>
         </form>
@@ -1423,7 +1422,7 @@ async function viewSettings() {
     e.preventDefault();
     const keys = {};
     ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"].forEach((k) => { const v = e.target[k].value.trim(); if (v) keys[k] = v; });
-    try { await api("/api/settings", { method: "PUT", body: { keys, youtube_audited: e.target.audited.checked } }); await loadChannels(); toast("Publishing settings saved."); viewSettings(); } catch (x) { toast(x.message, true); }
+    try { await api("/api/settings", { method: "PUT", body: { keys } }); await loadChannels(); toast("Publishing settings saved."); viewSettings(); } catch (x) { toast(x.message, true); }
   });
   $$("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied."); } catch { toast("Select the text and copy it.", true); }

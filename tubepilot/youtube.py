@@ -199,5 +199,17 @@ def stats(token: str, ids: list[str]) -> dict[str, dict]:
     return out
 
 
+def privacy_of(token: str, video_id: str) -> str | None:
+    """What YouTube actually set (it can keep a video private whatever was asked: channel restrictions, or an
+    API project that still needs its audit). None when it cannot be read."""
+    try:
+        r = requests.get(f"{API}/videos", params={"part": "status", "id": video_id},
+                         headers={"Authorization": f"Bearer {token}"}, timeout=30)
+        items = r.json().get("items", []) if r.status_code == 200 else []
+        return items[0].get("status", {}).get("privacyStatus") if items else None
+    except (requests.RequestException, ValueError):
+        return None
+
+
 def watch_url(video_id: str, short: bool = False) -> str:
     return f"https://youtube.com/shorts/{video_id}" if short else f"https://youtu.be/{video_id}"
