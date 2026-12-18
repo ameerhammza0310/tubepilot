@@ -183,15 +183,26 @@ def to_d(points: list[Point], prec: int = 1) -> str:
 
 
 def simplify(points: list[Point], tol: float = 0.6) -> list[Point]:
-    """Drop points that lie (almost) on a straight line, to keep the page light."""
-    if len(points) < 3:
-        return points
-    out = [points[0]]
-    for k in range(1, len(points) - 1):
-        a, b, c = out[-1], points[k], points[k + 1]
-        dx, dy = c[0] - a[0], c[1] - a[1]
-        L = math.hypot(dx, dy) or 1e-9
-        if abs((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) / L > tol:
-            out.append(b)
-    out.append(points[-1])
-    return out
+    """The fewest points that draw the same line (no point of the original is more than `tol` pixels off),
+    to keep the page light: a long whiteboard film holds hundreds of thousands of pen points otherwise."""
+    n = len(points)
+    if n < 3:
+        return list(points)
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:  # Ramer-Douglas-Peucker, without recursion
+        a, b = stack.pop()
+        (ax, ay), (bx, by) = points[a], points[b]
+        dx, dy = bx - ax, by - ay
+        L = math.hypot(dx, dy)
+        far, worst = -1, tol
+        for k in range(a + 1, b):
+            px, py = points[k]
+            dist = abs((px - ax) * dy - (py - ay) * dx) / L if L > 1e-9 else math.hypot(px - ax, py - ay)
+            if dist > worst:
+                far, worst = k, dist
+        if far >= 0:
+            keep[far] = True
+            stack += [(a, far), (far, b)]
+    return [p for p, k in zip(points, keep) if k]

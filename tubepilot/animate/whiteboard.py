@@ -291,7 +291,7 @@ class Board:
                 width = max(1.2, gl.get("stem", 60) * 1.05 * k)
                 for sd in gl["strokes"]:
                     for sub in svgpath.parse(sd, 2.0):
-                        pts = [(gx + px * k, gy + py * k) for px, py in sub]
+                        pts = svgpath.simplify([(gx + px * k, gy + py * k) for px, py in sub], 0.3)
                         sid = self.nid()
                         L = svgpath.length(pts)
                         parts.append(f'<path id="{sid}" class="st" d="{svgpath.to_d(pts, 1)}" stroke="{color}" stroke-width="{width:.1f}" '
