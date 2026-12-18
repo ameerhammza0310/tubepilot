@@ -270,6 +270,8 @@ class Film:
         otherwise the camera travels (at most twice in a row, each time another way). No other move twice in a row."""
         first = _nw(sh.words[0].text) if sh.words else ""
         w = {"slide": 3.0, "rise": 2.0, "push": 1.6, "pull": 1.2, "whip": 1.0, "sweep": 0.35}
+        if self.P:  # upright frames: travelling down already reads as "up", so lifting is an accent here
+            w.update(rise=0.8, push=2.0, pull=1.6)
         if first in CONTRAST:
             w.update(sweep=4.0, whip=2.5, pull=1.5, slide=1.0)
         elif sh.scene != prev.scene:
@@ -277,7 +279,7 @@ class Film:
         elif sh.shape in ("number", "donut", "multiply"):
             w.update(push=3.0, pull=2.2)
         elif sh.shape == prev.shape:
-            w.update(rise=3.5)
+            w.update(rise=2.0 if self.P else 3.5)
         for m in history[-4:]:
             if m != "slide":  # the camera's travel is the film's home move; the others are accents
                 w[m] *= 0.55
@@ -295,7 +297,7 @@ class Film:
     def _direction(self, last) -> tuple[int, int]:
         """Which way the camera travels: mostly onward, sometimes up, down or across, never back where it came from."""
         dirs = [(0, 1), (1, 0), (-1, 0), (1, 1), (-1, 1)] if self.P else [(1, 0), (0, 1), (1, 1), (1, -1), (0, -1)]
-        weights = [3, 1.2, 1.2, 1, 1] if self.P else [3, 1.2, 1.2, 1, 0.8]
+        weights = [1.4, 1.6, 1.6, 1, 1] if self.P else [3, 1.2, 1.2, 1, 0.8]
         if last:
             back = (-last[0], -last[1])
             weights = [0 if d in (last, back) else wt for d, wt in zip(dirs, weights)]
@@ -324,9 +326,14 @@ class Film:
             dirs.append(last_dir if m in ("slide", "whip") else None)
             sh = shots[k]
             md = MOVES[m]
-            # the move ends as the idea's first part arrives, so the old idea stays until the move
+            # the move ends as the idea's first part arrives, so the old idea stays until the move; but the old
+            # idea is never left before its last part has been seen (a Short's hook stays its whole time)
+            prev = shots[k - 1]
             first_part = sh.times[0] if sh.times else sh.start + 0.45
-            tps.append(min(max(shots[k - 1].start + 0.4, first_part - md - 0.1), sh.start + 0.3))
+            floor = max(prev.start + 0.4, (prev.times[-1] + 0.8) if prev.times else 0.0)
+            if prev.data.get("hook"):
+                floor = max(floor, prev.end - 0.1)
+            tps.append(min(max(floor, first_part - md - 0.1), sh.start + 0.3))
         parts, links, sids = [], [], []
         for j in range(n):
             k = a + j
@@ -523,10 +530,14 @@ class Film:
         n_ch = [c[0] for c in self.clock.chapters].index(chapter[0]) + 1 if chapter else 0
         kicker = f'<div class="kick out" id="{sid}k"><span class="rule" id="{sid}r"></span>{"CHAPTER " + str(n_ch).zfill(2) if chapter and world == "flood" else "&nbsp;"}</div>'
         t0 = sh.times[0] if sh.times else sh.start + 0.45
-        t0 = max(sh.start + 0.25, t0 - 0.2)
+        hook = bool(d.get("hook"))
+        t0 = sh.start if hook else max(sh.start + 0.25, t0 - 0.2)  # a Short's hook is there from its first frame
         self.op("ft", f"#{sid}r", t0, 0.6, f={"scaleX": 0}, to={"scaleX": 1}, e="power3.inOut")
         self.arrive(f"#{sid}k", t0, 0.6, {"opacity": 0, "x": -20}, {"opacity": 1, "x": 0})
-        self.op("ft", f"#{sid} .wi", t0 + 0.15, 0.9, f={"yPercent": 115}, to={"yPercent": 0}, e="power4.out", st=0.07)
+        if hook:
+            self.op("ft", f"#{sid} .wi", t0, 0.5, f={"yPercent": 60, "opacity": 0.35}, to={"yPercent": 0, "opacity": 1}, e="power3.out", st=0.04)
+        else:
+            self.op("ft", f"#{sid} .wi", t0 + 0.15, 0.9, f={"yPercent": 115}, to={"yPercent": 0}, e="power4.out", st=0.07)
         if d.get("key"):
             self.op("ft", f"#{sid} .key", t0 + 0.75, 0.45, f={"backgroundSize": "0% 38%"}, to={"backgroundSize": "100% 38%"}, e="power2.out")
         if world == "flood":
