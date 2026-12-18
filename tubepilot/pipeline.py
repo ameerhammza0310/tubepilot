@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import time
 import zlib
 from datetime import datetime, timezone
@@ -21,7 +22,7 @@ from .styles import Style, for_shorts, get_style
 from . import human_voice
 from .script import VideoScript, write_script
 from .stock import Asset, StockLibrary
-from . import thumbnail
+from . import outro, shorts, thumbnail
 from .thumbnail import make_thumbnail
 from .tts import NATURAL, Speech, VoiceUnavailable, Word, synthesize
 from .animate import render as anim
@@ -138,9 +139,12 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             project.data["credits"] = []
             project.data["description"] = _description(script, channel, [])
             project.status("editing", f"{LOOK_NAMES[look]}: drawing the long video")
+            # motion graphics carry simple captions (a whiteboard already writes its words on the board)
+            long_captions = anim.caption_maker(anim_scenes, LANDSCAPE, anim.simple_captions(style), channel.accent_color) \
+                if look == "motion" else None
             info = anim.render_animation(
                 look, anim_scenes, long_mp4, work / "long", LANDSCAPE, channel.accent_color, style, boards,
-                channel.music_dir, channel.music_volume, seed=seed, sfx_amount=channel.sfx_amount,
+                channel.music_dir, channel.music_volume, seed=seed, sfx_amount=channel.sfx_amount, captions=long_captions,
                 progress=lambda m: project.status("editing", f"{LOOK_NAMES[look]}: {m}"),
             )
         else:
@@ -189,32 +193,76 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             project.data["outputs"]["thumbnail"] = thumb.name
 
         # 5. Shorts -------------------------------------------------------------
+        # Each Short gets its own narration (hook, context, payoff) so it makes sense without the long video,
+        # is made in the same look, and ends on "Watch the full video" with the long video's thumbnail.
         if make_shorts and script.shorts:
             stock_v = StockLibrary(settings, settings.stock_dir, "portrait") if look not in ANIMATED else None
             short_style = for_shorts(style)
+            test_mode = not (settings.gemini_api_key or settings.groq_api_key)
+            own_voice = project.data.get("voice_mode") == "human"  # their recordings: Shorts are cut from them
+            llm_s = None if own_voice else get_llm(settings)
+            thumb_file = d / (project.data["outputs"].get("thumbnail") or "thumbnail.jpg")
             shorts_out = []
             for k, pick in enumerate(script.shorts[: channel.shorts_per_video]):
-                idx = _fit_short(pick.start, pick.end, speeches)
-                project.status("shorts", f"short {k + 1}: scenes {idx[0] + 1}-{idx[-1] + 1}")
                 out = d / f"short_{k + 1}.mp4"
+                sdir = work / f"short_{k + 1}"
+                sdir.mkdir(parents=True, exist_ok=True)
+                raw = sdir / "short_raw.mp4"
+                s_seed = seed + k + 1
+                project.status("shorts", f"short {k + 1}: writing it")
+                plan = shorts.planned(d, k, llm_s, script, pick, channel.language) if llm_s else None
+                title, hook = pick.title, pick.hook
+                if plan:
+                    title, hook = plan.title or pick.title, plan.hook or pick.hook
+                    s_speeches = []
+                    for i, sc in enumerate(plan.scenes):
+                        project.status("shorts", f"short {k + 1}: voice {i + 1}/{len(plan.scenes)}")
+                        s_speeches.append(_cached_speech(sc.narration, work / f"voice_short_{k + 1}" / f"scene_{i:03d}.wav", channel,
+                                                         allow_robot=test_mode))
+                    keep = shorts.fit(plan.scenes, s_speeches, SHORT_MAX_SECONDS - outro.SECONDS, SCENE_PAUSE)
+                    s_script = VideoScript(script.topic, title, "", "", [], [plan.scenes[i] for i in keep])
+                    s_speeches = [s_speeches[i] for i in keep]
+                    span = "its own story"
+                else:  # no AI (or their own voice): the Short is cut from the long video
+                    idx = _fit_short(pick.start, pick.end, speeches, SHORT_MAX_SECONDS - outro.SECONDS)
+                    s_script = VideoScript(script.topic, title, "", "", [], [script.scenes[i] for i in idx])
+                    s_speeches = [speeches[i] for i in idx]
+                    span = f"scenes {idx[0] + 1}-{idx[-1] + 1}"
+                project.status("shorts", f"short {k + 1}: {span}")
                 if look in ANIMATED:
-                    sub_scenes = [anim_scenes[i] for i in idx]
+                    s_scenes = anim.load_scenes(s_script, s_speeches)
+                    if plan:
+                        s_boards = anim.storyboard_for(d, s_scenes, get_llm(settings), look, name=f"storyboard_{look}_short{k + 1}.json",
+                                                       progress=lambda m, k=k: project.status("shorts", f"short {k + 1}: {m}"))
+                        s_boards = anim.short_boards(s_boards, list(range(len(s_boards))), hook)
+                    else:
+                        s_boards = anim.short_boards(boards, idx, hook)
                     anim.render_animation(
-                        look, sub_scenes, out, work / f"short_{k + 1}", PORTRAIT, channel.accent_color, short_style,
-                        anim.short_boards(boards, idx, pick.hook), channel.music_dir, channel.music_volume,
-                        seed=seed + k + 1, sfx_amount=channel.sfx_amount,
-                        captions=anim.caption_maker(sub_scenes, PORTRAIT, short_style, channel.accent_color),
+                        look, s_scenes, raw, sdir, PORTRAIT, channel.accent_color, short_style, s_boards,
+                        channel.music_dir, channel.music_volume, seed=s_seed, sfx_amount=channel.sfx_amount,
+                        captions=anim.caption_maker(s_scenes, PORTRAIT, short_style, channel.accent_color),
                         progress=lambda m, k=k: project.status("shorts", f"short {k + 1}: {m}"),
                     )
                 else:
-                    sub = VideoScript(script.topic, pick.title, "", "", [], [script.scenes[i] for i in idx])
-                    scenes_v = _timeline(sub, [speeches[i] for i in idx], stock_v, channel, project, "portrait", short_style, prefix=f"s{k}")
+                    scenes_v = _timeline(s_script, s_speeches, stock_v, channel, project, "portrait", short_style,
+                                         prefix=f"short{k + 1}" if plan else f"s{k}")
                     render_video(
-                        scenes_v, out, work / f"short_{k + 1}", PORTRAIT, channel.accent_color, short_style,
-                        channel.music_dir, channel.music_volume, subscribe=channel.subscribe_prompt, sfx_amount=channel.sfx_amount,
-                        hook_text=pick.hook, seed=seed + k + 1,
+                        scenes_v, raw, sdir, PORTRAIT, channel.accent_color, short_style,
+                        channel.music_dir, channel.music_volume, subscribe=False, sfx_amount=channel.sfx_amount,
+                        hook_text=hook, seed=s_seed,
                     )
-                shorts_out.append({"file": out.name, "title": pick.title, "scenes": [idx[0], idx[-1]]})
+                project.status("shorts", f"short {k + 1}: the full-video ending")
+                try:
+                    clip = outro.make(thumb_file if thumb_file.exists() else None, project.data.get("title") or script.title,
+                                      channel.name, info.duration, channel.accent_color, sdir)
+                    outro.attach(raw, clip, out, sdir, channel.music_dir, channel.music_volume, s_seed, short_style.sfx_volume)
+                except Exception as e:  # noqa: BLE001 - a Short without its ending is still a Short
+                    log.warning("Outro failed for short %d: %s", k + 1, e)
+                    shutil.copy2(raw, out)
+                entry = {"file": out.name, "title": title, "own_script": bool(plan)}
+                if not plan:
+                    entry["scenes"] = [idx[0], idx[-1]]
+                shorts_out.append(entry)
             project.data["outputs"]["shorts"] = shorts_out
 
         try:
@@ -273,9 +321,9 @@ def _timeline(script, speeches, stock: StockLibrary, ch: Channel, project: Proje
     return out
 
 
-def _fit_short(start: int, end: int, speeches: list[Speech]) -> list[int]:
+def _fit_short(start: int, end: int, speeches: list[Speech], limit: float = SHORT_MAX_SECONDS) -> list[int]:
     idx = list(range(start, end + 1))
-    while len(idx) > 1 and sum(speeches[i].duration + SCENE_PAUSE for i in idx) > SHORT_MAX_SECONDS:
+    while len(idx) > 1 and sum(speeches[i].duration + SCENE_PAUSE for i in idx) > limit:
         idx.pop()
     return idx
 

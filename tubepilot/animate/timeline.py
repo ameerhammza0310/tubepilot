@@ -70,13 +70,20 @@ def _parts(shot: dict) -> list[str]:
         return [shot["left"].get("at", ""), shot["right"].get("at", "")]
     if s == "myth":
         return [shot.get("at_wrong", ""), shot.get("at_right", "")]
-    if s in ("number", "trend"):
+    if s in ("number", "trend", "multiply", "donut"):
         return [shot.get("at", "")]
+    if s == "transfer":
+        return [shot["a"].get("at", ""), shot["b"].get("at", ""), shot.get("at", "")]
+    if s == "checklist":
+        return [i.get("at", "") for i in shot["items"]]
+    if s == "kinetic":
+        return [shot.get("at") or " ".join(shot.get("text", "").split()[:2])]
     return [""]  # title, quote: one beat when the shot starts
 
 
-def build(scenes, boards, chapter_cards: bool = True) -> Clock:
-    """scenes: objects with .audio_seconds, .words (scene-relative), .chapter."""
+def build(scenes, boards, chapter_cards: bool = True, min_shot: float = MIN_SHOT) -> Clock:
+    """scenes: objects with .audio_seconds, .words (scene-relative), .chapter. min_shot: the shortest a shot
+    may be (dense motion films cut on every sentence)."""
     shots: list[Shot] = []
     scene_starts, speech_starts, chapters = [], [], []
     t = 0.0
@@ -98,29 +105,38 @@ def build(scenes, boards, chapter_cards: bool = True) -> Clock:
             if k == 1 and lead and board[0]["shape"] == "title" and not sh.get("from"):
                 starts.append(speech)  # the chapter title holds the silent lead, then the story begins
                 continue
+            if k == 1 and board[0].get("hook") and not sh.get("from"):
+                starts.append(frame(start + HOOK_SECONDS))  # a Short's hook: long enough to read, then the story
+                continue
             i = find_words(sh.get("from", ""), words)
             if i < 0:  # not found: share the scene's speech evenly between the remaining shots
                 rest = len(board) - k
                 prev = starts[-1]
-                starts.append(frame(prev + max(MIN_SHOT, (end - prev) / (rest + 1))))
+                starts.append(frame(prev + max(min_shot, (end - prev) / (rest + 1))))
             else:
                 starts.append(frame(speech + max(0.0, words[i].start - 0.12)))
         # keep the order and a minimum length
         fixed: list[tuple[float, dict]] = []
         for st, sh in zip(starts, board):
-            st = max(st, fixed[-1][0] + MIN_SHOT) if fixed else st
-            if st > end - MIN_SHOT and fixed:
+            st = max(st, fixed[-1][0] + (HOOK_SECONDS if fixed[-1][1].get("hook") else min_shot)) if fixed else st
+            if st > end - min_shot and fixed:
                 continue  # no room left for it in this scene
             fixed.append((frame(st), sh))
         for k, (st, sh) in enumerate(fixed):
             en = fixed[k + 1][0] if k + 1 < len(fixed) else end
             in_shot = [w for w in words if st <= speech + w.start < en]
+            # after a Short's hook, the words said under the hook still bring their parts (as soon as it goes)
+            after_hook = k == 1 and fixed[0][1].get("hook")
+            named = [w for w in words if speech + w.start < en] if after_hook else in_shot
             times = []
             anchors = _parts(sh)
             for p in anchors:
-                i = find_words(p, in_shot)
-                times.append(frame(speech + in_shot[i].start) if i >= 0 else None)
-            times = _fill(times, st, en, early=not shots)
+                i = find_words(p, named)
+                times.append(frame(max(speech + named[i].start, st + 0.2 if after_hook else 0.0)) if i >= 0 else None)
+            if sh.get("hook"):  # on screen from the first frame
+                times = _fill([frame(st + 0.05)] + times[1:], st, en, first_gap=0.05)
+            else:
+                times = _fill(times, st, en, early=not shots, first_gap=0.2 if after_hook else 0.45)
             abs_words = [type(w)(w.text, speech + w.start, speech + w.end) for w in in_shot]
             shots.append(Shot(si, sh["shape"], sh, st, en, times, abs_words))
         t = end
@@ -129,6 +145,7 @@ def build(scenes, boards, chapter_cards: bool = True) -> Clock:
 
 
 LEAD_IN = 0.75  # a new shot opens this long before its first part lands
+HOOK_SECONDS = 1.4  # a Short's hook stays this long on screen before the story's pictures
 
 
 def _hold(shots: list[Shot]) -> None:
@@ -143,9 +160,9 @@ def _hold(shots: list[Shot]) -> None:
             prev.end = sh.start = st
 
 
-def _fill(times: list, st: float, en: float, early: bool = False) -> list[float]:
+def _fill(times: list, st: float, en: float, early: bool = False, first_gap: float = 0.45) -> list[float]:
     """Parts the voice did not name appear evenly; everything keeps its order and some air."""
-    first = st + 0.45
+    first = st + first_gap
     n = len(times)
     if early and times and times[0] is not None and times[0] - st > 2.2:
         times = [st + 1.0] + times[1:]  # the film's first picture never waits long (later shots: see _hold)

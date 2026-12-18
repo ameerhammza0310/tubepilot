@@ -82,14 +82,53 @@ class AssBuilder:
         so the line is laid out once and never shifts while it fills in."""
         st = self.st
         chunks = _chunk(words, st.caption_words)
+        boxed = st.caption_box and st.captions == "lower"
+        if boxed:  # one line each, so the box fits it
+            chunks = [part for c in chunks for part in self._one_line(c)]
         for k, chunk in enumerate(chunks):
             end = chunk[-1].end + (0.25 if st.captions == "lower" else 0.12)
             if k + 1 < len(chunks):
                 end = min(end, chunks[k + 1][0].start)  # never two lines on screen at once
+            if boxed:
+                self._caption_box(chunk, chunk[0].start, end)
             if st.captions == "lower":
                 self._reveal(chunk, emphasis, "Cap", end, pop=False)
             else:
                 self._reveal(chunk, emphasis, "CapBig", end, pop=True)
+
+    def _measure(self, text: str) -> float:
+        """How wide libass draws a caption line, in pixels."""
+        from PIL import ImageFont
+
+        from .config import FONT_DIR
+
+        if not hasattr(self, "_font"):  # libass draws Poppins at 0.56 x the style's font size (measured)
+            cap = int(self.h * self.st.caption_scale)
+            self._font = ImageFont.truetype(str(FONT_DIR / "Poppins-SemiBold.ttf"), max(8, round(cap * 0.56)))
+        return self._font.getlength(text)
+
+    def _one_line(self, chunk: list[Word]) -> list[list[Word]]:
+        room = self.w * 0.76 * 0.95
+        if len(chunk) < 2 or self._measure(" ".join(self._word(w) for w in chunk)) <= room:
+            return [chunk]
+        half = len(chunk) // 2
+        return self._one_line(chunk[:half]) + self._one_line(chunk[half:])
+
+    def _cap_margin(self) -> int:
+        return int(self.h * (0.28 if self.vertical else (0.07 if self.st.captions == "lower" else 0.12)))
+
+    def _caption_box(self, chunk: list[Word], start: float, end: float):
+        cap = int(self.h * self.st.caption_scale)
+        tw = self._measure(" ".join(self._word(w) for w in chunk))
+        bottom = self.h - self._cap_margin()
+        padx, r = cap * 0.42, cap * 0.3
+        x1, x2 = self.w / 2 - tw / 2 - padx, self.w / 2 + tw / 2 + padx
+        y1, y2 = bottom - cap * 0.98, bottom + cap * 0.01
+        path = (f"m {x1 + r:.0f} {y1:.0f} l {x2 - r:.0f} {y1:.0f} b {x2:.0f} {y1:.0f} {x2:.0f} {y1:.0f} {x2:.0f} {y1 + r:.0f} "
+                f"l {x2:.0f} {y2 - r:.0f} b {x2:.0f} {y2:.0f} {x2:.0f} {y2:.0f} {x2 - r:.0f} {y2:.0f} "
+                f"l {x1 + r:.0f} {y2:.0f} b {x1:.0f} {y2:.0f} {x1:.0f} {y2:.0f} {x1:.0f} {y2 - r:.0f} "
+                f"l {x1:.0f} {y1 + r:.0f} b {x1:.0f} {y1:.0f} {x1:.0f} {y1:.0f} {x1 + r:.0f} {y1:.0f}")
+        self._ev(9, start, end, "Box", f"{{\\an7\\pos(0,0)\\1c&H0D0B0A&\\1a&H38&\\blur1.2\\fad(90,140)\\p1}}{path}{{\\p0}}")
 
     def _word(self, w: Word) -> str:
         return _esc(w.text.upper() if self.st.caption_upper else w.text)
@@ -248,7 +287,7 @@ class AssBuilder:
     def render(self) -> str:
         W, H, st = self.w, self.h, self.st
         cap = int(H * st.caption_scale)
-        cap_margin = int(H * (0.28 if self.vertical else (0.07 if st.captions == "lower" else 0.12)))
+        cap_margin = self._cap_margin()
         out = max(2, cap // 14)
         body = int(H * (0.034 if self.vertical else 0.052))
         styles = [

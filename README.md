@@ -113,7 +113,7 @@ and keys: `python -m tubepilot accounts --create their-name`, then they sign in 
 | `video.mp4` | 1920×1080 long video (~8 min): word-by-word captions synced to the voice, animated numbers, bars and keyword underlines, scene transitions, music if you add some |
 | `preview.mp4` | light 720p copy for watching in the browser |
 | `thumbnail.jpg` | 1280×720 thumbnail: an AI picture (or the best video frame) + big bold text; every version is kept in `thumbs/` |
-| `short_1.mp4` … | 1080×1920 Shorts/Reels (under 58 s) made from the strongest parts |
+| `short_1.mp4` … | 1080×1920 Shorts/Reels (under 58 s): each one tells one part of the story on its own and ends with a "Watch the full video" card |
 | `project.json` | title, description, tags, footage credits, status |
 
 Files are saved in `data/projects/<channel>/<date-topic>/`.
@@ -133,7 +133,7 @@ writes the narration from that plan. The framework:
 
 The voice never asks viewers to subscribe, like or comment. Instead a small animated subscribe button
 (with a click and a bell) appears on screen: about a third of the way into long videos and near the
-end, and at the end of every Short. Turn it off per channel.
+end. Turn it off per channel. Shorts end with the "Watch the full video" card instead.
 
 ## Motion graphics (HyperFrames)
 
@@ -162,6 +162,20 @@ Set `style:` in the channel file.
 
 Shorts always use fast pacing and big centred captions, with the hook on screen for the first seconds.
 
+## Shorts that stand on their own
+
+A Short is not a clip cut out of the long video (a clip starts in the middle of a thought and leaves viewers
+lost). For every Short the AI writes its own little script (60-140 words) from one strong part of the story:
+a hook, the context a new viewer needs, the point, and a last line that makes them want the rest. It gets its
+own voice and its own visuals in the video's look (footage, motion graphics or whiteboard).
+
+Every Short then ends with a 4-second outro: "Watch the full video", the video's thumbnail on a player card
+with its length, a tap on the play button and the progress bar starting, and the channel name. The music
+carries on under it. Once the long video is posted, the Short's description links to it.
+
+Without AI (or with your own recorded voice) a Short is cut from the long video as before, and still gets the
+outro. The Short scripts are saved as `short_1_script.json` …, so a remake does not write them again.
+
 ## Video looks (TubePilot 2.0)
 
 Pick a look per channel (**Video look** in the channel settings) or per video (the menu next to *Make video*).
@@ -186,9 +200,19 @@ How the animated looks are made:
 - **The sound** is built from the same times as the picture: the marker's scratch follows each stroke (louder
   when the pen moves faster), page turns whoosh, a number lands with a pop or a coin, a chapter opens with a
   flood whoosh. Nothing is added "per cut".
+- **Motion graphics tell the story shot by shot.** The director gives a new shot to every sentence or clause
+  (about every 6-14 words), so the picture changes as fast as the story does. Shots live on one long canvas
+  and the camera travels from one to the next along a drawn thread, with floating light in the background.
+  Story shots: words that rise one by one as they are spoken (the key word marked), money or goods moving
+  from one side to another, one icon multiplying into a crowd, a ring that fills to a percentage, a checklist
+  that ticks itself. Plus numbers, comparisons, timelines, mind maps and the rest.
+- **Captions on long motion videos**: simple lower-third captions (a few words at a time, the spoken word
+  highlighted). The motion shots leave that strip free. Footage videos already have their own captions; the
+  whiteboard look has none.
 - Shorts use the same look in portrait, keep the lower part of the screen for word-by-word captions, and open
   with the hook written on screen.
-- Rendering takes about 1.5-2.5 times the length of the video on a 4-core server.
+- Rendering takes about 1.5-2.5 times the length of the video on a 4-core server (motion graphics, now with
+  many more shots, about 3-4.5 times).
 
 ### Cuts and sound design
 

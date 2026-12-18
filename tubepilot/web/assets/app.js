@@ -637,7 +637,7 @@ async function viewProject(cid, pid) {
     if (tab === "video") return m.video ? `<div class="player fade-up"><video src="${esc(m.preview || m.video)}" poster="${esc(m.thumbnail || "")}" controls preload="metadata" playsinline></video></div>
       <div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.video))}">${icon("download")}Download video</a>
       <span class="small muted">${m.preview ? "You are watching a lighter copy so it plays smoothly. The download is full HD, the same file that gets published." : "Full HD file."}</span></div>` + chaptersBlock() : emptyState("film", "Not ready yet", "The video appears here as soon as it is edited.");
-    if (tab === "shorts") return m.shorts.length ? `<div class="shorts-row">${m.shorts.map((x) => `<div class="short fade-up"><video src="${esc(x.url)}" controls preload="metadata" playsinline></video><div class="t">${esc(x.title)}</div><a class="btn btn-outline btn-sm" href="${esc(dl(x.url))}">${icon("download")}Download</a></div>`).join("")}</div>` : emptyState("film", "No Shorts yet", "Shorts are cut from the strongest parts after the main video.");
+    if (tab === "shorts") return m.shorts.length ? `<div class="shorts-row">${m.shorts.map((x) => `<div class="short fade-up"><video src="${esc(x.url)}" controls preload="metadata" playsinline></video><div class="t">${esc(x.title)}</div><a class="btn btn-outline btn-sm" href="${esc(dl(x.url))}">${icon("download")}Download</a></div>`).join("")}</div>` : emptyState("film", "No Shorts yet", "Each Short tells one part of the story on its own and ends with “Watch the full video”.");
     if (tab === "thumb") return thumbTab();
     if (tab === "script") {
       if (!sc) return emptyState("idea", "Script not written yet", "");

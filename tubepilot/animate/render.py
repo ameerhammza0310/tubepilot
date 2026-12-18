@@ -206,7 +206,7 @@ def render_animation(
     workdir.mkdir(parents=True, exist_ok=True)
     W, H = size
     tag = f"{'v' if H > W else 'h'}_{look}"
-    clock = timeline.build(scenes, boards, style.chapter_cards)
+    clock = timeline.build(scenes, boards, style.chapter_cards, min_shot=1.8 if look == "motion" else timeline.MIN_SHOT)
     if progress:
         progress("drawing the storyboard")
     project = workdir / f"film_{tag}"
@@ -238,10 +238,11 @@ def load_scenes(script, speeches) -> list[AnimScene]:
 
 
 # ------------------------------------------------------------------ storyboards
-def storyboard_for(folder: Path, scenes: list[AnimScene], llm, look: str, progress=None) -> list[list[dict]]:
-    """The film's storyboard, kept in the project so a remake reuses it (made again if the script changed)."""
-    path = folder / f"storyboard_{look}.json"
-    key = hashlib.sha1(json.dumps([s.narration for s in scenes]).encode()).hexdigest()[:16]
+def storyboard_for(folder: Path, scenes: list[AnimScene], llm, look: str, progress=None, name: str = "") -> list[list[dict]]:
+    """The film's storyboard, kept in the project so a remake reuses it (made again if the script or the
+    director changed)."""
+    path = folder / (name or f"storyboard_{look}.json")
+    key = hashlib.sha1(json.dumps([storyboard.VERSION, look] + [s.narration for s in scenes]).encode()).hexdigest()[:16]
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("key") == key:
@@ -267,12 +268,20 @@ def short_boards(boards: list[list[dict]], idx: list[int], hook: str) -> list[li
             shots[0]["from"] = ""
         out.append(shots)
     if hook and out:  # the next shot has no anchor word, so the hook gets a fair share of the first scene
-        out[0] = [{"shape": "title", "from": "", "text": hook[:48], "key": ""}] + out[0]
+        out[0] = [{"shape": "title", "from": "", "text": hook[:48], "key": "", "hook": True}] + out[0]
     return out
 
 
+def simple_captions(style):
+    """Plain subtitle-line captions (for long animated films: readable, never in the way of the pictures)."""
+    import dataclasses
+
+    return dataclasses.replace(style, captions="lower", caption_words=min(style.caption_words, 7) if style.captions == "lower" else 6,
+                               caption_upper=False, caption_scale=0.07, caption_box=True)
+
+
 def caption_maker(scenes: list[AnimScene], size, style, accent: str):
-    """Word-by-word captions for a Short, placed under the drawings."""
+    """Word-by-word captions, placed under the pictures (the film keeps that strip free for them)."""
     from ..graphics import AssBuilder
     from ..tts import Word
 

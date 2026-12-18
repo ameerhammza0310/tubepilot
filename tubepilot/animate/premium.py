@@ -23,6 +23,11 @@ from .timeline import FPS, Clock, Shot, frame
 
 FONTS = ("Poppins-Bold.ttf", "Poppins-SemiBold.ttf", "Anton-Regular.ttf")
 EXIT = 0.38  # an idea steps out in this long (exits are shorter than arrivals)
+PAN = 0.8  # the camera travels from one idea to the next in this long
+
+
+def _nw(w: str) -> str:
+    return re.sub(r"[^a-z0-9$%€£]", "", (w or "").lower())
 
 
 def e(s) -> str:
@@ -137,9 +142,15 @@ class Film:
         self.html: list[str] = []
         self.n = 0
         self.recent: list[str] = []
-        # Shorts keep the lower part free for captions
-        self.top = self.H * 0.06 if (caption_space and self.P) else 0.0
-        self.area_h = self.H * 0.6 if (caption_space and self.P) else self.H
+        self.kin_n = 0
+        self.grounds: list[str] = []
+        # captions get the lower part of the frame to themselves
+        if caption_space and self.P:
+            self.top, self.area_h = self.H * 0.06, self.H * 0.6
+        elif caption_space:
+            self.top, self.area_h = 0.0, self.H * 0.84
+        else:
+            self.top, self.area_h = 0.0, self.H
 
     # -------------------------------------------------------------- bookkeeping
     def nid(self, p="e") -> str:
@@ -207,12 +218,14 @@ class Film:
             t0 = shots[a].start
             t1 = shots[b].end if ri + 1 < len(runs) else self.clock.duration
             gid = self.nid("g")
+            self.grounds.append(gid)
             p = self.pal[world]
             start = max(0.0, t0 - 0.7)
             self.html.append(
-                f'<div id="{gid}" class="clip ground" data-start="{frame(start):.3f}" data-duration="{frame(t1 + 0.2 - start):.3f}" '
+                f'<div id="{gid}" class="clip ground g-{world}" data-start="{frame(start):.3f}" data-duration="{frame(t1 + 0.2 - start):.3f}" '
                 f'style="background:radial-gradient(ellipse at 28% 18%, {p["bg2"]} 0%, {p["bg"]} 62%);z-index:{ri + 1}">'
-                f'<div class="pattern p-{world}" id="{gid}p"></div><div class="glow" id="{gid}o"></div></div>')
+                f'<div class="pattern p-{world}" id="{gid}p"></div><div class="glow" id="{gid}o"></div>'
+                f'<div class="bokeh" id="{gid}k">{self._bokeh(gid, start, t1)}</div></div>')
             self.op("ft", f"#{gid}p", start, max(1.0, t1 - start), f={"x": 0, "y": 0}, to={"x": -self.u * 6 * (1 + ri % 2), "y": -self.u * 4}, e="none")
             self.op("ft", f"#{gid}o", start, max(1.0, t1 - start), f={"xPercent": -8, "yPercent": -4}, to={"xPercent": 10, "yPercent": 6}, e="sine.inOut")
             if ri == 0:
@@ -227,37 +240,113 @@ class Film:
                 self.op("ft", f"#{gid}", t0 - 0.55, 0.6, f={"clipPath": "inset(0% 0% 0% 100%)"},
                         to={"clipPath": "inset(0% 0% 0% 0%)"}, e="expo.inOut")
                 self.sound(t0 - 0.55 + 0.3, "whip", 0.6, prio=6, align="peak")
-        for k, sh in enumerate(shots):
-            world = worlds[k]
-            nxt = shots[k + 1] if k + 1 < len(shots) else None
-            same_world_next = nxt is not None and worlds[k + 1] == world
-            self.shot(sh, world, k, run_index=next(i for i, r in enumerate(runs) if r[0] <= k <= r[1]),
-                      whip_out=same_world_next and nxt.scene != sh.scene,
-                      whip_in=k > 0 and worlds[k - 1] == world and shots[k - 1].scene != sh.scene)
+        for ri, (a, b, world) in enumerate(runs):
+            self.camera_run(ri, a, b, worlds)
         return self
 
-    def shot(self, sh: Shot, world: str, k: int, run_index: int, whip_out: bool, whip_in: bool):
-        sid = self.nid("s")
-        a = max(0.0, sh.start - 0.1)
-        end = sh.end
-        last = k == len(self.clock.shots) - 1
-        z = 20 + run_index
-        inner = getattr(self, "_" + sh.shape, self._title)(sh, sid, world)
-        dur = (self.clock.duration if last else end + 0.05) - a
-        self.html.append(f'<div id="{sid}" class="clip shot w-{world}" data-start="{frame(a):.3f}" data-duration="{frame(dur):.3f}" '
-                         f'style="z-index:{z};top:{self.top:.0f}px;height:{self.area_h:.0f}px"><div class="drift" id="{sid}d">{inner}</div></div>')
-        # the camera leans in while the idea holds
-        self.op("ft", f"#{sid}d", sh.start, max(0.5, end - sh.start), f={"scale": 1.0}, to={"scale": 1.035}, e="none")
-        if whip_in:  # carried in by the whip that took the last idea away
-            self.op("ft", f"#{sid}", sh.start - 0.02, 0.5, f={"x": self.W * 0.3, "filter": "blur(14px)"},
-                    to={"x": 0, "filter": "blur(0px)"}, e="power3.out")
-        if last:
-            return
-        if whip_out:
-            self.op("to", f"#{sid}", end - 0.34, 0.34, to={"x": -self.W * 0.32, "filter": "blur(14px)", "opacity": 0}, e="power3.in")
-            self.sound(end - 0.04, "whip", 0.55, prio=5, align="peak")
+    def _bokeh(self, gid: str, start: float, end: float) -> str:
+        """Soft lights drifting in the depth of the ground: the world is never completely still."""
+        out = []
+        for i in range(7):
+            r = self.u * self.rng.uniform(7, 24)
+            x, y = self.rng.uniform(-0.05, 1.0) * self.W, self.rng.uniform(-0.05, 1.0) * self.H
+            bid = f"{gid}b{i}"
+            out.append(f'<div class="bk" id="{bid}" style="left:{x - r:.0f}px;top:{y - r:.0f}px;width:{2 * r:.0f}px;height:{2 * r:.0f}px;'
+                       f'opacity:{self.rng.uniform(0.05, 0.13):.3f}"></div>')
+            self.op("ft", f"#{bid}", start, max(1.0, end - start), f={"x": 0, "y": 0},
+                    to={"x": self.u * self.rng.uniform(-9, 9), "y": -self.u * self.rng.uniform(3, 12)}, e="sine.inOut")
+        return "".join(out)
+
+    def _spot(self, j: int) -> tuple[float, float]:
+        """Where idea j of a world sits on the camera's road (the camera travels from one to the next)."""
+        if self.P:
+            return self.W * (0.0, 0.1, -0.08, 0.05)[j % 4], j * self.H * 1.05
+        return j * self.W * 1.12, self.H * (0.0, -0.12, 0.08, -0.05)[j % 4]
+
+    def camera_run(self, ri: int, a: int, b: int, worlds: list[str]):
+        """All ideas of one world on one long road: the camera travels from each idea to the next while a
+        line draws the way, so the film reads as one story instead of a stack of slides."""
+        shots = self.clock.shots
+        cid = self.nid("c")
+        parts, links = [], []
+        pos = [self._spot(j) for j in range(b - a + 1)]
+        run_end = shots[b].end + 0.4 if b + 1 < len(shots) else self.clock.duration
+        for k in range(a, b + 1):
+            j = k - a
+            sh = shots[k]
+            x, y = pos[j]
+            parts.append(self.shot(sh, worlds[k], k, x, y, first=j == 0, last_in_run=k == b, final=k == len(shots) - 1))
+            if j == 0:
+                self.op("set", f"#{cid}", max(0.0, sh.start - 0.9), to={"x": -x, "y": -y})
+                continue
+            # the camera lands as the idea's first part arrives, so the old idea stays until the move
+            first_part = sh.times[0] if sh.times else sh.start + 0.45
+            tp = min(max(shots[k - 1].start + 0.4, first_part - PAN - 0.1), sh.start + 0.3)
+            self.op("to", f"#{cid}", tp, PAN, to={"x": -x, "y": -y}, e="power3.inOut")
+            self.op("to", f"#{cid}z", tp, PAN / 2, to={"scale": 0.93}, e="sine.inOut")
+            self.op("to", f"#{cid}z", tp + PAN / 2, PAN / 2, to={"scale": 1.0}, e="sine.inOut")
+            self.op("to", f"#{self.grounds[ri]}k", tp, PAN + 0.3, to={"x": -x * 0.05, "y": -y * 0.05}, e="power2.inOut")
+            links.append(self._link(pos[j - 1], (x, y), tp, run_end, worlds[k]))
+            self.sound(tp + PAN / 2, "soft", 0.3, prio=3, align="peak")
+        self.html.append(f'<div class="camz" id="{cid}z" style="z-index:{20 + ri}"><div class="cam" id="{cid}">{"".join(links)}{"".join(parts)}</div></div>')
+
+    def _link(self, p0, p1, t: float, end: float, world: str) -> str:
+        """The line the camera follows from one idea to the next, drawn as it travels."""
+        (px, py), (x, y) = p0, p1
+        mid = self.top + self.area_h / 2
+        # it runs between the frames, so it is seen while the camera travels and never sits on an idea
+        if self.P:
+            sx, sy, ex, ey = px + self.W / 2, py + self.H * 1.02, x + self.W / 2, y - self.H * 0.02
+            c = f"C{sx:.0f} {sy + self.H * 0.03:.0f} {ex:.0f} {ey - self.H * 0.03:.0f}"
         else:
-            self.leave(f"#{sid} .out", end - EXIT, EXIT, stagger=0.03)
+            sx, sy, ex, ey = px + self.W * 1.01, py + mid, x - self.W * 0.01, y + mid
+            c = f"C{sx + self.W * 0.06:.0f} {sy:.0f} {ex - self.W * 0.06:.0f} {ey:.0f}"
+        lid = self.nid("l")
+        self.op("draw", f"#{lid}", t, PAN, e="power3.inOut")
+        self.op("ride", f"#{lid}d", t, PAN, p=f"#{lid}", e="power3.inOut")
+        self.op("to", f"#{lid}d", t + PAN, 0.35, to={"opacity": 0}, e="power1.out")
+        return (f'<div class="clip link w-{world}" data-start="{frame(max(0.0, t - 0.05)):.3f}" data-duration="{frame(max(0.5, end - t + 0.05)):.3f}">'
+                f'<svg width="1" height="1" style="overflow:visible"><path id="{lid}" class="thread" d="M{sx:.0f} {sy:.0f} {c} {ex:.0f} {ey:.0f}"/>'
+                f'<circle id="{lid}d" class="tdot" r="{self.u * 1.1:.1f}" cx="{sx:.0f}" cy="{sy:.0f}"/></svg></div>')
+
+    def shot(self, sh: Shot, world: str, k: int, x: float, y: float, first: bool, last_in_run: bool, final: bool) -> str:
+        sid = self.nid("s")
+        a = max(0.0, sh.start - (0.1 if first else 0.45))
+        end = self.clock.duration if final else sh.end + (0.05 if last_in_run else 0.5)
+        inner = getattr(self, "_" + sh.shape, self._title)(sh, sid, world)
+        # the camera leans in while the idea holds
+        self.op("ft", f"#{sid}d", sh.start + 0.3, max(0.5, sh.end - sh.start), f={"scale": 1.0}, to={"scale": 1.03}, e="none")
+        if last_in_run and not final:  # the next world floods in: the idea steps out of its way
+            self.leave(f"#{sid} .out", sh.end - EXIT, EXIT, stagger=0.03)
+        return (f'<div id="{sid}" class="clip shot w-{world}" data-start="{frame(a):.3f}" data-duration="{frame(end - a):.3f}" '
+                f'style="left:{x:.0f}px;top:{y + self.top:.0f}px;height:{self.area_h:.0f}px"><div class="drift" id="{sid}d">{inner}</div></div>')
+
+    def bob(self, sel: str, t: float, end: float, amp: float = 0.9):
+        """A gentle idle bob for a picture that has landed (life while the voice talks)."""
+        if end - t > 1.2:
+            self.op("float", sel, t, end - t, a=-self.u * amp, per=round(self.rng.uniform(2.3, 3.1), 2))
+
+    def word_times(self, sh: Shot, words: list[str], t0: float) -> list[float]:
+        """When each written word is spoken (matched to the voice), so kinetic text lands on the voice."""
+        spoken = [w for w in sh.words if w.end >= t0 - 0.2]
+        out, j, last = [], 0, t0
+        for w in words:
+            n = _nw(w)
+            hit = -1
+            for i in range(j, min(j + 6, len(spoken))):
+                h = _nw(spoken[i].text)
+                if n and (h == n or (len(n) > 3 and len(h) > 3 and h[:4] == n[:4])):
+                    hit = i
+                    break
+            if hit >= 0:
+                t = max(last + (0.06 if out else 0.0), spoken[hit].start)
+                j = hit + 1
+            else:
+                t = last + 0.2 if out else t0
+            t = min(t, sh.end - 0.45)
+            out.append(t)
+            last = t
+        return out
 
     # -------------------------------------------------------------- shapes
     def _title(self, sh: Shot, sid: str, world: str) -> str:
@@ -309,6 +398,7 @@ class Film:
             self.op("draw", f"#{sid}b .ln", t0 + 0.35, 0.8, st=0.08)
             self.op("ft", f"#{sid}b .solid", t0 + 0.95, 0.5, f={"opacity": 0, "scale": 0.6, "transformOrigin": "50% 50%"},
                     to={"opacity": 1, "scale": 1}, e="back.out(1.4)")
+            self.bob(f"#{sid}b .ico", t0 + 1.2, sh.end)
         body = (f'<div class="numwrap"><div class="big out" id="{nid}" style="font-size:{big:.0f}px">{e(shown)}</div>'
                 f'<div class="bar out" id="{sid}bar"></div>{lab}</div>')
         return f'<div class="{"center col" if self.P else "center row gap"}">{badge if self.P else ""}{body}{"" if self.P else badge}</div>'
@@ -329,6 +419,7 @@ class Film:
             if ic:
                 self.op("draw", f"#{iid} .ln", t + 0.1, 0.75, st=0.06)
                 self.op("ft", f"#{iid} .solid", t + 0.6, 0.45, f={"opacity": 0}, to={"opacity": 1}, e="power1.out")
+            self.bob(f"#{iid} .disc", t + 0.8, sh.end)
             self.sound(t, "pop" if not arrows else "tick", 0.7, prio=3)
             if arrows and k + 1 < n:
                 aid = f"{sid}a{k}"
@@ -606,6 +697,197 @@ class Film:
     def _mindmap(self, sh, sid, world):
         return self._ring(sh, sid, world, cycle=False)
 
+
+    # -------------------------------------------------------------- story shapes
+    def _kinetic(self, sh: Shot, sid: str, world: str) -> str:
+        """The sentence's own words, landing on the voice one by one, with its key word marked."""
+        d = sh.data
+        words = d.get("text", "").split()
+        key = _nw(d.get("key", ""))
+        ic = icon_svg(d.get("icon", ""))
+        variant = self.kin_n % 3
+        self.kin_n += 1
+        pal = self.pal[world]
+        t0 = sh.times[0] if sh.times else sh.start + 0.4
+        times = self.word_times(sh, words, t0)
+        text = " ".join(words)
+        if self.P:
+            size = fit(text, self.W * 0.84, self.u * 11, 4, k=0.6)
+        else:
+            size = fit(text, self.W * (0.54 if ic else 0.8), self.u * (9.5 if ic else 11), 3, k=0.6)
+        spans, marked = [], False
+        for k, (w, t) in enumerate(zip(words, times)):
+            hot = bool(key) and not marked and _nw(w) == key
+            marked = marked or hot
+            wid = f"{sid}w{k}"
+            spans.append(f'<span class="wm"><span class="wi{(" key v" + str(variant)) if hot else ""}" id="{wid}">{e(w)}</span></span>')
+            self.op("ft", f"#{wid}", t - 0.04, 0.5, f={"yPercent": 112, "rotation": 5}, to={"yPercent": 0, "rotation": 0}, e="power3.out")
+            if hot:
+                if variant == 0:
+                    self.op("ft", f"#{wid}", t + 0.3, 0.4, f={"backgroundSize": "0% 100%", "color": pal["fg"]},
+                            to={"backgroundSize": "100% 100%", "color": pal["on_hi"]}, e="power2.out")
+                elif variant == 1:
+                    self.op("ft", f"#{wid}", t + 0.3, 0.45, f={"backgroundSize": "0% 0.1em"}, to={"backgroundSize": "100% 0.1em"}, e="power2.out")
+                else:
+                    self.op("ft", f"#{wid}", t + 0.3, 0.45, f={"backgroundSize": "0% 20%", "color": pal["fg"]},
+                            to={"backgroundSize": "100% 20%", "color": pal["hi_text"]}, e="power2.out")
+                self.sound(t + 0.3, "pop", 0.45, prio=3)
+        disc = ""
+        if ic:
+            disc = f'<div class="kdisc out" id="{sid}i">{ic}</div>'
+            self.arrive(f"#{sid}i", t0 - 0.15, 0.7, {"opacity": 0, "scale": 0.5, "rotation": -10}, {"opacity": 1, "scale": 1, "rotation": 0}, "back.out(1.6)")
+            self.op("draw", f"#{sid}i .ln", t0, 0.8, st=0.06)
+            self.op("ft", f"#{sid}i .solid", t0 + 0.6, 0.45, f={"opacity": 0}, to={"opacity": 1})
+            self.bob(f"#{sid}i .ico", t0 + 1.0, sh.end)
+        body = f'<div class="ktext out" style="font-size:{size:.0f}px;max-width:{self.W * (0.86 if self.P else (0.56 if ic else 0.82)):.0f}px">{" ".join(spans)}</div>'
+        if self.P:
+            return f'<div class="kin col center">{disc}{body}</div>'
+        return f'<div class="kin {"row" if ic else "solo center"}">{disc}{body}</div>'
+
+    def _transfer(self, sh: Shot, sid: str, world: str) -> str:
+        """Something moves from one side to the other (money paid, lent, sent, invested...): tokens travel."""
+        d = sh.data
+        u, W, Ah = self.u, self.W, self.area_h
+        t = list(sh.times) + [sh.start + 0.5, sh.start + 1.1, sh.start + 1.7]
+        ta = t[0]
+        tb = max(t[1], ta + 0.45)
+        tm = min(max(t[2], tb + 0.5), max(tb + 0.3, sh.end - 1.4))
+        if self.P:
+            ax, ay, bx, by = 0.0, -Ah * 0.27, 0.0, Ah * 0.27
+            path = f"M{ax + u * 3:.0f} {ay + u * 13:.0f} Q{W * 0.3:.0f} 0 {bx + u * 3:.0f} {by - u * 13:.0f}"
+            lx, ly = -W * 0.2, 0.0
+        else:
+            ax, ay, bx, by = -W * 0.3, 0.0, W * 0.3, 0.0
+            cy = -Ah * 0.3
+            path = f"M{ax + u * 13:.0f} {ay - u * 3:.0f} Q0 {cy:.0f} {bx - u * 13:.0f} {by - u * 3:.0f}"
+            lx, ly = 0.0, cy / 2 - u * 9
+        anchors = []
+        for key, (x, y), tt in (("a", (ax, ay), ta), ("b", (bx, by), tb)):
+            it = d[key]
+            aid = f"{sid}{key}"
+            ic = icon_svg(it.get("icon", ""))
+            anchors.append(f'<div class="anc out" id="{aid}" style="left:calc(50% + {x:.0f}px);top:calc(50% + {y:.0f}px)">'
+                           f'<div class="disc">{ic or e(it.get("label", "")[:12])}</div><div class="alab">{e(it.get("label", "")) if ic else ""}</div></div>')
+            self.arrive(f"#{aid}", tt, 0.6, {"opacity": 0, "scale": 0.5}, {"opacity": 1, "scale": 1}, "back.out(1.7)")
+            if ic:
+                self.op("draw", f"#{aid} .ln", tt + 0.1, 0.7, st=0.06)
+                self.op("ft", f"#{aid} .solid", tt + 0.55, 0.4, f={"opacity": 0}, to={"opacity": 1})
+            self.sound(tt, "pop", 0.6, prio=3)
+        pid = f"{sid}p"
+        self.op("draw", f"#{pid}", tm - 0.3, 0.6, e="power2.inOut")
+        token = d.get("token") or "coin"
+        tok_ic = icon_svg(token, fill=False) or icon_svg("coin", fill=False)
+        n, travel, gap = 4, 1.15, 0.45
+        loops = max(0, int((sh.end - 0.3 - tm - travel) // (n * gap)))
+        toks = []
+        for i in range(n):
+            tid = f"{sid}t{i}"
+            toks.append(f'<div class="token" id="{tid}">{tok_ic}</div>')
+            self.op("rideg", f"#{tid}", tm + i * gap, travel, p=f"#{pid}", rep=loops, rd=round(n * gap - travel, 3), e="power1.inOut")
+        money = bool(re.search(r"coin|cash|money|dollar|euro|pound|rupee|yen|bitcoin|currency|pig|wallet|receipt|credit", token + " " + d.get("label", ""), re.I))
+        self.sound(tm - 0.2, "soft", 0.4, prio=3, align="peak")
+        self.op("to", f"#{sid}b", tm + travel - 0.05, 0.18, to={"scale": 1.12}, e="power2.out")
+        self.op("to", f"#{sid}b", tm + travel + 0.13, 0.3, to={"scale": 1.0}, e="power2.inOut")
+        self.sound(tm + travel, "money" if money else "pop", 0.7, prio=5)
+        pill = ""
+        if d.get("label"):
+            pill = f'<div class="pill out" id="{sid}lab" style="left:calc(50% + {lx:.0f}px);top:calc(50% + {ly:.0f}px)">{e(d["label"])}</div>'
+            self.arrive(f"#{sid}lab", tm, 0.5, {"opacity": 0, "scale": 0.6}, {"opacity": 1, "scale": 1}, "back.out(2)")
+        svg = (f'<svg class="links" viewBox="{-W / 2:.0f} {-Ah / 2:.0f} {W:.0f} {Ah:.0f}" width="{W:.0f}" height="{Ah:.0f}">'
+               f'<path id="{pid}" class="ring" d="{path}"/></svg>')
+        return f'<div class="xfer out{" v" if self.P else ""}">{svg}{"".join(anchors)}{pill}{"".join(toks)}</div>'
+
+    def _multiply(self, sh: Shot, sid: str, world: str) -> str:
+        """One becomes many: a single picture splits into a crowd (millions of people, more and more...)."""
+        d = sh.data
+        name = d.get("icon") or "users"
+        ic = icon_svg(name)
+        t0 = sh.times[0] if sh.times else sh.start + 0.4
+        tm = min(t0 + 0.9, max(t0 + 0.4, sh.end - 1.6))
+        cols, rows = (8, 3) if not self.P else (5, 5)
+        box_w, box_h = (self.W * 0.6, self.area_h * 0.4) if not self.P else (self.W * 0.78, self.area_h * 0.42)
+        cell = min(box_w / cols, box_h / rows)
+        mini = icon_svg(name, fill=True)
+        hot = set(self.rng.sample(range(cols * rows), max(1, cols * rows // 5)))  # a few stand out from the crowd
+        minis = "".join(f'<div class="mini{" hot" if i in hot else ""}" style="width:{cell:.0f}px;height:{cell:.0f}px">{mini}</div>'
+                        for i in range(cols * rows))
+        self.arrive(f"#{sid}h", t0, 0.6, {"opacity": 0, "scale": 0.4}, {"opacity": 1, "scale": 1}, "back.out(1.7)")
+        self.op("draw", f"#{sid}h .ln", t0 + 0.1, 0.6, st=0.05)
+        self.op("ft", f"#{sid}h .solid", t0 + 0.4, 0.35, f={"opacity": 0}, to={"opacity": 1})
+        self.op("to", f"#{sid}h", tm, 0.35, to={"scale": 0.25, "opacity": 0}, e="power2.in")
+        self.op("ft", f"#{sid}g .mini", tm + 0.15, 0.45, f={"scale": 0, "opacity": 0}, to={"scale": 1, "opacity": 1}, e="back.out(2.2)",
+                st={"grid": [rows, cols], "from": "center", "amount": 0.9})
+        self.sound(t0, "pop", 0.55, prio=3)
+        self.sound(tm + 0.1, "swell", 0.45, prio=4, align="peak")
+        self.sound(tm + 0.2, "pop", 0.55, prio=4)
+        value = d.get("value", "")
+        num = parse_number(value) if value else None
+        val = ""
+        if value:
+            vid = f"{sid}v"
+            if num and not num.is_year:
+                self.op("count", f"#{vid}", tm + 0.2, 1.3, a=0, b=num.value, dec=num.decimals, pre=num.prefix, suf=num.suffix, commas=num.commas, e="power2.out")
+                shown = num.format(0)
+            else:
+                shown = value
+            val = f'<div class="mval" id="{vid}">{e(shown)}</div>'
+            self.sound(tm + 1.5, "number", 0.75, prio=5)
+        lab = f'<div class="mlab">{e(d.get("label", ""))}</div>' if d.get("label") else ""
+        row = ""
+        if val or lab:
+            row = f'<div class="mrow2 out" id="{sid}r">{val}{lab}</div>'
+            self.arrive(f"#{sid}r", tm + 0.2, 0.6)
+        self.bob(f"#{sid}g", tm + 1.4, sh.end, amp=0.6)
+        return (f'<div class="mult col"><div class="gridwrap out"><div class="mgrid" id="{sid}g" style="grid-template-columns:repeat({cols},{cell:.0f}px)">{minis}</div>'
+                f'<div class="disc hero" id="{sid}h">{ic}</div></div>{row}</div>')
+
+    def _donut(self, sh: Shot, sid: str, world: str) -> str:
+        """A share of the whole: the ring fills to the number while it counts."""
+        d = sh.data
+        num = parse_number(d.get("value", ""))
+        frac = max(0.02, min(1.0, (num.value / 100) if num else 0.5))
+        t0 = sh.times[0] if sh.times else sh.start + 0.4
+        R = self.u * (17 if not self.P else 24)
+        sw = self.u * 4.2
+        size = 2 * R + sw
+        self.op("ft", f"#{sid}bg", sh.start + 0.15, 0.6, f={"opacity": 0, "scale": 0.8, "transformOrigin": "50% 50%"}, to={"opacity": 1, "scale": 1})
+        self.op("draw", f"#{sid}a", t0, 1.4, e="power2.out", fr=round(frac, 4))
+        if num:
+            self.op("count", f"#{sid}v", t0, 1.4, a=0, b=num.value, dec=num.decimals, pre=num.prefix, suf=num.suffix, commas=num.commas, e="power2.out")
+            shown = num.format(0)
+        else:
+            shown = d.get("value", "")
+        self.sound(t0, "tick", 0.5, prio=3)
+        self.sound(t0 + 1.4, "percent", 0.8, prio=5)
+        lab = ""
+        if d.get("label"):
+            lab = f'<div class="dlab out" id="{sid}l">{e(d["label"])}</div>'
+            self.arrive(f"#{sid}l", t0 + 0.3, 0.6, {"opacity": 0, "x": 0 if self.P else 40, "y": 30 if self.P else 0}, {"opacity": 1, "x": 0, "y": 0})
+        ring = (f'<div class="dwrap out" style="width:{size:.0f}px;height:{size:.0f}px">'
+                f'<svg width="{size:.0f}" height="{size:.0f}" viewBox="0 0 {size:.0f} {size:.0f}">'
+                f'<circle id="{sid}bg" class="dbg" cx="{size / 2:.0f}" cy="{size / 2:.0f}" r="{R:.0f}" style="stroke-width:{sw:.0f}px"/>'
+                f'<circle id="{sid}a" class="darc" cx="{size / 2:.0f}" cy="{size / 2:.0f}" r="{R:.0f}" style="stroke-width:{sw:.0f}px"/></svg>'
+                f'<div class="dval" id="{sid}v" style="font-size:{R * 0.62:.0f}px">{e(shown)}</div></div>')
+        return f'<div class="donut {"col" if self.P else "row"}">{ring}{lab}</div>'
+
+    def _checklist(self, sh: Shot, sid: str, world: str) -> str:
+        """Requirements or steps ticked off one by one as the voice names them."""
+        d = sh.data
+        rows = []
+        for k, it in enumerate(d["items"]):
+            t = sh.times[k] if k < len(sh.times) else sh.start + 0.5 + k * 0.7
+            rid = f"{sid}c{k}"
+            rows.append(f'<div class="crow out" id="{rid}"><div class="cbox"><svg viewBox="0 0 24 24"><path class="ck" d="M5 12.5 L10 17 L19 7"/></svg></div>'
+                        f'<div class="clab">{e(it.get("label", ""))}</div></div>')
+            self.arrive(f"#{rid}", t, 0.55, {"opacity": 0, "x": -50}, {"opacity": 1, "x": 0})
+            self.op("draw", f"#{rid} .ck", t + 0.3, 0.35, e="power2.out")
+            self.sound(t + 0.32, "tick", 0.7, prio=3)
+        title = ""
+        if d.get("title"):
+            title = f'<div class="ctitle out" id="{sid}t">{e(d["title"])}</div>'
+            self.arrive(f"#{sid}t", sh.start + 0.3, 0.6)
+        return f'<div class="check col">{title}{"".join(rows)}</div>'
+
     # -------------------------------------------------------------- output
     def css(self) -> str:
         u = self.u
@@ -631,7 +913,7 @@ html, body { margin: 0; background: #0d1016; }
 .pattern.p-flood { background-image: repeating-linear-gradient(115deg, rgba(255,255,255,.06) 0 calc(var(--u) * .3), transparent calc(var(--u) * .3) calc(var(--u) * 3)); }
 .glow { position: absolute; width: 70%%; height: 90%%; left: 30%%; top: 5%%; border-radius: 50%%;
   background: radial-gradient(closest-side, rgba(255,255,255,.07), rgba(255,255,255,0)); }
-.shot { position: absolute; left: 0; width: 100%%; display: flex; align-items: center; justify-content: center; }
+.shot { position: absolute; width: %(w)dpx; display: flex; align-items: center; justify-content: center; }
 .drift { width: 100%%; height: 100%%; display: flex; align-items: center; justify-content: center; transform-origin: 50%% 50%%; }
 .center { display: flex; align-items: center; justify-content: center; text-align: center; }
 .col { display: flex; flex-direction: column; align-items: center; }
@@ -736,6 +1018,63 @@ html, body { margin: 0; background: #0d1016; }
 .node.up { flex-direction: column-reverse; }
 .hub { position: absolute; left: 50%%; top: 50%%; transform: translate(-50%%, -50%%); font-family: "PB"; font-size: calc(var(--u) * 5.4);
   background: var(--hi); color: var(--on-hi); padding: calc(var(--u) * 2.2) calc(var(--u) * 4); border-radius: 99px; white-space: nowrap; }
+.camz { position: absolute; inset: 0; transform-origin: 50%% 50%%; pointer-events: none; }
+.cam { position: absolute; left: 0; top: 0; width: %(w)dpx; height: %(h)dpx; }
+.link { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+.thread { fill: none; stroke: var(--muted); stroke-width: calc(var(--u) * .45); stroke-linecap: round; opacity: .55; }
+.tdot { fill: var(--hi); }
+.bokeh { position: absolute; inset: -6%%; }
+.bk { position: absolute; border-radius: 50%%; background: radial-gradient(circle, rgba(255,255,255,.9), rgba(255,255,255,0) 68%%); }
+.g-paper .bk { background: radial-gradient(circle, rgba(255,255,255,1), rgba(255,255,255,0) 68%%); }
+.kin { gap: calc(var(--u) * 6); }
+.kin.col { gap: calc(var(--u) * 5); }
+.ktext { font-family: "PB"; line-height: 1.1; letter-spacing: -.01em; text-align: left; text-wrap: balance; }
+.kin.solo .ktext, .kin.col .ktext { text-align: center; }
+.kdisc { width: calc(var(--u) * 30); height: calc(var(--u) * 30); border-radius: 50%%; display: grid; place-items: center; flex: none;
+  background: radial-gradient(circle at 35%% 30%%, rgba(255,255,255,.13), rgba(255,255,255,.02) 70%%); box-shadow: inset 0 0 0 calc(var(--u) * .35) var(--line); }
+.w-paper .kdisc { background: radial-gradient(circle at 35%% 30%%, #fff, rgba(255,255,255,.4) 70%%); }
+.kdisc .ico { width: 56%%; height: 56%%; }
+.ktext .key.v0 { background: linear-gradient(var(--hi), var(--hi)) 0 55%% / 0%% 100%% no-repeat; border-radius: .12em; padding: 0 .1em; }
+.ktext .key.v1 { color: var(--hi-text); background: linear-gradient(var(--hi), var(--hi)) 0 96%% / 0%% .1em no-repeat; }
+.ktext .key.v2 { background: linear-gradient(var(--hi), var(--hi)) 0 100%% / 0%% 20%% no-repeat; border-radius: .06em; }
+.w-flood .ktext .key.v1 { color: var(--fg); }
+.xfer { position: absolute; inset: 0; }
+.anc { position: absolute; width: 0; height: 0; }
+.anc .disc { position: absolute; left: 0; top: 0; transform: translate(-50%%, -50%%); }
+.anc .alab { position: absolute; top: calc(var(--u) * 12.5); left: 0; transform: translateX(-50%%); width: max-content; max-width: calc(var(--u) * 40);
+  font-family: "PB"; font-size: calc(var(--u) * 4.2); text-align: center; line-height: 1.1; }
+.xfer.v .anc .alab { top: 0; left: auto; right: calc(var(--u) * 13); transform: translateY(-50%%); text-align: right; }
+.token { position: absolute; left: 50%%; top: 50%%; width: calc(var(--u) * 9.5); height: calc(var(--u) * 9.5); border-radius: 50%%; background: var(--hi);
+  display: grid; place-items: center; opacity: 0; box-shadow: 0 0 calc(var(--u) * 3) rgba(255,255,255,.22); }
+.token .ico { width: 62%%; height: 62%%; } .token .ico .ln { stroke: var(--on-hi); }
+.pill { position: absolute; transform: translate(-50%%, -50%%); font-family: "PB"; font-size: calc(var(--u) * 3.8); background: var(--hi); color: var(--on-hi);
+  padding: calc(var(--u) * 1) calc(var(--u) * 2.6); border-radius: 99px; white-space: nowrap; }
+.mult { gap: calc(var(--u) * 4); }
+.gridwrap { position: relative; }
+.mgrid { display: grid; }
+.mini { display: grid; place-items: center; }
+.mini .ico { width: 72%%; height: 72%%; }
+.mini .ico .solid { opacity: .85; }
+.mini.hot .ico .ln { stroke: var(--hi); }
+.disc.hero { position: absolute; left: 50%%; top: 50%%; width: calc(var(--u) * 30); height: calc(var(--u) * 30); margin: calc(var(--u) * -15) 0 0 calc(var(--u) * -15); }
+.mrow2 { display: flex; align-items: baseline; gap: calc(var(--u) * 3); }
+.mval { font-family: "AN"; font-size: calc(var(--u) * 12); line-height: 1; color: var(--hi-text); }
+.mlab { font-family: "PB"; font-size: calc(var(--u) * 5); }
+.donut { gap: calc(var(--u) * 8); }
+.dwrap { position: relative; }
+.dwrap svg { transform: rotate(-90deg); overflow: visible; }
+.dbg { fill: none; stroke: var(--line); }
+.darc { fill: none; stroke: var(--hi); stroke-linecap: round; }
+.dval { position: absolute; inset: 0; display: grid; place-items: center; font-family: "AN"; color: var(--fg); }
+.dlab { font-family: "PB"; font-size: calc(var(--u) * 6); max-width: calc(var(--u) * 62); line-height: 1.1; text-align: left; text-wrap: balance; }
+.donut.col .dlab { text-align: center; }
+.check { gap: calc(var(--u) * 3.4); align-items: flex-start; }
+.crow { display: flex; align-items: center; gap: calc(var(--u) * 3.2); }
+.cbox { width: calc(var(--u) * 7.5); height: calc(var(--u) * 7.5); border-radius: calc(var(--u) * 1.6); box-shadow: inset 0 0 0 calc(var(--u) * .5) var(--muted);
+  display: grid; place-items: center; flex: none; }
+.cbox svg { width: 74%%; height: 74%%; overflow: visible; }
+.ck { fill: none; stroke: var(--hi); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.clab { font-family: "PB"; font-size: calc(var(--u) * 5.6); line-height: 1.1; }
 .grain { position: absolute; inset: 0; background: url("assets/grain.png"); opacity: .05; mix-blend-mode: overlay; pointer-events: none; z-index: 900; }
 .vig { position: absolute; inset: 0; pointer-events: none; z-index: 901; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 58%%, rgba(0,0,0,.32) 100%%); }
 """
@@ -761,8 +1100,9 @@ for (const o of SPEC.ops) {
     els.forEach((el, i) => {
       const L = el.getTotalLength ? el.getTotalLength() : 0;
       if (!L) return;
+      const F = o.fr == null ? 1 : o.fr;
       gsap.set(el, { strokeDasharray: L + " " + (L + 20), strokeDashoffset: L });
-      tl.to(el, { strokeDashoffset: 0, duration: o.d, ease: o.e || "power2.inOut" }, o.t + i * (o.st || 0));
+      tl.to(el, { strokeDashoffset: L * (1 - F), duration: o.d, ease: o.e || "power2.inOut" }, o.t + i * (o.st || 0));
     });
   } else if (o.op === "count") {
     const el = els[0], p = { v: o.a };
@@ -773,6 +1113,17 @@ for (const o of SPEC.ops) {
     const put = () => { const pt = path.getPointAtLength(L * p.v); gsap.set(els, { attr: { cx: pt.x, cy: pt.y } }); };
     put();
     tl.to(p, { v: 1, duration: o.d, ease: o.e || "none", onUpdate: put }, o.t);
+  } else if (o.op === "rideg") {
+    const path = document.querySelector(o.p), L = path.getTotalLength(), p = { v: 0 };
+    const put = () => {
+      const pt = path.getPointAtLength(L * p.v), f = Math.max(0, Math.min(1, p.v * 6, (1 - p.v) * 6));
+      gsap.set(els, { x: pt.x, y: pt.y, xPercent: -50, yPercent: -50, opacity: f, scale: 0.55 + 0.45 * f });
+    };
+    put();
+    tl.to(p, { v: 1, duration: o.d, ease: o.e || "power1.inOut", repeat: o.rep || 0, repeatDelay: o.rd || 0, onUpdate: put }, o.t);
+  } else if (o.op === "float") {
+    const n = Math.max(0, Math.floor(o.d / o.per) * 2 - 1);
+    tl.to(els, { y: o.a, duration: o.per / 2, ease: "sine.inOut", yoyo: true, repeat: n }, o.t);
   }
 }
 tl.set({}, {}, SPEC.duration);

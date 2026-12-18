@@ -29,6 +29,7 @@ class Style:
     chapter_cards: bool
     sfx_volume: float
     music_duck: bool
+    caption_box: bool = False  # a soft dark box behind each caption line (readable on any background)
 
 
 STYLES = {

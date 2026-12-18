@@ -54,6 +54,15 @@ SYNONYMS = {
     "doctor": "stethoscope", "health": "heartbeat", "city": "building-skyscraper", "town": "building-community",
     "merchant": "building-store", "salt": "salt", "cow": "milk", "animal": "paw", "water": "droplet",
     "calculator": "calculator", "math": "calculator", "check": "circle-check", "yes": "circle-check", "no": "circle-x",
+    "forex": "arrows-exchange", "currencies": "coins", "currency": "coins", "investor": "user-dollar", "investors": "users",
+    "trader": "user-dollar", "traders": "users", "broker": "building-bank", "profit": "trending-up", "profits": "trending-up",
+    "loss": "trending-down", "losses": "trending-down", "invest": "chart-line", "investing": "chart-line",
+    "investment": "chart-line", "portfolio": "briefcase", "share": "chart-candle", "shares": "chart-candle",
+    "ethereum": "currency-ethereum", "blockchain": "link", "mining": "pick", "miners": "pick", "fees": "receipt",
+    "fee": "receipt", "dividend": "moneybag", "dividends": "moneybag", "budget": "report-money", "income": "moneybag",
+    "pie": "chart-pie", "robot": "robot", "computers": "device-laptop", "alarm": "alarm",
+    "bomb": "bomb", "dead": "skull", "customers": "users", "customer": "user", "everyone": "users-group",
+    "millions": "users-group", "billions": "users-group", "population": "users-group", "crowd": "users-group",
     "wrong": "circle-x", "receipt": "receipt", "vault": "vault", "treasure": "treasure-chest", "rocket": "rocket",
 }
 
