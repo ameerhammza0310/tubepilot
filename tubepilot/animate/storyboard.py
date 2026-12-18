@@ -13,14 +13,16 @@ import json
 import logging
 import re
 
-from . import icons
+from . import doodles, icons
 
 log = logging.getLogger(__name__)
 
 BASE_SHAPES = ("title", "number", "icons", "flow", "compare", "timeline", "bars", "trend", "myth", "quote", "cycle", "mindmap")
 STORY_SHAPES = ("kinetic", "transfer", "multiply", "donut", "checklist")  # motion graphics only
-SHAPES = BASE_SHAPES + STORY_SHAPES
+DOODLE_SHAPES = ("person", "map")  # whiteboard only
+SHAPES = BASE_SHAPES + STORY_SHAPES + DOODLE_SHAPES
 VERSION = 2  # bump when the director changes: storyboards made by an older one are planned again
+LOOK_VERSION = {"whiteboard": 3}  # a change for one look only (its storyboards alone are planned again)
 
 GUIDE = """You are the director of an animated explainer video ({look}). For each scene below, plan the
 pictures that tell the story while the voice speaks. The voice is the clock: every part appears on the word
@@ -58,6 +60,12 @@ SCENES:
 """
 
 _BASE_LINES = GUIDE[GUIDE.index("- title:"):GUIDE.index("\n\nRules:")]
+
+DOODLE_LINES = """
+- person: {{"shape":"person","mood":"one of: {moods}","say":"optional speech bubble, max 6 words","bubble":"say|think","at":"words","say_at":"words"}}
+  (a person feeling, thinking or saying something: the viewer, a saver, a worker, a shop owner; at most one shot in four)
+- map: {{"shape":"map","items":[{{"country":"Japan","label":"max 3 words","value":"optional number from the narration","at":"words"}}]}}
+  (1-3 countries the narration names; only real country names)"""
 
 MOTION_GUIDE = """You are the motion designer of a premium animated explainer video. The voice is the clock and the
 pictures tell the story WITH it, like a film: a NEW picture for EVERY sentence (a long sentence gets one picture per
@@ -98,6 +106,15 @@ SCENES:
 # ------------------------------------------------------------------ cleaning
 def _s(v, n=60) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip().strip(".")[:n]
+
+
+def _words(v, n=48) -> str:
+    """Like _s, but never cuts a word in half."""
+    full = re.sub(r"\s+", " ", str(v or "")).strip()
+    out = _s(full, n)
+    if len(full.strip(".")) > n and " " in out:
+        out = out.rsplit(" ", 1)[0].rstrip(",;:")
+    return out
 
 
 def _icon(v) -> str:
@@ -152,6 +169,27 @@ def clean_shot(sh: dict) -> dict | None:
             return None
         w = str(sh.get("winner", "none")).lower()
         out.update(left=left, right=right, winner=w if w in ("left", "right") else "none")
+        return out
+    if shape == "person":
+        bubble = "think" if str(sh.get("bubble", "")).lower().startswith("t") else "say"
+        out.update(mood=doodles.clean_mood(sh.get("mood")), say=_words(sh.get("say"), 48), bubble=bubble,
+                   label=_words(sh.get("label"), 40), at=_s(sh.get("at"), 40), say_at=_s(sh.get("say_at"), 40))
+        return out
+    if shape == "map":
+        items = []
+        for it in (sh.get("items") or [])[:3]:
+            if not isinstance(it, dict):
+                continue
+            c = doodles.find_country(_s(it.get("country") or it.get("label"), 48))
+            if not c or any(i["country"] == c["a3"] for i in items):
+                continue
+            item = {"country": c["a3"], "label": _s(it.get("label"), 26) or doodles.display(c), "at": _s(it.get("at"), 40)}
+            if it.get("value") not in (None, ""):
+                item["value"] = _s(it.get("value"), 16)
+            items.append(item)
+        if not items:
+            return None
+        out["items"] = items
         return out
     if shape == "kinetic":
         words = _s(sh.get("text"), 80).split()[:10]
@@ -265,6 +303,24 @@ def auto_scene(scene, first: bool) -> list[dict]:
             shots.append(g)
             continue
         num = _number_in(text)
+        places = doodles.countries_in(text)
+        if places:  # a country the voice names: its map, with the number if there is one
+            items = [{"country": c["a3"], "label": doodles.display(c), "at": w} for w, c in places]
+            if num and len(items) == 1:
+                items[0]["value"] = num[:16]
+            shots.append({"shape": "map", "from": start, "items": items})
+            continue
+        mood = doodles.mood_in(text)
+        question = "?" in text
+        if (mood or question) and not num and not any(s["shape"] == "person" for s in shots):
+            shot = {"shape": "person", "from": start, "mood": mood or "confused", "at": " ".join(text.split()[:2])}
+            if question:  # a question: the person wonders
+                q = text[:text.index("?")].split()
+                shot.update(say="?", bubble="think", say_at=" ".join(q[-2:]))
+            elif scene.on_screen:
+                shot["label"] = scene.on_screen[:40]
+            shots.append(shot)
+            continue
         if num:
             after = text[text.find(num) + len(num):].split()
             label = " ".join(w.strip(".,") for w in after[:4]) or (scene.on_screen or "")
@@ -441,7 +497,10 @@ def _ask(llm, look: str, batch: list[tuple[int, object]]) -> dict[int, list[dict
     if dense:
         prompt = MOTION_GUIDE.format(vocab=", ".join(icons.vocabulary()), scenes="\n\n".join(lines))
     else:
-        prompt = GUIDE.format(look=look_words, vocab=", ".join(icons.vocabulary()), scenes="\n\n".join(lines))
+        guide = GUIDE
+        if look == "whiteboard":
+            guide = GUIDE.replace("\n\nRules:", DOODLE_LINES.replace("{moods}", ", ".join(doodles.MOODS)) + "\n\nRules:", 1)
+        prompt = guide.format(look=look_words, vocab=", ".join(icons.vocabulary()), scenes="\n\n".join(lines))
     data = llm.complete_json(prompt, temperature=0.5)
     out: dict[int, list[dict]] = {}
     for s in (data or {}).get("scenes", []):
@@ -449,8 +508,12 @@ def _ask(llm, look: str, batch: list[tuple[int, object]]) -> dict[int, list[dict
             i = int(s.get("scene"))
         except (TypeError, ValueError):
             continue
-        allowed = SHAPES if dense else BASE_SHAPES
+        if dense:
+            allowed = BASE_SHAPES + STORY_SHAPES
+        else:
+            allowed = BASE_SHAPES + DOODLE_SHAPES if look == "whiteboard" else BASE_SHAPES
         shots = [x for x in (clean_shot(sh) for sh in s.get("shots", [])) if x and x["shape"] in allowed]
+        shots = [x for k, x in enumerate(shots) if not (x["shape"] == "person" and k and shots[k - 1]["shape"] == "person")]
         if shots:
             shots[0]["from"] = ""
             out[i] = shots[:18] if dense else shots[:5]

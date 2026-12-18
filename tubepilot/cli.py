@@ -143,7 +143,7 @@ def cmd_motion_test(a):
     from .animate.timeline import Clock, Shot
 
     tests = {
-        "whiteboard": Shot(0, "title", {"shape": "title", "text": "TubePilot 2.0", "key": ""}, 0.0, 3.0, [0.45]),
+        "whiteboard": Shot(0, "person", {"shape": "person", "mood": "happy", "say": "TubePilot 2.0", "bubble": "say"}, 0.0, 3.0, [0.4, 1.6]),
         "motion": Shot(0, "number", {"shape": "number", "value": "73%", "label": "motion test", "icon": "chart-bar", "at": ""}, 0.0, 3.0, [0.45]),
     }
     ok = True

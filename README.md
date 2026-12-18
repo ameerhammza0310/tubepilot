@@ -185,7 +185,7 @@ A finished video can be made again in another look from its page (*Remake*); the
 |---|---|
 | Stock footage + graphics | real footage cut on the voice's pauses, with motion graphics on top (the classic look) |
 | Premium motion graphics | the whole film is designed motion: words rise out of masks, numbers count up and land, icons draw themselves, charts grow, the camera travels along timelines; each chapter opens with a colour flood and lives in its own world (dark ink, warm paper, deep colour) |
-| Whiteboard drawing | a marker draws the story on a whiteboard while the voice speaks: hand-written words, icons with a quick colour fill, arrows, circles, charts; the camera slides along the board from idea to idea |
+| Whiteboard drawing | a marker draws the story on a whiteboard while the voice speaks: hand-written words, icons with a quick colour fill, arrows, circles, charts, doodle people who feel or say something (in a speech or thought bubble) and maps of the countries the voice names; the camera slides along the board from idea to idea |
 
 How the animated looks are made:
 
@@ -193,6 +193,12 @@ How the animated looks are made:
   comparison, a timeline, a myth vs fact…) and ties every part to the words of the voice that name it. The AI
   plans it; without AI a rule-based director does.
 - **The clock** (`timeline.py`) puts those words on the frame they are spoken. Each part appears on its word.
+- **Whiteboard people and maps** (`doodles.py`): 16 doodle characters, one per feeling (explaining, an idea,
+  doubt, worried, shocked, happy, tired, angry, confused, proud, scared, excited, determined, sad, calm), and
+  the outline of every country. The marker draws a person along the drawing's own lines, then the bubble and
+  its words; a map is drawn coast by coast and coloured in. The director uses a person at most about one
+  shot in four, and a map only for countries the voice actually names. Both are free artwork (see
+  `tubepilot/assets/anim/NOTICE.md`), safe for monetised channels.
 - **The engines** (`premium.py`, `whiteboard.py`) turn the timed storyboard into a HyperFrames film. The
   whiteboard plans every pen stroke itself, so the marker tip, the ink and the marker sound all come from the
   same numbers. Long text is written faster (a whole word per sweep) so a page is always finished before the

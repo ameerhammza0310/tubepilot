@@ -264,7 +264,8 @@ def storyboard_for(folder: Path, scenes: list[AnimScene], llm, look: str, progre
     """The film's storyboard, kept in the project so a remake reuses it (made again if the script or the
     director changed)."""
     path = folder / (name or f"storyboard_{look}.json")
-    key = hashlib.sha1(json.dumps([storyboard.VERSION, look] + [s.narration for s in scenes]).encode()).hexdigest()[:16]
+    ver = [storyboard.VERSION, look] + ([storyboard.LOOK_VERSION[look]] if look in storyboard.LOOK_VERSION else [])
+    key = hashlib.sha1(json.dumps(ver + [s.narration for s in scenes]).encode()).hexdigest()[:16]
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("key") == key:

@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from . import icons, svgpath
+from . import doodles, icons, svgpath
 from .icons import ASSETS
 from .timeline import FPS, Clock, Shot, frame
 
@@ -51,6 +51,7 @@ class Stroke:
     dur: float = 0.0
     rest: tuple = (0.0, 0.0)  # where the pen waits off this page
     swept: bool = False  # written as part of a quick word sweep (the pen follows the word, not this stroke)
+    group: str = ""  # strokes of one doodle: their marker sounds run together
 
 
 @dataclass
@@ -72,6 +73,7 @@ class Drawing:
     speed: float = DRAW_SPEED
     words: list[WordRun] = field(default_factory=list)  # set for handwriting
     min_stroke: float = MIN_STROKE
+    meta: dict = field(default_factory=dict)  # where parts of a doodle are (a person's head, for a speech bubble)
 
 
 @dataclass
@@ -236,6 +238,85 @@ class Board:
         if not strokes:
             return None
         return Drawing("".join(parts), strokes, (min(xs), min(ys), max(xs), max(ys)), fill_spec)
+
+    # ------------------------------------------------------------ doodle people and maps
+    def person(self, pid: str, x0: float, y0: float, height: float) -> Drawing:
+        """An Open Peeps character with its top-left corner at (x0, y0), `height` px tall. The drawing sits
+        behind a mask that the pen paints stroke by stroke along the drawing's own lines, so every line
+        appears exactly where the marker passes."""
+        p = doodles.people()[pid]
+        s = height / p["h"]
+        mid, group = self.nid("m"), self.nid("g")
+        strokes, mask = [], []
+        for w, flat in p["strokes"]:
+            pts = [(x0 + flat[i] * s, y0 + flat[i + 1] * s) for i in range(0, len(flat), 2)]
+            if len(pts) == 1:
+                pts.append((pts[0][0] + 0.6, pts[0][1]))
+            svg, st = self._stroke_path(pts, "#fff", max(1.0, w * s))
+            st.group = group
+            mask.append(svg)
+            strokes.append(st)
+        art = []
+        for kind, d in p["art"]:
+            fill = INK if kind[0] == "i" else PAPER
+            rule = ' fill-rule="evenodd"' if kind[1] == "e" else ""
+            art.append(f'<path d="{d}" fill="{fill}"{rule}/>')
+        w_, h_ = p["w"] * s, p["h"] * s
+        svg = (f'<mask id="{mid}" maskUnits="userSpaceOnUse" x="{x0 - 20:.1f}" y="{y0 - 20:.1f}" width="{w_ + 40:.1f}" '
+               f'height="{h_ + 40:.1f}">{"".join(mask)}</mask><g mask="url(#{mid})"><g transform="translate({x0:.1f} {y0:.1f}) '
+               f'scale({s:.5f})">{"".join(art)}</g></g>')
+        hx0, hy0, hx1, hy1 = p["head"]
+        return Drawing(svg, strokes, (x0, y0, x0 + w_, y0 + h_), speed=DRAW_SPEED * 1.7, min_stroke=0.02,
+                       meta={"head": (x0 + hx0 * s, y0 + hy0 * s, x0 + hx1 * s, y0 + hy1 * s)})
+
+    def country(self, c: dict, cx: float, cy: float, bw: float, bh: float, color=INK) -> Drawing:
+        """A country's outline, drawn coast by coast, then coloured in."""
+        s = min(bw / c["w"], bh / c["h"])
+        x0, y0 = cx - c["w"] * s / 2, cy - c["h"] * s / 2
+        parts, strokes, shape = [], [], []
+        width = self.u * 0.5
+        for flat in c["rings"]:
+            pts = [(x0 + flat[i] * s, y0 + flat[i + 1] * s) for i in range(0, len(flat), 2)]
+            shape.append("M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in pts) + "Z")
+            if svgpath.length(pts) < self.u * 1.5:
+                continue  # a speck of an island: the colour shows it
+            svg, st = self._stroke_path(self.wobble(pts, self.u * 0.06), color, width)
+            parts.append(svg)
+            strokes.append(st)
+        w_, h_ = c["w"] * s, c["h"] * s
+        fid = self.nid("f")
+        parts.insert(0, f'<clipPath id="c{fid}"><rect id="{fid}" x="{x0 - 4:.1f}" y="{y0 - 4:.1f}" width="0" height="{h_ + 8:.1f}"/></clipPath>'
+                        f'<g clip-path="url(#c{fid})"><path d="{"".join(shape)}" fill="{self.accent}" fill-rule="evenodd" opacity=".85"/></g>')
+        d = Drawing("".join(parts), strokes, (x0, y0, x0 + w_, y0 + h_), {"id": fid, "x": x0 - 4, "y": y0 - 4, "w": w_ + 8, "h": h_ + 8})
+        d.speed = DRAW_SPEED * 1.6
+        d.min_stroke = 0.03
+        return d
+
+    def bubble(self, box, tip, think=False, color=INK) -> list[Drawing]:
+        """A speech bubble (or a thought cloud) in box, pointing at tip."""
+        x0, y0, x1, y1 = box
+        cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
+        at = math.atan2((tip[1] - cy) / ry, (tip[0] - cx) / rx)
+        if think:
+            pts = []
+            for i in range(121):
+                a = at + 0.4 + 2 * math.pi * i / 120
+                r = 1 + 0.06 * abs(math.sin(a * 6))
+                pts.append((cx + rx * r * math.cos(a), cy + ry * r * math.sin(a)))
+            edge = (cx + rx * 1.03 * math.cos(at), cy + ry * 1.03 * math.sin(at))
+            out = [self.line(pts, color, amp=self.u * 0.1)]
+            for f, r in ((0.4, self.u * 1.7), (0.78, self.u * 1.0)):
+                px, py = edge[0] + (tip[0] - edge[0]) * f, edge[1] + (tip[1] - edge[1]) * f
+                out.append(self.loop(px, py, r, r * 0.85, color, self.u * 0.45))
+            return out
+        gap = 0.17
+        pts = []
+        for i in range(97):
+            a = at + gap + (2 * math.pi - 2 * gap) * i / 96
+            pts.append((cx + rx * math.cos(a), cy + ry * math.sin(a)))
+        pts.append(tip)
+        pts.append(pts[0])
+        return [self.line(pts, color, amp=self.u * 0.12)]
 
     # ------------------------------------------------------------ handwriting
     def measure(self, text: str, size: float) -> float:
@@ -519,6 +600,87 @@ def layout(b: Board, page: Page):
         marks = b.text('"', cx - widest / 2 - u * 3, top - size * 0.35, size * 2.2, BLUE)
         by = b.text("- " + d["by"], cx + widest / 2, q.box[3] + u * 8, u * 6, BLUE, align="right") if d.get("by") else None
         add(t[0], marks, q, by)
+
+    elif sh.shape == "person":
+        who = doodles.person_for(d.get("mood", ""), b.rng.randrange(6))
+        say, label = d.get("say", ""), d.get("label", "")
+        aspect = who["w"] / who["h"]
+        if P:
+            ph = H * (0.62 if say else 0.78)
+            pw = aspect * ph
+            px0, py0 = cx - pw / 2, oy + H - ph
+        else:
+            ph = H * 0.86
+            pw = aspect * ph
+            px0 = (ox + W * 0.3 - pw / 2) if (say or label) else cx - pw / 2
+            py0 = oy + H - ph
+        body = b.person(who["id"], px0, py0, ph)
+        add(t[0], body)
+        hx0, hy0, hx1, hy1 = body.meta["head"]
+        if say:
+            # the most room the bubble may take, then a bubble the size of its words
+            if P:
+                room = (ox + W * 0.06, oy + H * 0.02, ox + W * 0.94, max(oy + H * 0.2, py0 - u * 4))
+            else:
+                room = (max(hx1 + u * 7, px0 + pw * 0.85), oy + H * 0.06, ox + W * 0.93, oy + H * 0.58)
+            rx0, ry0, rx1, ry1 = room
+            max_w = (rx1 - rx0) * 0.7
+            size = u * (16 if len(say) <= 4 else 9 if P else 8.5)
+            while size > u * 5 and (len(b.wrap(say, size, max_w)) > 3 or len(b.wrap(say, size, max_w)) * size * 1.12 > (ry1 - ry0) * 0.6):
+                size *= 0.9
+            lines = b.wrap(say, size, max_w)
+            tw = max(b.measure(x, size) for x in lines)
+            bw = min(rx1 - rx0, max(W * (0.4 if P else 0.2), tw / 0.68))
+            bh = min(ry1 - ry0, max(H * (0.12 if P else 0.2), len(lines) * size * 1.12 / 0.56))
+            if P:
+                bx0 = min(max(rx0, cx - bw / 2), rx1 - bw)
+                by0 = max(ry0, ry1 - bh)
+                tip = (hx0 + (hx1 - hx0) * 0.72, hy0 - u * 1.5)
+            else:
+                bx0 = rx0
+                by0 = min(max(ry0, hy0 - bh * 0.35), ry1 - bh)
+                tip = (hx1 + u * 1.5, hy0 + (hy1 - hy0) * 0.62)
+            box = (bx0, by0, bx0 + bw, by0 + bh)
+            top = by0 + bh / 2 - len(lines) * size * 1.12 / 2 + size * 0.75
+            words = b.text(say, bx0 + bw / 2, top, size, INK, max_w=max_w)
+            add(t[1] if len(t) > 1 else t[0] + 0.6, *b.bubble(box, tip, d.get("bubble") == "think"), words)
+        elif label:
+            if P:
+                add(t[0] + 0.1, b.text(_short(label, 40), cx, oy + H * 0.12, u * 9, INK, max_w=W * 0.86))
+            else:
+                lx = (max(hx1, px0 + pw) + ox + W) / 2
+                lab = b.text(_short(label, 40), lx, cy, u * 8.5, INK, max_w=W * 0.4)
+                x0, y0, x1, y1 = lab.box
+                add(t[0] + 0.1, lab, b.underline(x0, x1, y1 + u * 1.6, b.accent if _light_enough(b.accent) else RED))
+
+    elif sh.shape == "map":
+        items = [(it, doodles.find_country(it.get("country", ""))) for it in d["items"]]
+        items = [(it, c) for it, c in items if c]
+        if not items:  # no outline for it: the names are written instead
+            add(t[0], b.text(", ".join(it.get("label") or it.get("country", "") for it in d["items"]), cx, cy, u * 10, INK, max_w=W * 0.8))
+        n = len(items)
+        for k, (it, c) in enumerate(items):
+            label = _short(it.get("label") or doodles.display(c), 26)
+            value = it.get("value", "")
+            if n == 1 and not P:
+                mx, my, bw, bh = ox + W * 0.36, cy, W * 0.58, H * 0.8
+                lx, ly, lw = ox + W * 0.79, cy - (u * 4 if value else -u * 2), W * 0.34
+            elif n == 1:
+                mx, my, bw, bh = cx, oy + H * 0.42, W * 0.86, H * 0.64
+                lx, ly, lw = cx, oy + H * 0.86, W * 0.86
+            elif P:
+                row = H / n
+                mx, my, bw, bh = ox + W * 0.32, oy + row * (k + 0.5), W * 0.52, row * 0.8
+                lx, ly, lw = ox + W * 0.78, my - (u * 3 if value else -u * 2), W * 0.4
+            else:
+                gap = W * 0.86 / n
+                mx, my, bw, bh = ox + W * 0.07 + gap * (k + 0.5), cy - u * 7, gap * 0.82, H * 0.56
+                lx, ly, lw = mx, my + H * 0.28 + u * 6, gap * 0.9
+            land = b.country(c, mx, my, bw, bh)
+            size = u * (8 if n == 1 or P else 6.8)
+            lab = b.text(label, lx, ly, size, INK, max_w=lw)
+            val = b.text(value, lx, lab.box[3] + size * 1.25, size * 1.15, BLUE, max_w=lw) if value else None
+            add(t[k], land, lab, val)
 
     elif sh.shape in ("cycle", "mindmap"):
         items = d["items"]
@@ -845,9 +1007,21 @@ def build(clock: Clock, size: tuple[int, int], accent: str, seed: int = 0, capti
         b_ = (camera[k][0] if k < len(camera) else clock.duration) - 0.05
         if b_ - a > 1.0:
             zoom.append([frame(a), frame(b_ - a), 1.025, "none"])
+    run = None  # a doodle's many little strokes: one marker sound while the pen keeps going
     for st in strokes:
-        if not st.swept:
+        if st.swept:
+            continue
+        if run and st.group and st.group == run[4] and st.t - (run[0] + run[1]) < 0.12:
+            run[1] = st.t + st.dur - run[0]
+            run[2] += st.px
+            continue
+        if run:
+            events.append((run[0], "marker", run[1], run[2]))
+        run = [st.t, st.dur, st.px, None, st.group] if st.group else None
+        if not st.group:
             events.append((st.t, "marker", st.dur, st.px))
+    if run:
+        events.append((run[0], "marker", run[1], run[2]))
     for r in runs:
         events.append((r["t"], "marker", r["dur"], (r["x1"] - r["x0"]) * 2.5))
     for fl in fills:

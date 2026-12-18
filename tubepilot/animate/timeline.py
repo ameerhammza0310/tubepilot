@@ -74,8 +74,10 @@ def _parts(shot: dict) -> list[str]:
         return [shot.get("at", "")]
     if s == "transfer":
         return [shot["a"].get("at", ""), shot["b"].get("at", ""), shot.get("at", "")]
-    if s == "checklist":
+    if s in ("checklist", "map"):
         return [i.get("at", "") for i in shot["items"]]
+    if s == "person":
+        return [shot.get("at", ""), shot.get("say_at", "")] if shot.get("say") else [shot.get("at", "")]
     if s == "kinetic":
         return [shot.get("at") or " ".join(shot.get("text", "").split()[:2])]
     return [""]  # title, quote: one beat when the shot starts
