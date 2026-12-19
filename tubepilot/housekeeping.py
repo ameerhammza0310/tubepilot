@@ -9,9 +9,14 @@ What takes space: each video folder holds the final video, a preview, the Shorts
      the video files are deleted. YouTube keeps the video; TubePilot keeps the script, thumbnail,
      title, links and stats, so analytics and learning keep working.
   3. Rejected videos: their files are deleted KEEP_DAYS after they were rejected.
-  4. The stock footage cache is kept under STOCK_CAP_GB (oldest unused clips go first).
-  5. When free space drops under LOW_FREE_GB, step 2 and 3 run at once, without waiting; under
+  4. Autopilot videos nobody reviewed for STALE_DAYS (Review-first mode left alone): their files are
+     deleted too, so a forgotten queue never fills the disk.
+  5. The stock footage cache is kept under STOCK_CAP_GB (oldest unused clips go first).
+  6. When free space drops under LOW_FREE_GB, steps 2-4 run at once, without waiting; under
      STOP_FREE_GB autopilot stops starting new videos until space is freed.
+
+Sized for several channels at once (e.g. a normal channel, a quiz channel and a story channel, each with
+long videos and daily Shorts): see estimate() for what a channel plan keeps on disk.
 """
 from __future__ import annotations
 
@@ -28,8 +33,13 @@ log = logging.getLogger(__name__)
 KEEP_DAYS = 7
 KEEP_CHOICES = (0, 1, 3, 7, 14, 30)  # 0 = keep the files forever
 STOCK_CAP_GB = 8
-LOW_FREE_GB = 8
-STOP_FREE_GB = 3
+LOW_FREE_GB = 12
+STOP_FREE_GB = 6
+STALE_DAYS = 30
+# Typical space one video takes until it is cleaned (video, preview, Shorts, voice, picture-only copy), MB
+VIDEO_MB = {"footage": 700, "motion": 450, "whiteboard": 300, "quiz": 300, "storybook": 450, "auto": 550}
+SHORT_MB = 60
+SYSTEM_GB = 8  # the system, the app, its tools and logs
 _last_run = 0.0
 
 
@@ -75,7 +85,7 @@ def tidy_work(d: Path) -> int:
     if not work.exists():
         return 0
     for sub in work.iterdir():
-        if sub.name == "voice":
+        if sub.name in ("voice", "pics", "pics_v"):  # the voice and a story's paintings: a re-edit needs them
             continue
         if sub.name == "long" and sub.is_dir():
             for f in sub.iterdir():
@@ -92,7 +102,8 @@ def posted_at(d: Path) -> float | None:
     if not jobs or any(j.get("status") in ("scheduled", "running") for j in jobs):
         return None
     done = [j for j in jobs if j.get("status") == "done"]
-    if not any(j.get("item") == "video" for j in done):
+    has_long = bool(store.read_project(d).get("outputs", {}).get("video"))
+    if not done or (has_long and not any(j.get("item") == "video" for j in done)):  # a Short on its own: its post
         return None
     return max(_ts(j.get("done_at")) for j in done)
 
@@ -193,6 +204,11 @@ def run(force: bool = False, busy: tuple | None = None, now: float | None = None
                 if p.get("status") in ("ready", "failed"):
                     freed += clean_project(d, "rejected")
                     report["cleaned"].append(f"{aid}/{p['channel']}/{p['id']}")
+            elif (p.get("autopilot") and p.get("status") in ("ready", "failed") and p.get("review") == "pending"
+                  and when is None and not publish.list_jobs(d)
+                  and now - _ts(p.get("updated_at")) >= (STALE_DAYS * 86400 if not low else 3 * 86400)):
+                freed += clean_project(d, "never reviewed")
+                report["cleaned"].append(f"{aid}/{p['channel']}/{p['id']}")
     freed += trim_stock(STOCK_CAP_GB / 2 if low else STOCK_CAP_GB)
     report["freed_mb"] = round(freed / 1e6)
     return report
@@ -209,10 +225,26 @@ def tick(busy: tuple | None = None):
         log.info("Housekeeping freed %s MB", r["freed_mb"])
 
 
+def estimate(aid: str) -> dict:
+    """Roughly how much disk the account's channel plans keep at once: each video stays from the day it is
+    made until KEEP_DAYS after it is posted (plus up to 3 days waiting in the posting plan)."""
+    days = keep_days(aid) or 30
+    held = days + 3 + 1
+    per = []
+    for ch in store.list_channels(aid):
+        long_week = len(ch.auto_days) if ch.makes_long else 0
+        shorts_week = ch.daily_shorts * 7
+        look = ch.fixed_look() or ch.video_look
+        gb = (long_week * VIDEO_MB.get(look, 550) + shorts_week * SHORT_MB) * held / 7 / 1000
+        per.append({"channel": ch.name, "gb": round(gb, 1), "long_week": long_week, "shorts_week": shorts_week})
+    videos = sum(c["gb"] for c in per)
+    return {"channels": per, "videos_gb": round(videos, 1), "total_gb": round(videos + STOCK_CAP_GB + SYSTEM_GB, 1)}
+
+
 def usage(aid: str) -> dict:
     du = shutil.disk_usage(data_root())
     mine = store.projects_root(aid)
-    return {"free_gb": round(du.free / 1e9, 1), "total_gb": round(du.total / 1e9, 1),
+    return {"free_gb": round(du.free / 1e9, 1), "total_gb": round(du.total / 1e9, 1), "plan": estimate(aid),
             "videos_gb": round(_size(mine) / 1e9, 2), "stock_gb": round(_size(data_root() / "stock") / 1e9, 2),
             "keep_days": keep_days(aid), "choices": list(KEEP_CHOICES), "low": du.free / 1e9 < LOW_FREE_GB,
             "stopped": du.free / 1e9 < STOP_FREE_GB}

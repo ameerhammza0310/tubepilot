@@ -186,9 +186,20 @@ def backlog_days(aid: str, ch: Channel, settings: Settings, now: datetime | None
     today = (now or datetime.now(timezone.utc)).astimezone(tz).strftime("%Y-%m-%d")
     days = {_parse(j["at"]).astimezone(tz).strftime("%Y-%m-%d") for _d, proj, j in channel_jobs(aid, ch.id)
             if j.get("status") == "scheduled" and not _is_short(proj, j["item"])}
-    waiting = sum(1 for p in store.list_projects(aid, ch.id)
-                  if p.get("autopilot") and p.get("status") not in ("ready", "failed"))
+    waiting = sum(1 for p in store.list_projects(aid, ch.id)  # long videos only: daily Shorts have their own count
+                  if p.get("autopilot") and p.get("format", "long") != "short" and p.get("status") not in ("ready", "failed"))
     return len([x for x in days if x >= today]) + waiting
+
+
+def short_backlog(aid: str, ch: Channel, now: datetime | None = None) -> float:
+    """How many days of Shorts are already waiting (scheduled for later, or made/being made and not posted)."""
+    now = now or datetime.now(timezone.utc)
+    waiting = sum(1 for _d, proj, j in channel_jobs(aid, ch.id)
+                  if j.get("status") == "scheduled" and _is_short(proj, j["item"]) and _parse(j["at"]) > now)
+    for p in store.list_projects(aid, ch.id):
+        if p.get("format") == "short" and p.get("autopilot") and p.get("status") not in ("failed",) and p.get("review") != "approved":
+            waiting += 1
+    return waiting / max(1, ch.shorts_per_day)
 
 
 def upcoming(aid: str, channel: str, tz_name: str, limit: int = 30) -> list[dict]:

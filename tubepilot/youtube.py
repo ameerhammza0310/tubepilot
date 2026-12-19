@@ -120,9 +120,11 @@ def _tags(tags: list[str]) -> list[str]:
 
 
 def upload(token: str, video: Path, title: str, description: str, tags: list[str], privacy: str = "private",
-           publish_at: str | None = None, language: str = "en", synthetic: bool = True, progress=None) -> str:
-    """Upload a video with a resumable upload. Returns the YouTube video id."""
-    status = {"privacyStatus": "private" if publish_at else privacy, "selfDeclaredMadeForKids": False,
+           publish_at: str | None = None, language: str = "en", synthetic: bool = True, progress=None,
+           for_kids: bool = False) -> str:
+    """Upload a video with a resumable upload. Returns the YouTube video id. `for_kids` marks it "made for kids"
+    (required by law for videos aimed at children)."""
+    status = {"privacyStatus": "private" if publish_at else privacy, "selfDeclaredMadeForKids": bool(for_kids),
               "containsSyntheticMedia": synthetic, "embeddable": True}
     if publish_at:
         status["publishAt"] = publish_at

@@ -275,7 +275,7 @@ def _run(aid: str, d: Path, job: dict, progress) -> dict:
         privacy = job.get("privacy", "public")
         vid = youtube.upload(token, video, item["title"] + (" #Shorts" if item["short"] and "#shorts" not in item["title"].lower() else ""),
                              _description_for(project, item, links), project.get("tags", []), privacy=privacy,
-                             language=ch.language or "en", progress=progress)
+                             language=ch.language or "en", progress=progress, for_kids=ch.for_kids)
         out = {"remote_id": vid, "url": youtube.watch_url(vid, item["short"]), "privacy_used": privacy}
         if privacy != "private" and youtube.privacy_of(token, vid) == "private":
             out["privacy_used"] = "private"

@@ -25,6 +25,7 @@ CHAPTER_LEAD = 1.9  # silent chapter card before a new section
 TRANSITIONS = {
     "documentary": (("fade", "hblur", "fade", "fadeblack"), 0.6),
     "punchy": (("smoothleft", "zoomin", "slideleft", "smoothup"), 0.35),
+    "storybook": (("fade", "dissolve", "fade", "fadeblack"), 0.8),
 }
 MAX_TRANSITIONS = 80  # very long videos: keep the final pass light
 LANDSCAPE = (1920, 1080)
@@ -67,6 +68,11 @@ def render_segment(asset: Asset, duration: float, size: tuple[int, int], out: Pa
         "setsar=1",
         style.grade,
     ]
+    if asset.kind == "image" and h > w and _aspect(asset.path) > 1.2:
+        # a wide picture in a tall frame: the camera pans slowly across it instead of cutting its sides off
+        a, b = (0.12, 0.88) if shot % 2 == 0 else (0.88, 0.12)
+        vf = [f"scale=-2:{round(h * 1.04)}", f"crop={w}:{h}:x='(iw-ow)*({a}+({b - a})*t/{max(0.5, duration):.3f})':y='(ih-oh)/2'",
+              f"fps={FPS}", "setsar=1", style.grade]
     if style.vignette:
         vf.append("vignette=PI/5")
     vf = ",".join(v for v in vf if v)
@@ -80,6 +86,16 @@ def render_segment(asset: Asset, duration: float, size: tuple[int, int], out: Pa
     else:
         args = ["-loop", "1", "-framerate", str(FPS), "-i", asset.path]
     run([*args, "-t", f"{duration:.3f}", "-vf", vf, "-an", *VIDEO_ENC, out])
+
+
+def _aspect(path: str) -> float:
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            return im.width / max(1, im.height)
+    except OSError:
+        return 1.0
 
 
 def _pause_score(cur: Word, nxt: Word) -> float:
@@ -299,7 +315,7 @@ def render_video(
 
         # --- numbers pop up the moment they are spoken; Shorts also slam a key word per scene
         gap_needed = 3.0 if vertical else 9.0
-        for wi, w in enumerate(sc.words):
+        for wi, w in enumerate(sc.words if style.pops else []):
             value = _spoken_number(sc.words, wi)
             a = speech_t + w.start
             if value and a - last_pop >= gap_needed and free(a, a + motion.LENGTH["number"]) and a > (2.8 if hook_text else 0):
@@ -307,7 +323,7 @@ def render_video(
                 add("number", a, min(a + motion.LENGTH["number"], scene_end - 0.1), {"value": value, "said": said})
                 last_pop = a
                 break
-        if vertical and sc.emphasis:
+        if vertical and sc.emphasis and style.pops:
             keys = {e.lower() for e in sc.emphasis}
             for w in sc.words:
                 core = w.text.strip(".,!?;:\"'()").lower()

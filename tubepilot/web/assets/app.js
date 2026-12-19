@@ -54,6 +54,9 @@ const ago = (iso) => {
 const mmss = (sec) => (sec ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}` : "");
 
 const I = {
+  quiz: '<circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4"/><path d="M12 17.4h.01"/>',
+  book: '<path d="M12 6.5C10 5 7 4.5 3.5 5v13.5C7 18 10 18.5 12 20c2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5V20"/>',
+  wand: '<path d="m4 20 11-11"/><path d="m13 7 4 4"/><path d="M18 3v3M16.5 4.5h3M20 9v2M19 10h2M10 2v2M9 3h2"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   idea: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/>',
   review: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8.5 5 2.5-5 2.5z"/><path d="M8 21h8"/>',
@@ -93,7 +96,16 @@ const STATUS = {
   failed: ["Failed", "chip", false], needs_voice: ["Needs your voice", "chip-solid", false],
 };
 const LOOKS = [["footage", "Stock footage + graphics"], ["motion", "Premium motion graphics"], ["whiteboard", "Whiteboard drawing"]];
-const lookName = (v) => (LOOKS.find((x) => x[0] === v) || LOOKS[0])[1];
+const CHANNEL_LOOKS = [["auto", "Auto: the look that suits each topic"], ...LOOKS];
+const ALL_LOOKS = [...CHANNEL_LOOKS, ["quiz", "Whiteboard quiz"], ["storybook", "Storybook"]];
+const BRAND = `<span class="brand-mark"><img src="/assets/favicon.svg?v=3" alt="" width="30" height="30"></span><span class="brand-name">TubePilot</span><span class="ver">3.0</span>`;
+const lookName = (v) => (ALL_LOOKS.find((x) => x[0] === v) || LOOKS[0])[1];
+const realLook = (p) => (p.look === "auto" ? p.auto_look || "auto" : p.look || "footage");  // what an Auto video turned out as
+const lookLabel = (p) => (p.look === "auto" && p.auto_look ? `Auto: ${lookName(p.auto_look)}` : lookName(p.look));
+const KIND_ICON = { general: "wand", quiz: "quiz", stories: "book" };
+const KINDS = [["general", "Normal channel", "Any topic. Each video in the look that suits it: stock footage, motion graphics or whiteboard."],
+  ["quiz", "Quiz channel", "Math and geography quizzes on the whiteboard: countdown, the answer turns green, viewers score themselves."],
+  ["stories", "Kids stories", "Picture-book stories for children: a new painting for every scene, read by one storyteller, with read-along words."]];
 const BUSY = new Set(["queued", "created", "writing", "voice", "footage", "editing", "thumbnail", "shorts"]);
 const STEPS = [["writing", "Script", "spark"], ["voice", "Voice", "mic"], ["footage", "Footage", "film"], ["editing", "Editing", "play"], ["thumbnail", "Thumbnail", "review"], ["shorts", "Shorts", "film"]];
 const stepIndex = (status) => STEPS.findIndex(([k]) => k === status);
@@ -206,7 +218,7 @@ window.addEventListener("hashchange", route);
 
 function frame(tab) {
   if (!$("#main")) {
-    const mark = `<span class="brand-mark"><svg viewBox="0 0 24 24">${I.play}</svg></span>TubePilot`;
+    const mark = BRAND;
     app.innerHTML = `
       <aside class="side">
         <a href="#/" class="brand">${mark}</a>
@@ -215,7 +227,7 @@ function frame(tab) {
           ${[["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Videos"], ["#/analytics", "chart", "Analytics"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]]
             .map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}">${icon(ic)}<span class="lbl">${t}</span></a>`).join("")}
         </nav>
-        <div class="side-foot">YouTube &amp; Instagram automation</div>
+        <div class="side-foot"><span class="side-orb"></span>Autopilot studio for YouTube</div>
       </aside>
       <div class="main">
         <header class="topbar">
@@ -264,7 +276,7 @@ function renderAuth(setup) {
   app.innerHTML = `
     <div class="auth">
       <div class="card fade-up">
-        <span class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24">${I.play}</svg></span>TubePilot</span>
+        <span class="brand">${BRAND}</span>
         <h1>${setup ? "Create your password" : "Welcome back"}</h1>
         <p class="muted">${setup ? "This protects your studio. Use at least 8 characters and keep it safe." : "Log in to your studio."}</p>
         <form id="authf">
@@ -293,7 +305,7 @@ function renderAuth(setup) {
 
 async function loadChannels() {
   const d = await api("/api/channels");
-  state.channels = d.channels; state.styles = d.styles; state.publishKeys = d.publish_keys;
+  state.channels = d.channels; state.styles = d.styles; state.publishKeys = d.publish_keys; state.voices = d.voices || []; state.quizThemes = d.quiz_themes || {};
   if (!state.channels.find((c) => c.id === state.channel)) state.channel = state.channels[0]?.id || "";
 }
 
@@ -347,7 +359,7 @@ function projectCard(p) {
       </div>
       <div class="pbody">
         <div class="ptitle">${esc(p.title)}</div>
-        <div class="pmeta">${BUSY.has(p.status) && p.detail ? esc(p.detail) + " · " : ""}${p.shorts ? `${p.shorts} Shorts · ` : ""}${p.voice_mode === "human" ? "Your voice · " : ""}${p.look && p.look !== "footage" ? esc(lookName(p.look)) + " · " : ""}${ago(p.created_at)}</div>
+        <div class="pmeta">${BUSY.has(p.status) && p.detail ? esc(p.detail) + " · " : ""}${p.shorts ? `${p.shorts} Shorts · ` : ""}${p.voice_mode === "human" ? "Your voice · " : ""}${p.look && p.look !== "footage" ? esc(lookLabel(p)) + " · " : ""}${ago(p.created_at)}</div>
         ${BUSY.has(p.status) && p.status !== "queued" ? `<div class="mini-prog"><span style="width:${stepPct(p.status)}%"></span></div>` : ""}
       </div>
     </a>`;
@@ -356,27 +368,38 @@ function projectCard(p) {
 async function viewStudio() {
   const ch = currentChannel();
   if (!ch) return ($("#main").innerHTML = emptyState("channels", "No channel yet", "Create your first channel to start.", `<a class="btn btn-primary" href="#/channels/new">${icon("plus")}New channel</a>`));
+  const kind = ch.kind || "general", shortsOnly = ch.format === "shorts";
+  const themes = state.quizThemes || {};
+  const quizOptions = `<option value="auto">Surprise me: the quiz made least lately</option>` + (ch.quiz_topics || ["math", "geography"]).filter((t) => themes[t])
+    .map((t) => `<optgroup label="${t === "math" ? "Math" : "Geography"}">${themes[t].map(([v, l]) => `<option value="${t}:${v}">${esc(l)}</option>`).join("")}</optgroup>`).join("");
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   $("#main").innerHTML = `
     <div class="page-head fade-up">
       <div><span class="kicker">Studio · ${esc(ch.name)}</span><h1>${greet}. What are we making?</h1>
-      <p>Type a topic. TubePilot plans the story, writes it, voices it, edits it, and makes the thumbnail and Shorts.</p></div>
+      <p>${kind === "quiz" ? "Pick a quiz. TubePilot works out every answer, draws it on the whiteboard, voices it and makes the thumbnail." : kind === "stories" ? "Give a story idea, or leave it empty for a brand-new story. TubePilot writes it, paints every scene and reads it aloud." : "Type a topic. TubePilot plans the story, writes it, voices it, edits it, and makes the thumbnail and Shorts."}</p></div>
     </div>
     ${autopilotSwitch(ch)}
-    <form class="card pad fade-up" id="newf">
-      <textarea class="textarea topic-input" name="topic" rows="2" maxlength="200" placeholder="e.g. Why your savings lose value every year" required></textarea>
+    <form class="card pad fade-up studio-form" id="newf">
+      <div class="studio-kind"><span class="kind-badge kind-${kind}">${icon(KIND_ICON[kind])}${esc(KINDS.find((k) => k[0] === kind)[1])}</span>${ch.for_kids ? `<span class="chip chip-ok">Made for kids</span>` : ""}<span class="muted small">${ch.format === "shorts" ? "Shorts-only channel" : "Long videos + Shorts"}</span></div>
+      ${kind === "quiz"
+        ? `<select class="select topic-input" name="quiz" aria-label="Which quiz">${quizOptions}</select><input type="hidden" name="topic" value="">`
+        : `<textarea class="textarea topic-input" name="topic" rows="2" maxlength="200" placeholder="${kind === "stories" ? "Optional: e.g. a shy little turtle learns to make friends at the pond" : "e.g. Why your savings lose value every year"}" ${kind === "stories" ? "" : "required"}></textarea>`}
       <div class="row" style="margin-top:14px">
-        <div class="segmented" role="group" aria-label="Voice">
+        ${kind === "general" ? `<div class="segmented" role="group" aria-label="Voice">
           <button type="button" data-v="ai" class="${ch.voice_mode !== "human" ? "on" : ""}">${icon("bot")}AI voice</button>
           <button type="button" data-v="human" class="${ch.voice_mode === "human" ? "on" : ""}">${icon("mic")}My voice</button>
+        </div>` : ""}
+        <div class="segmented" role="group" aria-label="Length" id="fmtseg">
+          ${shortsOnly ? "" : `<button type="button" data-f="long" class="on">${icon("play")}${kind === "quiz" ? "Long quiz" : kind === "stories" ? "Long story" : "Long video"}</button>`}
+          <button type="button" data-f="short" class="${shortsOnly ? "on" : ""}">${icon("film")}${kind === "quiz" ? "Quick-fire Short" : kind === "stories" ? "Story Short" : "One Short"}</button>
         </div>
-        <select class="select" name="look" aria-label="Video look" title="What the video is made of" style="width:auto;min-width:210px">${LOOKS.map(([v, l]) => `<option value="${v}" ${v === (ch.video_look || "footage") ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <label class="check"><input type="checkbox" name="shorts" checked> Make ${ch.shorts_per_video} Shorts</label>
+        ${kind === "general" ? `<select class="select" name="look" aria-label="Video look" title="What the video is made of" style="width:auto;min-width:210px">${CHANNEL_LOOKS.map(([v, l]) => `<option value="${v}" ${v === (ch.video_look || "auto") ? "selected" : ""}>${l}</option>`).join("")}</select>` : `<input type="hidden" name="look" value="">`}
+        <label class="check" id="mkshorts" ${shortsOnly ? 'style="display:none"' : ""}><input type="checkbox" name="shorts" ${ch.shorts_per_video ? "checked" : ""}> ${kind === "quiz" ? `Make ${ch.shorts_per_video} quick-fire Shorts too` : `Make ${ch.shorts_per_video} Shorts from it`}</label>
         <span class="spacer"></span>
-        <button class="btn btn-primary" type="submit">${icon("spark")}Make video</button>
+        <button class="btn btn-primary" type="submit">${icon("spark")}${kind === "quiz" ? "Make quiz" : kind === "stories" ? "Make story" : "Make video"}</button>
       </div>
-      <details class="thumb-ask"><summary>${icon("film")}Thumbnail <span class="muted small">optional: your idea, your words, your style</span></summary>
+      <details class="thumb-ask" ${kind === "general" ? "" : 'style="display:none"'}><summary>${icon("film")}Thumbnail <span class="muted small">optional: your idea, your words, your style</span></summary>
         <div class="form-grid" style="margin-top:12px">
           <label class="field full">What should the picture show? <textarea class="textarea" name="thumb_idea" rows="2" maxlength="400" placeholder="e.g. a giant melting dollar bill over a city at night"></textarea></label>
           <label class="field">Words on it <span class="hint">*stars* highlight a word</span><textarea class="textarea" name="thumb_text" rows="2" maxlength="200" placeholder="e.g. Your money is *melting*"></textarea></label>
@@ -390,18 +413,25 @@ async function viewStudio() {
     <section class="section"><div class="section-title">Recent videos <a class="link small" href="#/review">See all</a></div><div class="grid grid-3" id="plist"></div></section>`;
 
   bindAutopilotSwitch(ch);
-  let voice = ch.voice_mode === "human" ? "human" : "ai";
-  $$("#newf .segmented button").forEach((b) => b.addEventListener("click", () => { voice = b.dataset.v; $$("#newf .segmented button").forEach((x) => x.classList.toggle("on", x === b)); }));
+  let voice = kind === "general" && ch.voice_mode === "human" ? "human" : "ai";
+  let fmt = shortsOnly ? "short" : "long";
+  $$("#newf [data-v]").forEach((b) => b.addEventListener("click", () => { voice = b.dataset.v; $$("#newf [data-v]").forEach((x) => x.classList.toggle("on", x === b)); }));
+  $$("#newf [data-f]").forEach((b) => b.addEventListener("click", () => {
+    fmt = b.dataset.f; $$("#newf [data-f]").forEach((x) => x.classList.toggle("on", x === b));
+    $("#mkshorts").style.display = fmt === "long" ? "" : "none";
+  }));
   $("#newf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('button[type="submit"]');
     busyBtn(btn, "Starting…");
     try {
-      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, look: e.target.look.value, make_shorts: e.target.shorts.checked,
+      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, look: e.target.look.value, format: fmt,
+        make_shorts: fmt === "long" && e.target.shorts.checked, quiz: e.target.quiz ? e.target.quiz.value : null,
         thumb_idea: e.target.thumb_idea.value, thumb_text: e.target.thumb_text.value, thumb_look_words: e.target.thumb_look_words.value } });
       toast(voice === "human" ? "Writing the script. You'll record it next." : "Started. You can leave this page.");
       const keepLook = e.target.look.value;
       e.target.reset(); e.target.look.value = keepLook; e.target.querySelector("details").open = false;
+      if (e.target.quiz) e.target.quiz.value = "auto";
       enter($("#plist"));
       load();
     } catch (x) { toast(x.message, true); } finally { idleBtn(btn); }
@@ -570,7 +600,7 @@ async function viewProject(cid, pid) {
     $("#main").innerHTML = `
       <a class="btn btn-ghost btn-sm" href="#/review" style="margin-bottom:14px">${icon("back")}All videos</a>
       <div class="page-head fade-up">
-        <div style="max-width:780px"><div class="row" style="margin-bottom:10px"><span id="pchip">${statusChip(s)}</span><span class="muted small">${esc(lookName(p.look))} · ${esc(p.style || "")} style · ${p.voice_mode === "human" ? "your voice" : "AI voice"} · ${ago(p.created_at)}</span></div>
+        <div style="max-width:780px"><div class="row" style="margin-bottom:10px"><span id="pchip">${statusChip(s)}</span><span class="muted small" ${p.look_reason ? `title="${esc(p.look_reason)}"` : ""}>${esc(lookLabel(p))} · ${p.format === "short" ? "Short · " : ""}${p.style ? esc(p.style) + " style · " : ""}${p.voice_mode === "human" ? "your voice" : "AI voice"} · ${ago(p.created_at)}</span></div>
         <h1 style="font-size:clamp(24px,3.2vw,34px)">${esc(p.title || p.topic)}</h1></div>
       </div>
       ${busy ? `<div style="margin-bottom:20px">${progressCard(p)}</div>` : ""}
@@ -626,8 +656,8 @@ async function viewProject(cid, pid) {
         ${d.media.video ? `<a class="btn btn-outline btn-sm" href="${esc(dl(d.media.video))}">${icon("download")}Download video (full HD)</a>` : ""}
         ${d.media.thumbnail ? `<a class="btn btn-outline btn-sm" href="${esc(dl(d.media.thumbnail))}">${icon("download")}Download thumbnail</a>` : ""}
         <button class="btn btn-outline btn-sm" id="fresh" ${BUSY.has(p.status) ? "disabled" : ""}>${icon("refresh")}Edit again from scratch</button>
-        <div class="row" style="gap:8px"><select class="select" id="relook" style="flex:1" aria-label="Make it again as">${LOOKS.filter(([v]) => v !== (p.look || "footage")).map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
-        <button class="btn btn-outline btn-sm" id="remake" ${BUSY.has(p.status) ? "disabled" : ""}>Remake</button></div>
+        ${(p.kind || "general") === "general" ? `<div class="row" style="gap:8px"><select class="select" id="relook" style="flex:1" aria-label="Make it again as">${LOOKS.filter(([v]) => v !== realLook(p)).map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+        <button class="btn btn-outline btn-sm" id="remake" ${BUSY.has(p.status) ? "disabled" : ""}>Remake</button></div>` : ""}
         <button class="btn btn-danger btn-sm" id="del" ${BUSY.has(p.status) && p.status !== "queued" ? "disabled" : ""}>${icon("trash")}Delete video</button>
       </div>`;
   };
@@ -1149,16 +1179,16 @@ async function viewChannels() {
     <a class="btn btn-primary" href="#/channels/new">${icon("plus")}New channel</a></div>
     <div class="grid grid-3">${state.channels.map((c) => `
       <a class="card card-link pad fade-up" href="#/channels/${esc(c.id)}">
-        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="chip">${esc(c.style)}</span><span class="chip chip-gold">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span>${c.autopilot ? `<span class="chip chip-ok"><span class="dot pulse"></span>Autopilot</span>` : ""}${c.connections?.youtube.connected ? `<span class="chip" title="YouTube connected">${icon("yt", 'width="13" height="13"')}</span>` : ""}${c.connections?.instagram.connected ? `<span class="chip" title="Instagram connected">${icon("ig", 'width="13" height="13"')}</span>` : ""}</div>
+        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="kind-badge kind-${c.kind || "general"}">${icon(KIND_ICON[c.kind || "general"])}${esc(c.kind === "quiz" ? "Quiz" : c.kind === "stories" ? "Stories" : lookName(c.video_look || "auto").split(":")[0])}</span>${c.format === "shorts" ? `<span class="chip chip-light">Shorts only</span>` : ""}${c.for_kids ? `<span class="chip chip-ok">Kids</span>` : ""}<span class="chip chip-gold">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span>${c.autopilot ? `<span class="chip chip-ok"><span class="dot pulse"></span>Autopilot</span>` : ""}${c.connections?.youtube.connected ? `<span class="chip" title="YouTube connected">${icon("yt", 'width="13" height="13"')}</span>` : ""}${c.connections?.instagram.connected ? `<span class="chip" title="Instagram connected">${icon("ig", 'width="13" height="13"')}</span>` : ""}</div>
         <h3>${esc(c.name)}</h3><p class="muted small" style="margin-top:4px">${esc(c.niche)}</p>
-        <p class="small" style="margin-top:12px;color:var(--text-2)">${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each${c.autopilot ? ` · ${c.auto_days.length}×/week at ${esc(c.auto_time)}` : ""}</p>
+        <p class="small" style="margin-top:12px;color:var(--text-2)">${{ general: "Normal", quiz: "Quiz", stories: "Kids stories" }[c.kind || "general"]}${c.for_kids ? " · made for kids" : ""} · ${c.format === "shorts" ? `Shorts only, ${c.daily_shorts}/day` : `${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each${c.daily_shorts ? ` + ${c.daily_shorts} separate/day` : ""}`}${c.autopilot ? ` · autopilot at ${esc(c.auto_time)}` : ""}</p>
       </a>`).join("")}</div>`;
 }
 
 async function viewChannelEdit(cid) {
   const isNew = cid === "new";
   const c = isNew
-    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", accent_color: "#FFD400", style: "documentary", video_look: "footage", music_dir: "music", music_volume: 0.08, sfx_amount: "normal", shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_ai_words: true, thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], post_time: "18:00", shorts_per_day: 3, short_times: ["09:00", "15:00", "21:00"], yt_privacy: "public", hashtags: [] }
+    ? { name: "", niche: "", audience: "", tone: "Clear, confident, curious. Short sentences.", language: "en", rules: [], guidelines: [], target_minutes: 8, voice_mode: "ai", voice: "en-US-AndrewMultilingualNeural", voice_rate: "+5%", voice_pitch: "+0Hz", accent_color: "#FFD400", style: "documentary", video_look: "auto", kind: "general", format: "long", for_kids: false, daily_shorts: 0, quiz_topics: ["math", "geography"], story_age: "4-8", story_style: "", music_dir: "music", music_volume: 0.08, sfx_amount: "normal", shorts_per_video: 3, description_footer: "", subscribe_prompt: true, seed_keywords: [], thumb_source: "auto", thumb_ai_words: true, thumb_style: "", thumb_layout: "left", thumb_text_color: "#FFFFFF", thumb_text_look: "", thumb_look: {}, autopilot: false, auto_days: ["mon", "wed", "fri"], auto_time: "02:00", auto_publish: false, post_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], post_time: "18:00", shorts_per_day: 3, short_times: ["09:00", "15:00", "21:00"], yt_privacy: "public", hashtags: [] }
     : state.channels.find((x) => x.id === cid);
   if (!c) return (location.hash = "#/channels");
   connectMessage();
@@ -1168,6 +1198,12 @@ async function viewChannelEdit(cid) {
     <div class="page-head fade-up"><div><span class="kicker">${isNew ? "New channel" : "Edit channel"}</span><h1>${isNew ? "Create a channel" : esc(c.name)}</h1></div></div>
     ${isNew ? "" : connectCards(c)}
     <form class="card pad fade-up" id="chf">
+      <div class="field" style="margin-bottom:18px"><span>Channel type</span>
+        <div class="grid grid-3" style="margin-top:8px">${KINDS.map(([v, l, d]) => `<label class="card pad kind-card" style="cursor:pointer;box-shadow:none;border:2px solid ${(c.kind || "general") === v ? "var(--gold)" : "var(--border-2)"}"><input type="radio" name="kind" value="${v}" ${(c.kind || "general") === v ? "checked" : ""} style="display:none"><span class="kind-ic kind-${v}">${icon(KIND_ICON[v])}</span><strong>${l}</strong><span class="muted small" style="display:block;margin-top:4px">${d}</span></label>`).join("")}</div></div>
+      <div class="form-grid" style="margin-bottom:18px">
+        <label class="field">What the channel posts<select class="select" name="format">${opt([["long", "Long videos + Shorts"], ["shorts", "Shorts only"]], c.format || "long")}</select></label>
+        <label class="check kids-check"><input type="checkbox" name="for_kids" ${c.for_kids ? "checked" : ""}><span><b>Made for kids</b><span class="hint">every upload is marked "made for kids" on YouTube (comments, the bell and personalised ads are then off)</span></span></label>
+      </div>
       <div class="form-grid">
         <label class="field">Channel name<input class="input" name="name" value="${esc(c.name)}" required maxlength="60"></label>
         <label class="field">Language<input class="input" name="language" value="${esc(c.language)}" maxlength="10"><span class="hint">e.g. en, hi, ur</span></label>
@@ -1176,13 +1212,17 @@ async function viewChannelEdit(cid) {
         <label class="field full">Tone<textarea class="textarea" name="tone" rows="3">${esc(c.tone)}</textarea></label>
         <label class="field full">Rules for the writer <span class="hint">one per line, e.g. "Never give investment advice"</span><textarea class="textarea" name="rules" rows="4">${esc((c.rules || []).join("\n"))}</textarea></label>
         <label class="field full">Lessons learned <span class="hint">one per line. Every new video follows these. "Ask TubePilot" adds to them when you give feedback</span><textarea class="textarea" name="guidelines" rows="4" placeholder="e.g. Thumbnails: maximum 3 words">${esc((c.guidelines || []).join("\n"))}</textarea></label>
-        <label class="field">Video look<select class="select" name="video_look">${opt(LOOKS, c.video_look || "footage")}</select><span class="hint">stock footage, a whole film of motion graphics, or a whiteboard the pen draws on; you can still pick per video</span></label>
-        <label class="field">Editing style<select class="select" name="style">${opt([["documentary", "Documentary: story explainers"], ["punchy", "Punchy: fast business style"]], c.style)}</select></label>
+        <label class="field" data-kinds="general">Video look<select class="select" name="video_look">${opt(CHANNEL_LOOKS, c.video_look || "auto")}</select><span class="hint">Auto picks stock footage, motion graphics or whiteboard for each video from its topic; you can still pick per video</span></label>
+        <label class="field" data-kinds="general">Editing style<select class="select" name="style">${opt([["documentary", "Documentary: story explainers"], ["punchy", "Punchy: fast business style"]], c.style === "storybook" ? "documentary" : c.style)}</select></label>
+        <div class="field full" data-kinds="quiz"><span>Quiz subjects</span><div class="row" style="margin-top:6px">${[["math", "Math"], ["geography", "Geography"]].map(([v, l]) => `<label class="check"><input type="checkbox" name="quiz_topic" value="${v}" ${(c.quiz_topics || ["math", "geography"]).includes(v) ? "checked" : ""}> ${l}</label>`).join("")}</div><span class="hint">every answer is worked out or taken from map data, never guessed by the AI; questions go from easy to hard</span></div>
+        <label class="field" data-kinds="stories">Children's age<select class="select" name="story_age">${opt([["2-4", "2-4 (toddlers)"], ["4-8", "4-8"], ["6-10", "6-10"], ["8-12", "8-12"]], c.story_age || "4-8")}</select></label>
+        <label class="field" data-kinds="stories">Picture style <span class="hint">optional; the same in every episode</span><input class="input" name="story_style" value="${esc(c.story_style || "")}" maxlength="400" placeholder="soft watercolour picture-book paintings, warm pastel colours"></label>
         <label class="field">Voice<select class="select" name="voice_mode">${opt([["ai", "AI voice (automatic)"], ["human", "My voice (I record)"]], c.voice_mode)}</select></label>
-        <label class="field">AI voice name<input class="input" name="voice" value="${esc(c.voice)}"><span class="hint">e.g. en-US-AndrewMultilingualNeural, en-GB-RyanNeural, en-IN-PrabhatNeural</span></label>
-        <label class="field">Voice speed<input class="input" name="voice_rate" value="${esc(c.voice_rate)}"><span class="hint">e.g. +5% or -5%</span></label>
-        <label class="field">Video length (minutes)<input class="input" type="number" name="target_minutes" value="${c.target_minutes}" min="1" max="30" step="0.5"></label>
-        <label class="field">Shorts per video<input class="input" type="number" name="shorts_per_video" value="${c.shorts_per_video}" min="0" max="6"></label>
+        <label class="field" data-ai-voice>Narrator voice<div class="row" style="gap:8px;flex-wrap:nowrap"><select class="select" name="voice_pick" style="flex:1"></select><button type="button" class="btn btn-ghost btn-sm" id="vplay">${icon("play")}Listen</button></div><span class="hint" id="vhint">stories are read slowly and warmly, quizzes are hosted brightly, explainers are clear</span></label>
+        <label class="field" data-ai-voice data-custom-voice>AI voice name<input class="input" name="voice" value="${esc(c.voice)}"><span class="hint">any free Microsoft voice, e.g. en-GB-RyanNeural</span></label>
+        <label class="field" data-ai-voice>Voice speed<input class="input" name="voice_rate" value="${esc(c.voice_rate)}"><span class="hint">e.g. +5% (quicker) or -8% (slower)</span></label>
+        <label class="field" data-ai-voice>Voice pitch<input class="input" name="voice_pitch" value="${esc(c.voice_pitch || "+0Hz")}"><span class="hint">e.g. -3Hz (deeper, calmer) or +2Hz (brighter)</span></label>
+        <label class="field" data-formats="long">Long video length (minutes)<input class="input" type="number" name="target_minutes" value="${c.target_minutes}" min="1" max="30" step="0.5"></label>
         <label class="field">Accent colour<input class="input" type="color" name="accent_color" value="${esc(c.accent_color)}" style="height:44px;padding:4px"></label>
         <label class="field">Music volume<input class="input" type="number" name="music_volume" value="${c.music_volume}" min="0" max="0.5" step="0.01"></label>
         <label class="field">Sound effects<select class="select" name="sfx_amount">${opt([["normal", "Normal: only on key moments"], ["light", "Light: just the big moments"], ["off", "Off: no sound effects"]], c.sfx_amount || "normal")}</select><span class="hint">plain cuts never get a sound, and the same sound is never used twice in a row</span></label>
@@ -1195,16 +1235,17 @@ async function viewChannelEdit(cid) {
             <div class="full"><h3 style="margin:8px 0 12px;font-size:15px">Text style for every thumbnail</h3>${lookEditor(c.thumb_look, c.thumb_text_look)}</div>
           </div>
         </div>
-        <label class="field full check-row"><input type="checkbox" name="subscribe_prompt" ${c.subscribe_prompt !== false ? "checked" : ""}> Show an animated subscribe button in videos <span class="hint">the voice never asks viewers to subscribe</span></label>
+        <label class="field full check-row" data-kinds="general"><input type="checkbox" name="subscribe_prompt" ${c.subscribe_prompt !== false ? "checked" : ""}> Show an animated subscribe button in videos <span class="hint">the voice never asks viewers to subscribe</span></label>
         <label class="field full">Description footer <span class="hint">added to every description</span><textarea class="textarea" name="description_footer" rows="2">${esc(c.description_footer)}</textarea></label>
         <div class="full card pad" style="background:var(--tile);box-shadow:none" id="planbox">
           <h3>Posting plan</h3><p class="muted small" style="margin:4px 0 14px">When things go up on YouTube. Approving a video puts it on this plan; Full autopilot follows it by itself. Times are in your timezone (Settings).</p>
-          <div class="field"><span>Long video goes up on</span>
+          <div class="field" data-formats="long"><span>Long video goes up on</span>
             <div class="row" style="margin-top:6px">${["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((dname) => `<label class="check chip ${(c.post_days || []).includes(dname) ? "chip-solid" : "chip-muted"}" style="height:34px;padding:0 13px"><input type="checkbox" name="day" value="${dname}" ${(c.post_days || []).includes(dname) ? "checked" : ""} style="display:none">${dname[0].toUpperCase() + dname.slice(1)}</label>`).join("")}
             <button type="button" class="btn btn-ghost btn-sm" id="everyday">Whole week</button></div></div>
           <div class="form-grid" style="margin-top:14px">
-            <label class="field">at <input class="input" type="time" name="post_time" value="${esc(c.post_time || "18:00")}"></label>
-            <label class="field">Shorts per day <span class="hint">from any finished video</span><input class="input" type="number" name="shorts_per_day" min="0" max="8" value="${c.shorts_per_day ?? 3}"></label>
+            <label class="field" data-formats="long">at <input class="input" type="time" name="post_time" value="${esc(c.post_time || "18:00")}"></label>
+            <label class="field" data-formats="long">Shorts from each long video <span class="hint" data-kinds="quiz">quick rounds of new questions</span><span class="hint" data-kinds="general stories">clips, each ending on "watch the full video"</span><input class="input" type="number" name="shorts_per_video" min="0" max="6" value="${c.shorts_per_video ?? 3}"></label>
+            <label class="field">Separate Shorts every day <span class="hint">each made on its own, about something new</span><input class="input" type="number" name="daily_shorts" min="0" max="8" value="${c.daily_shorts ?? 0}"></label>
             <label class="field full">Shorts go up at <span class="hint">filled in for you; change them if you like</span><input class="input" name="short_times" value="${esc((c.short_times || []).join(", "))}" placeholder="09:00, 15:00, 21:00"></label>
           </div>
           <div class="plan-sum" id="plansum"></div>
@@ -1231,16 +1272,73 @@ async function viewChannelEdit(cid) {
   bindConnect(c);
   bindLookEditor($("#chf"));
   const spread = (n) => (n <= 0 ? [] : n === 1 ? ["13:00"] : [...new Set(Array.from({ length: n }, (_, i) => String(Math.round(9 + (12 * i) / (n - 1))).padStart(2, "0") + ":00"))]);
-  const planSum = () => {
-    const f = $("#chf"), days = $$('input[name="day"]:checked', f).map((x) => x.value), n = Math.max(0, Math.min(8, +f.shorts_per_day.value || 0));
-    const perWeek = days.length, shortsWeek = n * 7, perVideo = perWeek ? Math.ceil(shortsWeek / perWeek) : 0;
-    $("#plansum").innerHTML = `<div class="ps"><b>${perWeek}</b><span>long video${perWeek === 1 ? "" : "s"} a week</span></div><div class="ps"><b>${shortsWeek}</b><span>Shorts a week</span></div>
-      <div class="ps"><b>${Math.min(perVideo, 6)}</b><span>Shorts cut from each video</span></div>
-      ${perVideo > 6 ? `<p class="small" style="color:var(--gold);grid-column:1/-1">That is more than 6 Shorts per video. Add a posting day or lower the Shorts per day, or some Short times will stay empty.</p>` : ""}`;
-    f.shorts_per_video.value = Math.max(0, Math.min(6, perVideo));
+  const slots = () => {
+    const f = $("#chf"), long = f.format.value === "long";
+    const days = long ? $$('input[name="day"]:checked', f).length : 0;
+    const perVideo = long ? Math.max(0, Math.min(6, +f.shorts_per_video.value || 0)) : 0, daily = Math.max(0, Math.min(8, +f.daily_shorts.value || 0));
+    return { days, perVideo, daily, perDay: Math.min(8, daily + Math.ceil((days * perVideo) / 7)) };
   };
-  $$('#chf input[name="day"]').forEach((x) => x.addEventListener("change", () => { x.parentElement.classList.toggle("chip-muted", !x.checked); x.parentElement.classList.toggle("chip-solid", x.checked); planSum(); }));
-  $("#chf").shorts_per_day.addEventListener("input", (e) => { const n = Math.max(0, Math.min(8, +e.target.value || 0)); $("#chf").short_times.value = spread(n).join(", "); planSum(); });
+  const planSum = () => {
+    const x = slots();
+    $("#plansum").innerHTML = `${$("#chf").format.value === "long" ? `<div class="ps"><b>${x.days}</b><span>long video${x.days === 1 ? "" : "s"} a week</span></div><div class="ps"><b>${x.days * x.perVideo}</b><span>Shorts from them a week</span></div>` : ""}
+      <div class="ps"><b>${x.daily * 7}</b><span>separate Shorts a week</span></div><div class="ps"><b>${x.perDay}</b><span>Shorts go up each day</span></div>
+      ${$("#chf").format.value === "shorts" && !x.daily ? `<p class="small" style="color:var(--gold);grid-column:1/-1">A Shorts-only channel needs at least 1 separate Short a day.</p>` : ""}`;
+  };
+  const respread = () => { $("#chf").short_times.value = spread(slots().perDay).join(", "); planSum(); };
+  const showKind = () => {
+    const f = $("#chf"), kind = (f.querySelector('input[name="kind"]:checked') || {}).value || "general", fmt = f.format.value;
+    $$("[data-kinds]", f).forEach((el) => { el.style.display = el.dataset.kinds.split(" ").includes(kind) ? "" : "none"; });
+    $$("[data-formats]", f).forEach((el) => { el.style.display = el.dataset.formats === fmt ? "" : "none"; });
+    $$(".kind-card", f).forEach((el) => { el.style.borderColor = el.querySelector("input").checked ? "var(--gold)" : "var(--border-2)"; });
+  };
+  // ---- narrator voice: presets made for each channel type, or any voice by name
+  const VGROUPS = [["stories", "Storytellers (kids stories)"], ["quiz", "Quiz hosts"], ["general", "Explainers"]];
+  const kindNow = () => ($("#chf").querySelector('input[name="kind"]:checked') || {}).value || "general";
+  const presets = () => state.voices || [];
+  const matchPreset = (kind) => {
+    const f = $("#chf"), v = f.voice.value.trim(), r = f.voice_rate.value.trim(), p = f.voice_pitch.value.trim() || "+0Hz";
+    const same = presets().filter((x) => x.voice === v);
+    return same.find((x) => x.rate === r && x.pitch === p && x.kinds.includes(kind)) || same.find((x) => x.rate === r && x.pitch === p) || same.find((x) => x.kinds.includes(kind)) || same[0];
+  };
+  const fillVoices = () => {
+    const f = $("#chf"), kind = kindNow(), cur = matchPreset(kind);
+    const order = [...VGROUPS].sort((a, b) => (b[0] === kind) - (a[0] === kind));
+    f.voice_pick.innerHTML = order.map(([k, l]) => `<optgroup label="${l}${k === kind ? ": made for this channel" : ""}">${presets().filter((x) => x.kinds.includes(k)).map((x) => `<option value="${x.id}" ${cur && cur.id === x.id ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</optgroup>`).join("")
+      + `<option value="custom" ${cur ? "" : "selected"}>Another voice (type its name)</option>`;
+    showVoice();
+  };
+  const showVoice = () => {
+    const f = $("#chf"), ai = f.voice_mode.value === "ai";
+    $$("[data-ai-voice]", f).forEach((el) => { el.style.display = ai ? "" : "none"; });
+    $("[data-custom-voice]", f).style.display = ai && f.voice_pick.value === "custom" ? "" : "none";
+  };
+  const usePreset = (x) => { const f = $("#chf"); f.voice.value = x.voice; f.voice_rate.value = x.rate; f.voice_pitch.value = x.pitch; };
+  $("#chf").voice_pick.addEventListener("change", (e) => { const x = presets().find((p) => p.id === e.target.value); if (x) usePreset(x); showVoice(); });
+  $("#chf").voice_mode.addEventListener("change", showVoice);
+  $("#vplay").addEventListener("click", async (e) => {
+    const f = $("#chf"), btn = e.currentTarget;
+    const q = new URLSearchParams({ voice: f.voice.value.trim(), rate: f.voice_rate.value.trim(), pitch: f.voice_pitch.value.trim() || "+0Hz", kind: kindNow() });
+    busyBtn(btn, "Loading…");
+    try {
+      const r = await fetch(`/api/voice-sample?${q}`, { credentials: "same-origin" });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).detail) || "The voice sample did not load");
+      const a = new Audio(URL.createObjectURL(await r.blob()));
+      await a.play();
+    } catch (x) { toast(x.message, true); } finally { idleBtn(btn); }
+  });
+  $$('#chf input[name="kind"]').forEach((x) => x.addEventListener("change", () => {
+    if (x.value === "stories" && isNew) $("#chf").for_kids.checked = true;
+    const cur = matchPreset(x.value);  // a voice made for another type of channel switches to this type's voice
+    if (!cur || !cur.kinds.includes(x.value)) {
+      const best = presets().find((p) => p.kinds.includes(x.value));
+      if (best && (cur || isNew)) { usePreset(best); toast(`Voice set to ${best.label.split(":")[0]}, made for ${x.value === "general" ? "explainer" : x.value === "quiz" ? "quiz" : "story"} channels. Press Listen to hear it.`); }
+    }
+    showKind(); fillVoices();
+  }));
+  $("#chf").format.addEventListener("change", () => { showKind(); respread(); });
+  showKind(); fillVoices();
+  $$('#chf input[name="day"]').forEach((x) => x.addEventListener("change", () => { x.parentElement.classList.toggle("chip-muted", !x.checked); x.parentElement.classList.toggle("chip-solid", x.checked); respread(); }));
+  ["shorts_per_video", "daily_shorts"].forEach((n) => $("#chf")[n].addEventListener("input", respread));
   $("#everyday").addEventListener("click", () => $$('#chf input[name="day"]').forEach((x) => { x.checked = true; x.dispatchEvent(new Event("change")); }));
   planSum();
   $("#chf").addEventListener("submit", async (e) => {
@@ -1248,13 +1346,16 @@ async function viewChannelEdit(cid) {
     const f = e.target, lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
     const body = {
       ...c, name: f.name.value, language: f.language.value, niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
-      rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, video_look: f.video_look.value, voice_mode: f.voice_mode.value, voice: f.voice.value, voice_rate: f.voice_rate.value,
+      kind: (f.querySelector('input[name="kind"]:checked') || {}).value || "general", format: f.format.value, for_kids: f.for_kids.checked,
+      daily_shorts: Math.max(0, Math.min(8, +f.daily_shorts.value || 0)), quiz_topics: $$('input[name="quiz_topic"]:checked', f).map((x) => x.value),
+      story_age: f.story_age.value, story_style: f.story_style.value.trim(),
+      rules: lines(f.rules.value), guidelines: lines(f.guidelines.value), style: f.style.value, video_look: f.video_look.value, voice_mode: f.voice_mode.value, voice: f.voice.value.trim(), voice_rate: f.voice_rate.value.trim(), voice_pitch: f.voice_pitch.value.trim() || "+0Hz",
       target_minutes: +f.target_minutes.value, shorts_per_video: +f.shorts_per_video.value, accent_color: f.accent_color.value,
       music_volume: +f.music_volume.value, sfx_amount: f.sfx_amount.value, subscribe_prompt: f.subscribe_prompt.checked,
       thumb_style: f.thumb_style.value.trim(), thumb_source: f.thumb_source.value, thumb_ai_words: f.thumb_ai_words.checked, thumb_look: readLook(f), thumb_layout: readLook(f).position, thumb_text_color: readLook(f).text_color, thumb_text_look: f.lk_words.value.trim(), description_footer: f.description_footer.value, seed_keywords: lines(f.seed_keywords.value),
       yt_privacy: f.yt_privacy.value, hashtags: f.hashtags.value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
       autopilot: f.autopilot.checked, post_days: $$('input[name="day"]:checked', f).map((x) => x.value), auto_time: f.auto_time.value || "02:00",
-      shorts_per_day: Math.max(0, Math.min(8, +f.shorts_per_day.value || 0)),
+      shorts_per_day: slots().perDay,
       auto_publish: f.auto_publish.checked, post_time: f.post_time.value || "18:00",
       short_times: f.short_times.value.split(",").map((x) => x.trim()).filter(Boolean).map((x) => (x.length === 4 ? "0" + x : x)),
     };
@@ -1349,6 +1450,8 @@ async function viewSettings() {
           ${st.low ? `<div class="banner gold" style="margin-bottom:14px">${icon("info")}<div class="small">The server is low on space (${st.free_gb} GB free).${st.stopped ? " Autopilot is paused until space is freed." : " TubePilot is deleting posted videos right away."}</div></div>` : ""}
           <div class="store-bar"><span style="width:${Math.min(100, Math.round(100 * (1 - st.free_gb / Math.max(1, st.total_gb))))}%"></span></div>
           <p class="small" style="margin:8px 0 14px"><strong>${st.free_gb} GB free</strong> of ${st.total_gb} GB · your videos ${st.videos_gb} GB · stock clips ${st.stock_gb} GB</p>
+          ${st.plan && st.plan.channels.length ? `<div class="plan-sum" style="margin:0 0 14px">${st.plan.channels.map((c) => `<div class="ps"><b>${c.gb} GB</b><span>${esc(c.channel)}: ${c.long_week} long + ${c.shorts_week} Shorts a week</span></div>`).join("")}</div>
+          <p class="small ${st.plan.total_gb > st.total_gb * 0.8 ? "" : "muted"}" style="margin:-4px 0 14px;${st.plan.total_gb > st.total_gb * 0.8 ? "color:var(--gold)" : ""}">Your channel plans keep about <strong>${st.plan.videos_gb} GB</strong> of videos at a time; with the stock clips and the system that is about ${st.plan.total_gb} GB of the server's ${st.total_gb} GB${st.plan.total_gb > st.total_gb * 0.8 ? ". That is tight: delete files sooner after posting, or post fewer videos." : ". Plenty of room."}</p>` : ""}
           <div class="row" style="flex-wrap:nowrap"><label class="field grow">Delete video files after posting<select class="select" name="keep_days">${st.choices.map((n) => `<option value="${n}" ${n === st.keep_days ? "selected" : ""}>${n === 0 ? "Never (keep everything)" : n === 1 ? "1 day after all posts are up" : `${n} days after all posts are up`}</option>`).join("")}</select></label></div>
           <div class="row" style="margin-top:14px"><button class="btn btn-outline" type="submit">Save</button><button class="btn btn-ghost" type="button" id="cleannow">${icon("trash")}Clean up now</button><span class="small muted" id="cleanres"></span></div>
         </form>` : ""}

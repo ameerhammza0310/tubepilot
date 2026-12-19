@@ -259,6 +259,7 @@ def compose(base: Image.Image, text: str, accent: str = "#FFD400", layout: str =
     max_h = H - 2 * margin - (40 if L["bar"] else 0)
     if valign != "middle" and halign != "center":
         max_h *= 0.8
+    max_h = min(max_h, H * 0.4)  # the words never cover more than about a third of the picture
     if not any(hl for line in paras for _, hl in line) and sum(len(l) for l in paras) > 1:
         # nothing starred: highlight the last line (or the last word of a one-line text)
         if len(paras) > 1 or len(paras[0]) > 2:
@@ -798,3 +799,145 @@ def remake(d: Path, settings, ch, *, text: str | None = None, idea: str = "", so
                   new_picture=new_picture, from_version=from_version, video=clean_video(d), llm=llm,
                   look=look, look_words=look_words, ai_words=ai_words,
                   topic=data.get("topic", script.get("topic", "")), title=data.get("title", script.get("title", "")))
+
+
+# ------------------------------------------------------------------ quiz thumbnails
+BAND = 0.25  # the tagline's strip: a quarter of the picture at most, so the question itself stays the star
+BAND_TONES = {"accent": None, "dark": "#141418", "red": "#E02424"}
+
+
+def quiz_card(frame: Image.Image, tagline: str, accent: str = "#FFD400", band: str = "top", tone: str = "accent",
+              crop: tuple = (0.0, 0.04, 1.0, 0.8)) -> Image.Image:
+    """A quiz thumbnail: the board with a question not answered yet (the countdown running) and a short
+    tagline on a strip at the top or the bottom."""
+    W, H = SIZE
+    bh = round(H * BAND)
+    fw, fh = frame.size
+    box = _ink_box(frame, (round(crop[0] * fw), round(crop[1] * fh), round(crop[2] * fw), round(crop[3] * fh)),
+                   W / (H - bh))
+    pic = frame.crop(box)
+    room = (W, H - bh)
+    s = min(room[0] / pic.width, room[1] / pic.height)
+    pic = pic.resize((max(1, round(pic.width * s)), max(1, round(pic.height * s))), Image.LANCZOS)
+    pic = ImageEnhance.Contrast(pic).enhance(1.12)
+    img = Image.new("RGB", SIZE, (252, 252, 250))
+    py = bh if band == "top" else 0
+    img.paste(pic, ((W - pic.width) // 2, py + (room[1] - pic.height) // 2))
+    colour = BAND_TONES.get(tone) or accent or "#FFD400"
+    fill = hex_to_rgb(colour)
+    d = ImageDraw.Draw(img)
+    by = 0 if band == "top" else H - bh
+    d.rectangle([0, by, W, by + bh], fill=fill)
+    dark_text = _luma(fill) > 150
+    main = (17, 17, 17) if dark_text else (255, 255, 255)
+    hi = (200, 20, 20) if dark_text else hex_to_rgb(accent if _luma(hex_to_rgb(accent)) > 120 else "#FFD400")
+    words = (tagline or "").upper().split()
+    size = round(bh * 0.66)
+    while size > 30:
+        font = _font(size)
+        if d.textlength(" ".join(words), font=font) <= W * 0.9:
+            break
+        size -= 4
+    font = _font(size)
+    total = d.textlength(" ".join(words), font=font)
+    space = d.textlength(" ", font=font)
+    top_off = font.getbbox("H")[1]
+    cap_h = font.getbbox("H")[3] - top_off
+    x, y = (W - total) / 2, by + (bh - cap_h) / 2 - top_off
+    for i, w in enumerate(words):
+        last = i == len(words) - 1 and len(words) > 1
+        if not dark_text:
+            d.text((x + 3, y + 4), w, font=font, fill=(0, 0, 0))
+        d.text((x, y), w, font=font, fill=hi if last else main)
+        x += d.textlength(w, font=font) + space
+    return img
+
+
+def _ink_box(frame: Image.Image, within: tuple, ratio: float) -> tuple:
+    """The part of the board with writing on it (zoomed in as far as it goes), at the given width/height ratio."""
+    g = frame.convert("L").crop(within).point(lambda v: 255 if v < 170 else 0)
+    bb = g.getbbox()
+    if not bb:
+        return within
+    x0, y0, x1, y1 = bb[0] + within[0], bb[1] + within[1], bb[2] + within[0], bb[3] + within[1]
+    pad = (x1 - x0) * 0.04
+    x0, y0, x1, y1 = x0 - pad, y0 - pad, x1 + pad, y1 + pad
+    w, h = x1 - x0, y1 - y0
+    if w / h < ratio:  # too tall: widen
+        w2 = h * ratio
+        x0, x1 = x0 - (w2 - w) / 2, x1 + (w2 - w) / 2
+    else:
+        h2 = w / ratio
+        y0, y1 = y0 - (h2 - h) / 2, y1 + (h2 - h) / 2
+    fw, fh = frame.size
+    dx = max(0 - x0, 0) - max(x1 - fw, 0)
+    dy = max(0 - y0, 0) - max(y1 - fh, 0)
+    return (round(max(0, x0 + dx)), round(max(0, y0 + dy)), round(min(fw, x1 + dx)), round(min(fh, y1 + dy)))
+
+
+QUIZ_VARIANTS = [{"band": "top", "tone": "accent"}, {"band": "bottom", "tone": "dark"}, {"band": "top", "tone": "red"}]
+
+
+def quiz_versions(d: Path, video: Path, moments: list[float], taglines: list[str], accent: str,
+                  variants: list[dict] | None = None) -> list[dict]:
+    """Different quiz thumbnails to test against each other: another question, the strip moved, another colour.
+    The first becomes the thumbnail. Returns their records."""
+    from .pipeline import Project
+
+    pr = Project(d)
+    versions = pr.data.setdefault("thumbs", [])
+    _versions_dir(d)
+    made = []
+    variants = variants or QUIZ_VARIANTS
+    for k, t in enumerate(moments[: len(variants)]):
+        frame = _frame(video, t)
+        if frame is None:
+            continue
+        v = {"band": variants[k]["band"], "tone": variants[k]["tone"]}
+        tagline = taglines[k % len(taglines)]
+        img = quiz_card(frame, tagline, accent, v["band"], v["tone"])
+        n = (max((x["n"] for x in versions), default=0)) + 1
+        rec = {"n": n, "file": f"thumbs/t_{n}.jpg", "text": tagline, "source": "quiz", "layout": v["band"],
+               "variant": {**v, "moment": round(t, 2)}, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        img.save(d / rec["file"], "JPEG", quality=92)
+        versions.append(rec)
+        made.append(rec)
+    if not made:
+        raise ValueError("no frame of the quiz could be read")
+    shutil.copyfile(d / made[0]["file"], d / "thumbnail.jpg")
+    pr.data["thumb_current"] = made[0]["n"]
+    pr.data.setdefault("outputs", {})["thumbnail"] = "thumbnail.jpg"
+    pr.save()
+    return made
+
+
+# ------------------------------------------------------------------ versions to test against each other
+TEST_POSITIONS = ("top", "bottom", "left", "right")
+
+
+def make_variants(d: Path, settings, ch, aid: str = "") -> list[int]:
+    """Two more thumbnails beside the current one, clearly different: the words somewhere else, and another
+    picture. The current one stays live; the thumbnail test (thumbtest.py) shows each on YouTube in turn."""
+    from . import thumbtest
+    from .pipeline import Project
+
+    data = Project(d).data
+    cur = next((v for v in data.get("thumbs", []) if v["n"] == data.get("thumb_current")), None)
+    if not cur:
+        return []
+    made = [cur["n"]]
+    spots = [{"position": p, "traits": [f"position:{p}"]} for p in TEST_POSITIONS if p != cur.get("layout")]
+    spots = thumbtest.rank(aid, ch.id, spots) if aid else spots
+    tries = [
+        {"new_picture": False, "layout": spots[0]["position"]},  # the same picture, the words moved
+        {"new_picture": True, "layout": spots[1]["position"],  # another picture (a video frame if the first was AI)
+         "source": "footage" if cur.get("source") == "ai" else "auto"},
+    ]
+    for kw in tries:
+        try:
+            rec = remake(d, settings, ch, text=cur.get("text"), ai_words=False, **kw)
+            made.append(rec["n"])
+        except Exception as e:  # noqa: BLE001 - fewer versions to test is fine
+            log.warning("Thumbnail version for testing failed: %s", e)
+    use_version(d, made[0])
+    return made

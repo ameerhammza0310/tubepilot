@@ -24,8 +24,8 @@ from pydantic import BaseModel
 
 from . import __version__, publish, store
 from .config import (
-    EDITABLE_KEYS, LOOKS, OWNER, Settings, account_exists, data_root, list_accounts, migrate_legacy_layout,
-    read_account, read_system, slugify, write_account, write_system,
+    CHANNEL_LOOKS, EDITABLE_KEYS, OWNER, VOICE_PRESETS, Settings, account_dir, account_exists, check_voice, data_root,
+    list_accounts, migrate_legacy_layout, read_account, read_system, slugify, write_account, write_system,
 )
 from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available, write_teleprompter
 from . import assistant, motion
@@ -211,6 +211,7 @@ def _summary(p: dict) -> dict:
         "status": p.get("status"), "detail": p.get("detail", ""), "review": p.get("review", "pending"),
         "created_at": p.get("created_at"), "updated_at": p.get("updated_at"), "duration": p.get("duration"),
         "voice_mode": p.get("voice_mode", "ai"), "shorts": len(out.get("shorts", [])), "look": p.get("look", "footage"),
+        "auto_look": p.get("auto_look"), "kind": p.get("kind", "general"), "format": p.get("format", "long"),
         "thumbnail": f"/media/{p.get('channel')}/{p.get('id')}/{thumb}?v={p.get('updated_at', '')}" if thumb else None,
     }
 
@@ -242,8 +243,10 @@ class NewProject(BaseModel):
     channel: str
     topic: str
     voice_mode: str | None = None
-    look: str | None = None  # footage | motion | whiteboard (default: the channel's)
+    look: str | None = None  # auto | footage | motion | whiteboard (default: the channel's)
+    format: str | None = None  # long | short (default: what the channel makes)
     make_shorts: bool = True
+    quiz: str | None = None  # quiz channels: "geography:capitals", or "auto" (the subject used least lately)
     idea_id: str | None = None
     thumb_idea: str = ""       # what the thumbnail picture should show (optional)
     thumb_text: str = ""       # the words on it (optional; the AI writes them otherwise)
@@ -272,18 +275,38 @@ def _dir(aid: str, channel: str, pid: str) -> Path:
 
 @app.post("/api/projects")
 def create_project(body: NewProject, aid: str = Depends(account)):
+    from . import quiz
+
     topic = body.topic.strip()
-    if len(topic) < 4:
-        raise HTTPException(400, "Write a topic first")
     try:
         ch = store.get_channel(aid, body.channel)
     except (KeyError, ValueError):
         raise HTTPException(404, "Channel not found") from None
+    quiz_pick = None
+    if ch.kind == "quiz":  # the questions come from the subject and theme, not from a typed topic
+        q_topic, _, q_theme = (body.quiz or "auto").partition(":")
+        if q_topic in quiz.THEMES and q_theme in dict(quiz.THEMES[q_topic]):
+            quiz_pick = (q_topic, q_theme)
+            topic = dict(quiz.THEMES[q_topic])[q_theme]
+        else:
+            topic = topic or "Quiz"
+    story_auto = ch.kind == "stories" and len(topic) < 4
+    if story_auto:
+        topic = "A new story"
+    if len(topic) < 4:
+        raise HTTPException(400, "Write a topic first")
     if body.voice_mode not in (None, "ai", "human"):
         raise HTTPException(400, "voice_mode must be ai or human")
-    if body.look not in (None, "", *LOOKS):
-        raise HTTPException(400, "look must be footage, motion or whiteboard")
-    p = new_project(Settings.load(aid), ch, topic[:200], body.voice_mode, body.look or None)
+    if body.look not in (None, "", *CHANNEL_LOOKS):
+        raise HTTPException(400, "look must be auto, footage, motion or whiteboard")
+    if body.format not in (None, "", "long", "short"):
+        raise HTTPException(400, "format must be long or short")
+    p = new_project(Settings.load(aid), ch, topic[:200], body.voice_mode, body.look or None, body.format or None)
+    if quiz_pick or story_auto:
+        if quiz_pick:
+            p.data.update(quiz_topic=quiz_pick[0], quiz_theme=quiz_pick[1])
+        p.data["story_idea_auto"] = story_auto
+        p.save()
     req = {"idea": body.thumb_idea.strip()[:400], "text": _clean_thumb_text(body.thumb_text),
            "look_words": body.thumb_look_words.strip()[:500]}
     if any(req.values()):
@@ -411,11 +434,14 @@ def rerender(channel: str, pid: str, fresh: bool = False, look: str | None = Non
         raise HTTPException(409, "It is rendering right now")
     _no_active_publish(d)
     if look is not None:
-        if look not in LOOKS:
-            raise HTTPException(400, "look must be footage, motion or whiteboard")
+        if look not in CHANNEL_LOOKS:
+            raise HTTPException(400, "look must be auto, footage, motion or whiteboard")
+        if data.get("kind", "general") != "general":
+            raise HTTPException(400, "Quiz and story videos always have their own look")
         pr = Project(d)
         pr.data["look"] = look
-        pr.data.pop("look_note", None)
+        for k in ("look_note", "auto_look", "look_reason"):
+            pr.data.pop(k, None)
         pr.save()
         fresh = True
     if data.get("voice_mode") == "human" and (d / "script.json").exists():
@@ -662,7 +688,55 @@ def channels(aid: str = Depends(account)):
     from .styles import STYLES
 
     return {"channels": [{**c.to_dict(), "connections": publish.connection_summary(aid, c.id)} for c in store.list_channels(aid)],
-            "styles": list(STYLES), "publish_keys": _publish_keys(aid)}
+            "styles": list(STYLES), "publish_keys": _publish_keys(aid), "voices": VOICE_PRESETS,
+            "quiz_themes": {k: [list(t) for t in v] for k, v in quiz_themes().items()}}
+
+
+def quiz_themes() -> dict:
+    from .quiz import THEMES
+
+    return THEMES
+
+
+VOICE_SAMPLES = {
+    "stories": "Once upon a time, in a little house by the sea, lived a curious penguin called Pip. "
+               "Every night, Pip looked up at the stars, and made a wish.",
+    "quiz": "Question five. What is the capital city of Australia? Is it Sydney, Melbourne, Canberra, or Perth? "
+            "Three, two, one... It's Canberra!",
+    "general": "Every year, the money in your savings account buys a little less. Here is why that happens, "
+               "and what you can do about it.",
+}
+
+
+@app.get("/api/voice-sample")
+def voice_sample(voice: str, rate: str = "+0%", pitch: str = "+0Hz", kind: str = "general", aid: str = Depends(account)):
+    """A few seconds of a voice reading a line made for the channel type, to hear it before choosing."""
+    import hashlib
+
+    from .tts import NATURAL, synthesize
+
+    try:
+        voice, rate, pitch = check_voice(voice, rate, pitch)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    kind = kind if kind in VOICE_SAMPLES else "general"
+    folder = account_dir(aid) / "cache" / "voice_samples"
+    folder.mkdir(parents=True, exist_ok=True)
+    wav = folder / (hashlib.sha1(f"{voice}|{rate}|{pitch}|{kind}".encode()).hexdigest()[:16] + ".wav")
+    if not wav.exists():
+        old = sorted(folder.glob("*.wav"), key=lambda f: f.stat().st_mtime)
+        for f in old[:-40]:  # keep the folder small
+            f.unlink(missing_ok=True)
+        try:
+            sp = synthesize(VOICE_SAMPLES[kind], wav, voice, rate, pitch=pitch, tries=2)
+        except Exception as e:  # noqa: BLE001
+            wav.unlink(missing_ok=True)
+            log.warning("Voice sample failed for %s: %s", voice, e)
+            raise HTTPException(502, "The voice service did not answer, or that voice name does not exist. Try again in a minute.") from None
+        if sp.engine != NATURAL:
+            wav.unlink(missing_ok=True)
+            raise HTTPException(502, "The voice service did not answer")
+    return FileResponse(wav, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.post("/api/channels")

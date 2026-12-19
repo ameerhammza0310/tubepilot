@@ -13,7 +13,7 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .config import LOOKS, Channel, Settings, slugify
+from .config import CHANNEL_LOOKS as CHOICES, Channel, Settings, slugify
 from .llm import get_llm
 from .media_tools import make_preview, require_ffmpeg
 from .qa import run_checks
@@ -53,10 +53,18 @@ class Project:
 
 
 def new_project(settings: Settings, channel: Channel, topic: str, voice_mode: str | None = None,
-                look: str | None = None) -> Project:
+                look: str | None = None, fmt: str | None = None) -> Project:
+    """A new video for the channel. fmt: "long" (a long video and its Shorts) or "short" (one Short made on
+    its own); by default what the channel makes. Quiz and story channels always use their own look."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    folder = settings.data_dir / "projects" / channel.id / f"{stamp}-{slugify(topic, 40)}"
-    folder.mkdir(parents=True, exist_ok=True)
+    base = settings.data_dir / "projects" / channel.id / f"{stamp}-{slugify(topic, 40)}"
+    folder, n = base, 2
+    while True:  # a long video and a Short made in the same second can share a topic: each gets its own folder
+        try:
+            folder.mkdir(parents=True)
+            break
+        except FileExistsError:
+            folder, n = base.with_name(f"{base.name}-{n}"), n + 1
     p = Project(folder)
     p.data.update(
         {
@@ -64,8 +72,10 @@ def new_project(settings: Settings, channel: Channel, topic: str, voice_mode: st
             "channel": channel.id,
             "topic": topic,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "voice_mode": (voice_mode or channel.voice_mode).lower(),
-            "look": look if look in LOOKS else channel.video_look,
+            "voice_mode": (voice_mode or channel.voice_mode).lower() if channel.kind == "general" else "ai",
+            "look": channel.fixed_look() or (look if look in CHOICES else channel.video_look),
+            "kind": channel.kind,
+            "format": fmt if fmt in ("long", "short") else ("short" if channel.format == "shorts" else "long"),
             "review": "pending",  # pending | approved | rejected (set from the dashboard)
             "outputs": {},
         }
@@ -75,6 +85,19 @@ def new_project(settings: Settings, channel: Channel, topic: str, voice_mode: st
 
 
 def run_project(project: Project, settings: Settings, channel: Channel, make_shorts: bool = True) -> Project:
+    kind = project.data.get("kind", "general")
+    if kind == "quiz":
+        from . import quizvideo
+
+        return quizvideo.run(project, settings, channel, make_shorts)
+    if kind == "stories":
+        from . import stories
+
+        return stories.run(project, settings, channel, make_shorts)
+    if project.data.get("format") == "short":
+        from . import shortvideo
+
+        return shortvideo.run(project, settings, channel)
     require_ffmpeg()
     t0 = time.time()
     d = project.dir
@@ -124,7 +147,7 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
         project.data["voice_engines"] = sorted({sp.engine for sp in speeches})
 
         # 3. The long video: stock footage, or a whole animated film ----------
-        look = project.data.get("look") or channel.video_look
+        look = resolve_look(project, settings, channel, script)
         if look in ANIMATED and not anim.available():
             log.warning("Animated videos need HyperFrames, which is not ready here; using stock footage")
             project.data["look_note"] = "made with stock footage: the animation engine is not installed on this server"
@@ -185,6 +208,14 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
                 thumbnail.remake(d, settings, channel, text=req.get("text") or script.thumbnail_text,
                                  idea=req.get("idea", ""), look_words=req.get("look_words") or "")
             project.data = Project(d).data  # design() saved its versions into project.json
+            cur = next((v for v in project.data.get("thumbs", []) if v["n"] == project.data.get("thumb_current")), {})
+            if not (project.data.get("thumb_test") or {}).get("variants") and cur.get("source") != "upload":
+                # clearly different versions, shown on YouTube in turn after posting; the best one stays
+                project.status("thumbnail", "making versions to test")
+                made = thumbnail.make_variants(d, settings, channel, settings.account_id)
+                project.data = Project(d).data
+                if len(made) > 1:
+                    project.data["thumb_test"] = {"variants": made}
         except Exception as e:  # noqa: BLE001 - a plain thumbnail is always possible
             log.warning("Thumbnail designer failed, using a plain one: %s", e)
             thumb = make_thumbnail(clean if clean.exists() else long_mp4, script.thumbnail_text, d / "thumbnail.jpg",
@@ -279,21 +310,81 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
 
 
 # ------------------------------------------------------------------ helpers
+def resolve_look(project: Project, settings: Settings, channel: Channel, script: VideoScript) -> str:
+    """The look this video is made in. "auto": chosen from the script (which look tells this story best),
+    with some variety across the channel's recent videos. Decided once and kept for re-edits."""
+    look = project.data.get("look") or channel.video_look
+    if look in LOOK_NAMES:
+        return look
+    if project.data.get("auto_look") in LOOK_NAMES:
+        return project.data["auto_look"]
+    from . import looks
+    from .store import list_projects
+
+    recent = [p.get("look") for p in list_projects(settings.account_id, channel.id)
+              if p.get("id") != project.data.get("id") and p.get("look") in LOOK_NAMES]
+    try:
+        llm = get_llm(settings)
+    except Exception:  # noqa: BLE001 - the word rules decide
+        llm = None
+    look, why = looks.choose(script, channel.niche, llm, recent)
+    project.data["auto_look"] = look
+    project.data["look_reason"] = why
+    log.info("Auto look for %s: %s (%s)", project.data.get("id"), look, why)
+    return look
+
+
 def _cached_speech(text: str, wav: Path, ch: Channel, allow_robot: bool = False) -> Speech:
     meta = wav.with_suffix(".json")
     if wav.exists() and meta.exists():
         m = json.loads(meta.read_text(encoding="utf-8"))
         # Reuse only if it is the same text and voice; a robot-voice take is always redone.
-        same = m.get("text") == text and m.get("voice", ch.voice) == ch.voice and m.get("rate", ch.voice_rate) == ch.voice_rate
+        same = (m.get("text") == text and m.get("voice", ch.voice) == ch.voice and m.get("rate", ch.voice_rate) == ch.voice_rate
+                and m.get("pitch", "+0Hz") == ch.voice_pitch)
         if same and (m["engine"] == NATURAL or allow_robot):
             return Speech(wav, m["duration"], [Word(**w) for w in m["words"]], m["engine"])
-    sp = synthesize(text, wav, ch.voice, ch.voice_rate, allow_robot=allow_robot)
+    sp = synthesize(text, wav, ch.voice, ch.voice_rate, allow_robot=allow_robot, pitch=ch.voice_pitch)
     meta.write_text(
-        json.dumps({"text": text, "voice": ch.voice, "rate": ch.voice_rate, "duration": sp.duration, "engine": sp.engine,
-                    "words": [w.__dict__ for w in sp.words]}),
+        json.dumps({"text": text, "voice": ch.voice, "rate": ch.voice_rate, "pitch": ch.voice_pitch, "duration": sp.duration,
+                    "engine": sp.engine, "words": [w.__dict__ for w in sp.words]}),
         encoding="utf-8",
     )
     return sp
+
+
+def joined_speech(parts: list[dict], wav: Path, ch: Channel, allow_robot: bool = False,
+                  voices: list[str] | None = None) -> tuple[Speech, list[tuple[float, float]]]:
+    """Several pieces of speech with silences between them, as one take: [{"text", "before", "after"}].
+    (A quiz question: the question, seconds to think, the answer. A story: the narrator and the characters,
+    each piece in its own voice when `voices` gives one.) Returns the speech and where each piece is spoken."""
+    import numpy as np
+
+    from . import sfx
+
+    track, words, spans, t, engines = [], [], [], 0.0, set()
+    for k, part in enumerate(parts):
+        voice = (voices[k] if voices and k < len(voices) and voices[k] else ch.voice)
+        pch = ch if voice == ch.voice else _with_voice(ch, voice)
+        sp = _cached_speech(part["text"], wav.parent / f"{wav.stem}_p{k}.wav", pch, allow_robot=allow_robot)
+        engines.add(sp.engine)
+        before, after = float(part.get("before", 0.0)), float(part.get("after", 0.0))
+        audio = anim._read_audio(sp.path)
+        track += [np.zeros(int(before * sfx.SR)), audio, np.zeros(int(after * sfx.SR))]
+        start = t + before
+        words += [Word(w.text, round(w.start + start, 3), round(w.end + start, 3)) for w in sp.words]
+        spans.append((round(start, 3), round(start + len(audio) / sfx.SR, 3)))
+        t = start + len(audio) / sfx.SR + after
+    sfx.write_wav(np.concatenate(track) if track else np.zeros(1), wav)
+    engine = NATURAL if engines == {NATURAL} else sorted(engines - {NATURAL})[0] if engines - {NATURAL} else NATURAL
+    return Speech(wav, round(t, 3), words, engine), spans
+
+
+def _with_voice(ch: Channel, voice: str) -> Channel:
+    import copy
+
+    c = copy.copy(ch)
+    c.voice = voice
+    return c
 
 
 def _timeline(script, speeches, stock: StockLibrary, ch: Channel, project: Project, orient: str, style: Style, prefix: str = "") -> list[TimelineScene]:

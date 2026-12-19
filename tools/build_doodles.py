@@ -567,10 +567,92 @@ def build_countries(src):
         print(c["name"], c["w"], c["h"], len(c["rings"]), sum(len(r) // 2 for r in c["rings"]))
 
 
+# ------------------------------------------------------------------ quiz facts (geo.json.gz)
+# Common English names where Natural Earth's are long or formal
+GEO_NAMES = {"USA": "United States", "GBR": "United Kingdom", "COD": "DR Congo", "COG": "Republic of the Congo",
+             "CAF": "Central African Republic", "BIH": "Bosnia and Herzegovina", "DOM": "Dominican Republic",
+             "PRK": "North Korea", "KOR": "South Korea", "LAO": "Laos", "SWZ": "Eswatini", "CZE": "Czechia",
+             "MKD": "North Macedonia", "TLS": "East Timor", "CIV": "Ivory Coast", "CPV": "Cape Verde", "RUS": "Russia",
+             "VNM": "Vietnam", "SYR": "Syria", "IRN": "Iran", "BOL": "Bolivia", "VEN": "Venezuela", "TZA": "Tanzania",
+             "MDA": "Moldova", "BRN": "Brunei", "GMB": "Gambia", "BHS": "Bahamas", "FSM": "Micronesia",
+             "GNQ": "Equatorial Guinea", "SLB": "Solomon Islands", "MHL": "Marshall Islands", "STP": "Sao Tome and Principe",
+             "VCT": "Saint Vincent and the Grenadines", "KNA": "Saint Kitts and Nevis", "ATG": "Antigua and Barbuda",
+             "TTO": "Trinidad and Tobago", "PNG": "Papua New Guinea", "ARE": "United Arab Emirates", "SSD": "South Sudan",
+             "SDS": "South Sudan", "CHN": "China"}
+# Capitals Natural Earth leaves out or spells the local way (all undisputed)
+GEO_CAPITALS = {"NGA": "Abuja", "JPN": "Tokyo", "PHL": "Manila", "CZE": "Prague", "MNE": "Podgorica",
+                "DNK": "Copenhagen", "KAZ": "Astana", "MMR": "Naypyidaw", "MAR": "Rabat"}
+GEO_CITY_NAMES = {"Bur Said": "Port Said", "Banghazi": "Benghazi", "Ōsaka": "Osaka", "Mt. Hagen": "Mount Hagen",
+                  "København": "Copenhagen"}
+# Territories, not countries
+GEO_SKIP = {"ATA", "KOS", "SOL", "CYN", "HKG", "MAC", "CUW", "JEY", "ABW", "IMN", "GGY", "GRL", "SXM", "ALD"}
+# Shapes or capitals people argue about: never asked about (the map would upset viewers, or the answer is disputed)
+GEO_NO_SHAPE = {"IND", "PAK", "CHN", "NPL", "BTN", "ISR", "PSE", "MAR", "ESH", "RUS", "UKR", "GEO", "AZE", "ARM", "CYP",
+                "SRB", "SOM", "SDN", "SSD", "SDS", "TWN", "GUY", "VEN", "ARG"}
+GEO_NO_CAPITAL = {"ISR", "PSE", "BOL", "ZAF", "NLD", "MYS", "CIV", "TZA", "LKA", "BEN", "CHL", "SWZ", "TWN", "ESH",
+                  "BDI", "PLW", "GNQ"}
+
+
+def _geo_area(rings_lonlat):
+    """Area in km2 of a polygon given as [outer, hole...] rings of (lon, lat) (spherical approximation)."""
+    R = 6371.0088
+
+    def ring(r):
+        total = 0.0
+        for (x1, y1), (x2, y2) in zip(r, r[1:] + r[:1]):
+            total += math.radians(x2 - x1) * (2 + math.sin(math.radians(y1)) + math.sin(math.radians(y2)))
+        return abs(total * R * R / 2)
+
+    return ring(rings_lonlat[0]) - sum(ring(h) for h in rings_lonlat[1:])
+
+
+def build_geo(admin, places):
+    caps, alts, cities = {}, {}, {}
+    for f in places["features"]:
+        p = f["properties"]
+        a3, cla = p.get("adm0_a3"), p.get("featurecla", "")
+        if cla == "Admin-0 capital":
+            caps.setdefault(a3, []).append(p["name"])
+        elif cla == "Admin-0 capital alt":
+            alts.setdefault(a3, []).append(p["name"])
+        if cla in ("Admin-0 capital", "Admin-0 capital alt", "Admin-1 capital", "Populated place", "Admin-1 region capital"):
+            cities.setdefault(a3, []).append((p.get("pop_max") or 0, p["name"], cla))
+    out = []
+    for f in admin["features"]:
+        p, g = f["properties"], f["geometry"]
+        if not g or p["TYPE"] not in ("Sovereign country", "Country") or p["ADM0_A3"] in GEO_SKIP:
+            continue
+        a3 = p["ADM0_A3"]
+        polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
+        area = sum(_geo_area([[tuple(pt[:2]) for pt in ring] for ring in poly]) for poly in polys)
+        cap = caps.get(a3, [])
+        capital = cap[0] if len(cap) == 1 and not alts.get(a3) and a3 not in GEO_NO_CAPITAL else ""
+        capital = {"København": "Copenhagen"}.get(capital, capital)
+        capital = GEO_CAPITALS.get(a3, capital)
+        # a former capital (Lagos) is a good wrong answer; a second capital (La Paz) never is
+        skip = {capital} | (set() if a3 in GEO_CAPITALS else set(alts.get(a3, [])))
+        big = [GEO_CITY_NAMES.get(n, n) for _pop, n, cla in sorted(cities.get(a3, []), reverse=True)
+               if n not in skip and GEO_CITY_NAMES.get(n, n) not in skip][:4]
+        out.append({"a3": a3, "name": GEO_NAMES.get(a3, p["NAME_EN"] or p["NAME"]), "continent": p["CONTINENT"],
+                    "region": p["SUBREGION"], "pop": int(p["POP_EST"] or 0), "area": round(area),
+                    "rank": int(p["LABELRANK"] or 9), "capital": capital, "cities": big,
+                    "shape": a3 not in GEO_NO_SHAPE and area > 15000})
+    out.sort(key=lambda c: -c["pop"])
+    blob = json.dumps({"source": "Natural Earth 1:50m admin-0 countries and populated places (public domain), "
+                                 "naturalearthdata.com; areas computed by TubePilot", "countries": out},
+                      separators=(",", ":"), ensure_ascii=False)
+    (OUT / "geo.json.gz").write_bytes(gzip.compress(blob.encode(), 9))
+    print(len(out), (OUT / "geo.json.gz").stat().st_size)
+    for c in out:
+        print(c["a3"], c["name"], "|", c["continent"], "|", c["capital"], "|", ", ".join(c["cities"][:3]), "|", c["area"], c["rank"], c["shape"])
+
+
 if __name__ == "__main__":
     what, where = sys.argv[1], Path(sys.argv[2])
     if what == "people":
         ROOT = where
         build_people()
+    elif what == "geo":  # geo <ne_50m_admin_0_countries.geojson> <ne_50m_populated_places_simple.geojson>
+        build_geo(json.loads(where.read_text()), json.loads(Path(sys.argv[3]).read_text()))
     else:
         build_countries(json.loads(where.read_text()))

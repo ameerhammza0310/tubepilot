@@ -75,6 +75,16 @@ def countries() -> dict:
     return out
 
 
+@lru_cache(maxsize=1)
+def _by_code() -> dict:
+    return {c["a3"]: c for c in countries().values()}
+
+
+def by_code(a3: str) -> dict | None:
+    """A country by its three-letter code (CHL)."""
+    return _by_code().get((a3 or "").upper())
+
+
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9.\- ]", " ", (s or "").lower())).strip()
 

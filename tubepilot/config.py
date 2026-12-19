@@ -6,6 +6,7 @@ Channel profiles are YAML files in the `channels/` folder, one per channel/topic
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from dataclasses import dataclass, field, fields
@@ -192,7 +193,67 @@ def migrate_legacy_layout():
     return True
 
 
-LOOKS = ("footage", "motion", "whiteboard")
+LOOKS = ("footage", "motion", "whiteboard")  # what a normal channel's video can be made of
+CHANNEL_LOOKS = ("auto", *LOOKS)  # "auto": TubePilot picks the look that suits each topic
+KINDS = ("general", "quiz", "stories")  # normal channel | quiz channel | kids story channel
+QUIZ_TOPICS = ("math", "geography")
+
+# Narrator voices: free Microsoft voices (edge-tts), each with the speed and pitch that suit its job. A story
+# is read slowly and warmly, a quiz is hosted brightly, an explainer is clear and confident. "kinds" says which
+# channel type a voice is made for; the first voice of a type is that type's default.
+VOICE_PRESETS = (
+    {"id": "story-ava", "label": "Ava: warm storyteller (woman, US)", "voice": "en-US-AvaMultilingualNeural",
+     "rate": "-8%", "pitch": "+0Hz", "kinds": ["stories"]},
+    {"id": "story-sonia", "label": "Sonia: gentle storyteller (woman, UK)", "voice": "en-GB-SoniaNeural",
+     "rate": "-10%", "pitch": "+0Hz", "kinds": ["stories"]},
+    {"id": "story-emma", "label": "Emma: cheerful storyteller (woman, US)", "voice": "en-US-EmmaMultilingualNeural",
+     "rate": "-6%", "pitch": "+0Hz", "kinds": ["stories"]},
+    {"id": "story-ryan", "label": "Ryan: grandpa storyteller (man, UK)", "voice": "en-GB-RyanNeural",
+     "rate": "-12%", "pitch": "-3Hz", "kinds": ["stories"]},
+    {"id": "story-andrew", "label": "Andrew: calm storyteller (man, US)", "voice": "en-US-AndrewMultilingualNeural",
+     "rate": "-8%", "pitch": "+0Hz", "kinds": ["stories"]},
+    {"id": "quiz-guy", "label": "Guy: energetic quiz host (man, US)", "voice": "en-US-GuyNeural",
+     "rate": "+6%", "pitch": "+0Hz", "kinds": ["quiz"]},
+    {"id": "quiz-jenny", "label": "Jenny: friendly quiz host (woman, US)", "voice": "en-US-JennyNeural",
+     "rate": "+5%", "pitch": "+0Hz", "kinds": ["quiz"]},
+    {"id": "quiz-brian", "label": "Brian: relaxed quiz host (man, US)", "voice": "en-US-BrianMultilingualNeural",
+     "rate": "+6%", "pitch": "+0Hz", "kinds": ["quiz"]},
+    {"id": "quiz-libby", "label": "Libby: bright quiz host (woman, UK)", "voice": "en-GB-LibbyNeural",
+     "rate": "+4%", "pitch": "+0Hz", "kinds": ["quiz"]},
+    {"id": "explain-andrew", "label": "Andrew: confident explainer (man, US)", "voice": "en-US-AndrewMultilingualNeural",
+     "rate": "+5%", "pitch": "+0Hz", "kinds": ["general"]},
+    {"id": "explain-ava", "label": "Ava: clear explainer (woman, US)", "voice": "en-US-AvaMultilingualNeural",
+     "rate": "+3%", "pitch": "+0Hz", "kinds": ["general"]},
+    {"id": "explain-christopher", "label": "Christopher: calm, serious (man, US)", "voice": "en-US-ChristopherNeural",
+     "rate": "+2%", "pitch": "+0Hz", "kinds": ["general"]},
+    {"id": "explain-aria", "label": "Aria: upbeat explainer (woman, US)", "voice": "en-US-AriaNeural",
+     "rate": "+4%", "pitch": "+0Hz", "kinds": ["general"]},
+    {"id": "explain-thomas", "label": "Thomas: documentary (man, UK)", "voice": "en-GB-ThomasNeural",
+     "rate": "+0%", "pitch": "+0Hz", "kinds": ["general"]},
+    {"id": "explain-prabhat", "label": "Prabhat: Indian English (man)", "voice": "en-IN-PrabhatNeural",
+     "rate": "+2%", "pitch": "+0Hz", "kinds": ["general"]},
+    {"id": "explain-neerja", "label": "Neerja: Indian English (woman)", "voice": "en-IN-NeerjaNeural",
+     "rate": "+2%", "pitch": "+0Hz", "kinds": ["general"]},
+)
+
+
+def default_voice(kind: str) -> dict:
+    """The voice a new channel of this type starts with."""
+    return next(v for v in VOICE_PRESETS if kind in v["kinds"] or kind not in KINDS)
+
+
+def check_voice(voice: str, rate: str, pitch: str) -> tuple[str, str, str]:
+    """Clean a voice name, speed (+5%) and pitch (-2Hz); ValueError when one is not valid."""
+    voice, rate, pitch = (voice or "").strip(), (rate or "+0%").strip(), (pitch or "+0Hz").strip()
+    if not re.match(r"^[a-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z]{2,40}Neural$", voice):
+        raise ValueError("AI voice name must look like en-US-AvaMultilingualNeural")
+    if not re.match(r"^[+-]?\d{1,2}%$", rate):
+        raise ValueError("Voice speed must look like +5% or -8%")
+    if not re.match(r"^[+-]?\d{1,2}Hz$", pitch):
+        raise ValueError("Voice pitch must look like +0Hz or -3Hz")
+    rate = rate if rate[0] in "+-" else "+" + rate
+    pitch = pitch if pitch[0] in "+-" else "+" + pitch
+    return voice, rate, pitch
 
 
 @dataclass
@@ -201,6 +262,23 @@ class Channel:
 
     id: str = "default"
     name: str = "My Channel"
+    # What kind of channel this is:
+    #   general - any topic; each video in the look that suits it (stock footage, motion graphics or whiteboard)
+    #   quiz    - whiteboard quizzes (math, geography): question, countdown, the answer turns green, score yourself
+    #   stories - picture-book stories for kids: a new AI painting for every scene, read-along captions
+    kind: str = "general"
+    # Made for kids: every upload is marked "made for kids" (the law requires it for videos aimed at children;
+    # YouTube then turns off comments and personalised ads on them)
+    for_kids: bool = False
+    # "long": long videos (on post_days) + Shorts; "shorts": the channel posts only Shorts
+    format: str = "long"
+    # Shorts written separately every day, each on its own topic (on top of the Shorts made from long videos)
+    daily_shorts: int = 0
+    # Quiz channels: which quizzes to make
+    quiz_topics: list[str] = field(default_factory=lambda: ["math", "geography"])
+    # Story channels: the children's age and the look of the paintings (plain words)
+    story_age: str = "4-8"
+    story_style: str = ""
     niche: str = "General knowledge explained"
     audience: str = "Curious adults, English speaking"
     tone: str = "Clear, confident, curious. Short sentences. No hype, no clickbait lies."
@@ -216,12 +294,13 @@ class Channel:
     # AI voice (edge-tts voice name). List: `edge-tts --list-voices`
     voice: str = "en-US-AndrewMultilingualNeural"
     voice_rate: str = "+5%"
+    voice_pitch: str = "+0Hz"  # lower (-3Hz) sounds older and calmer, higher sounds brighter
     # Look
     accent_color: str = "#FFD400"
     style: str = "documentary"  # documentary | punchy  (see tubepilot/styles.py)
     # What the picture is made of: stock footage with motion graphics on top, a whole film of premium
     # motion graphics, or a hand-drawn whiteboard film (see tubepilot/animate/)
-    video_look: str = "footage"  # footage | motion | whiteboard
+    video_look: str = "auto"  # auto | footage | motion | whiteboard (normal channels)
     # Thumbnails: where the picture comes from (auto = AI picture when set up, else a video frame),
     # how they should look (plain words, e.g. "dark background, one glowing gold coin, red arrow"),
     # where the text goes (left | right | center | bottom | none) and the text colour
@@ -294,20 +373,38 @@ class Channel:
             raise ValueError(f"Shorts times must look like 09:00 (got {bad[0]})")
         self.short_times = sorted(set(times))[:8]
         self.post_days = [d for d in days_order() if d in {x.lower()[:3] for x in self.post_days}]
-        if not self.post_days:
+        if not self.post_days and self.format == "long":
             raise ValueError("Pick at least one day for the long video")
         if not 0 <= int(self.shorts_per_day) <= 8:
             raise ValueError("Shorts per day must be 0-8")
         self.shorts_per_day = int(self.shorts_per_day)
+        if not 0 <= int(self.shorts_per_video) <= 6:
+            raise ValueError("Shorts per video must be 0-6")
+        self.shorts_per_video = int(self.shorts_per_video)
+        self.shorts_per_day = min(8, self.posting_slots())
         if len(self.short_times) != self.shorts_per_day:
             self.short_times = spread_times(self.shorts_per_day)
         self.auto_days = list(self.post_days)  # autopilot makes a video for every posting day
         if self.sfx_amount not in ("normal", "light", "off"):
             self.sfx_amount = "normal"
-        if self.video_look not in LOOKS:
-            self.video_look = "footage"
+        if self.video_look not in CHANNEL_LOOKS:
+            self.video_look = "auto"
+        if self.kind not in KINDS:
+            raise ValueError("Channel type must be general, quiz or stories")
+        if self.format not in ("long", "shorts"):
+            raise ValueError("Channel format must be long (long videos + Shorts) or shorts (Shorts only)")
+        self.for_kids = bool(self.for_kids)
+        if not 0 <= int(self.daily_shorts) <= 8:
+            raise ValueError("Separate Shorts per day must be 0-8")
+        self.daily_shorts = int(self.daily_shorts)
+        if self.format == "shorts" and self.daily_shorts < 1:
+            raise ValueError("A Shorts-only channel needs at least 1 Short a day")
+        self.quiz_topics = [t for t in QUIZ_TOPICS if t in {str(x).lower() for x in self.quiz_topics}] or list(QUIZ_TOPICS)
+        self.story_age = (self.story_age or "4-8").strip()[:20]
+        self.story_style = (self.story_style or "").strip()[:400]
         if self.voice_mode not in ("ai", "human"):
             raise ValueError("voice_mode must be ai or human")
+        self.voice, self.voice_rate, self.voice_pitch = check_voice(self.voice, self.voice_rate, self.voice_pitch)
         if not 1 <= float(self.target_minutes) <= 30:
             raise ValueError("Video length must be 1-30 minutes")
         if not 0 <= int(self.shorts_per_video) <= 6:
@@ -333,6 +430,22 @@ class Channel:
                                          {"position": self.thumb_layout, "text_color": self.thumb_text_color,
                                           "accent_color": self.accent_color})
         self.thumb_layout, self.thumb_text_color = self.thumb_look["position"], self.thumb_look["text_color"]
+
+    def posting_slots(self) -> int:
+        """Shorts that go up each day: the separate daily Shorts, plus the Shorts made from long videos
+        (spread over the week)."""
+        if self.format == "shorts":
+            return self.daily_shorts
+        from_long = math.ceil(len(self.post_days) * self.shorts_per_video / 7)
+        return self.daily_shorts + from_long
+
+    @property
+    def makes_long(self) -> bool:
+        return self.format == "long"
+
+    def fixed_look(self) -> str | None:
+        """The one look a quiz or story channel always uses (None: a normal channel chooses)."""
+        return {"quiz": "quiz", "stories": "storybook"}.get(self.kind)
 
     def to_dict(self) -> dict:
         return {f.name: getattr(self, f.name) for f in fields(self)}

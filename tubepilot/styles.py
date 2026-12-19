@@ -31,6 +31,7 @@ class Style:
     music_duck: bool
     caption_box: bool = False  # a soft dark box behind each caption line (readable on any background)
     caption_karaoke: bool = False  # the whole line shows at once and the word being spoken turns yellow
+    pops: bool = True  # numbers and key words pop up on screen when they are said
 
 
 STYLES = {
@@ -67,6 +68,28 @@ STYLES = {
         chapter_cards=False,
         sfx_volume=0.45,
         music_duck=True,
+    ),
+    # picture-book stories for kids: one painting per scene with a slow, gentle camera, soft fades,
+    # read-along captions (the word being read turns yellow), nothing popping up
+    "storybook": Style(
+        name="storybook",
+        shot_seconds=60.0,
+        zoom=0.06,
+        jump_zoom=0.0,
+        grade="eq=saturation=1.06:gamma=1.02",
+        vignette=False,
+        captions="lower",
+        caption_words=7,
+        caption_scale=0.052,
+        caption_font="Poppins SemiBold",
+        caption_upper=False,
+        flash_cuts=False,
+        chapter_cards=False,
+        sfx_volume=0.2,
+        music_duck=True,
+        caption_box=True,
+        caption_karaoke=True,
+        pops=False,
     ),
 }
 

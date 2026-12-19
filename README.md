@@ -7,7 +7,8 @@ A free YouTube automation engine. Give it a topic and it makes a finished video:
 Everything it uses is free: Gemini/Groq free AI tiers, edge-tts voices, Pexels/Pixabay footage, FFmpeg.
 It does not need Claude to run.
 
-> Status: **Phases 1, 2, 4 and 5 done** (engine, dashboard, publishing, accounts + autopilot + server).
+> Status: **TubePilot 3.0**: channel types (normal, quiz, kids stories), Auto look, Shorts-only channels,
+> daily Shorts, made-for-kids uploads, voices per channel type, thumbnail testing, new design.
 > Next: competitor research. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
@@ -291,7 +292,38 @@ If a run stops halfway, continue it: `python -m tubepilot make --resume data/acc
 ## Channels (any topic)
 
 Create channels in the dashboard (**Channels → New channel**). The files in `channels/` are starters
-copied into each new account; `money-explained.yaml` is the first one.
+copied into each new account; `money-explained.yaml` is the first one. TubePilot 3.0 runs several channels
+side by side (for example a normal channel, a quiz channel and a kids story channel).
+
+### Channel types (TubePilot 3.0)
+
+| Type | What it makes | Look |
+|---|---|---|
+| **Normal channel** | any topic, from AI ideas | **Auto** (default): for each video TubePilot reads the script and picks stock footage (things a camera can film), premium motion graphics (numbers and data) or whiteboard (how and why something works), with some variety. You can still pick a look per video. |
+| **Quiz channel** | math and geography quizzes, easy to hard; viewers score themselves | whiteboard quiz: the question and options are drawn and read, then a pause, then the countdown, then the right answer turns green with one line of explanation. Every answer is worked out (math) or taken from map data (Natural Earth), never guessed; AI-written extra questions are checked by a second AI pass. |
+| **Kids stories** | gentle picture-book stories with a lesson, with recurring characters | storybook: a new AI painting for each scene, read by one storyteller (characters do not talk in their own voices), read-along captions |
+
+Settings per channel:
+
+- **What the channel posts**: long videos + Shorts, or **Shorts only**.
+- **Made for kids**: every upload is marked "made for kids" on YouTube (YouTube then turns off comments,
+  the notification bell and personalised ads for those videos).
+- **Long video days** (for example 3 a week) and **Shorts per long video** (cut from it, ending on a "watch
+  the full video" card with its thumbnail).
+- **Separate Shorts every day**: extra Shorts each written on their own topic (any channel type). Quiz Shorts
+  are quick-fire rounds (3-second countdowns), never clips. Shorts-only channels make only these.
+- **Narrator voice**: free Microsoft voices with the speed and pitch that suit the channel type
+  (storytellers read slowly and warmly, quiz hosts are bright, explainers are clear). Press **Listen** to
+  hear a sample before choosing, or type any other voice name.
+
+### Thumbnail testing (every channel)
+
+Each long video gets a few clearly different thumbnails: the same picture with the words in another place
+or colour, and another picture. The words never cover more than about 40% of the image, and a quiz
+thumbnail always shows a real question from the video, not yet answered, with a short tagline. After the
+video is posted, TubePilot shows each version on YouTube in turn, one day at a time (A B C, then C B A),
+reads the click-through rate from YouTube Analytics (views per day when that is not available), keeps the
+winner and remembers what this channel's audience clicks for the next videos.
 
 ## Music
 
@@ -320,7 +352,14 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 | `tubepilot/render.py` | the editor (FFmpeg) |
 | `tubepilot/thumbnail.py` | thumbnail designer (layouts, versions) |
 | `tubepilot/imagegen.py` | AI pictures (Gemini, Cloudflare Workers AI, Pollinations) |
-| `tubepilot/pipeline.py` | runs all steps, saves progress, resumable |
+| `tubepilot/pipeline.py` | runs all steps, saves progress, resumable; sends quiz, story and Short-only videos to their makers |
+| `tubepilot/looks.py` | the Auto look: picks footage, motion or whiteboard from the script |
+| `tubepilot/quiz.py` | quiz questions with worked-out answers (math) and map data (geography), titles, narration |
+| `tubepilot/quizvideo.py` | makes quiz videos and quick-fire quiz Shorts (whiteboard) |
+| `tubepilot/stories.py` | kids stories: series bible, story writing, AI paintings, storybook video and Shorts |
+| `tubepilot/shortvideo.py` | a Short made on its own (daily Shorts and Shorts-only channels) |
+| `tubepilot/thumbtest.py` | thumbnail testing on YouTube and what each channel's audience clicks |
+| `tubepilot/animate/quizboard.py` | the quiz board: question, options, countdown, answer reveal |
 | `tubepilot/server.py` | the dashboard's web server, login and API |
 | `tubepilot/worker.py` | background renderer (one video at a time) and autopilot scheduler |
 | `tubepilot/store.py` | channels, projects and ideas on disk, per account |
@@ -336,6 +375,9 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 Videos are kept on the server only as long as they are needed. TubePilot cleans up by itself, once an hour:
 edit pieces are deleted right after each edit; a video's big files (video, preview, Shorts) are deleted a
 set number of days after the video **and all its Shorts** are posted (Settings → Storage: 1, 3, 7, 14 or
-30 days, or never; default 7). Rejected videos go the same way. The title, script, thumbnail, YouTube
-links and stats stay, so analytics and learning keep working. The stock footage cache is kept under 8 GB.
-When free space drops under 8 GB, posted videos are cleaned at once; under 3 GB autopilot pauses.
+30 days, or never; default 7). Rejected videos go the same way, and so do autopilot videos nobody
+reviewed for 30 days. Shorts made on their own are cleaned once they are posted. The title, script,
+thumbnail, YouTube links and stats stay, so analytics and learning keep working. The stock footage cache is
+kept under 8 GB. When free space drops under 12 GB, posted videos are cleaned at once; under 6 GB autopilot
+pauses. Settings → Storage shows how much each channel's plan keeps on disk at a time (three busy channels
+need roughly 25-30 GB in all, including the system).

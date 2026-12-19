@@ -139,3 +139,52 @@ def fit(scenes: list, speeches: list, limit: float, pause: float) -> list[int]:
     while len(keep) > 2 and sum(speeches[i].duration + pause for i in keep) > limit:
         keep.pop(len(keep) // 2)
     return keep
+
+
+# ------------------------------------------------------------------ Shorts made on their own (not from a long video)
+SOLO_PROMPT = """Write a YouTube Short (vertical video, 25-50 seconds) for this channel.
+
+CHANNEL: {niche}
+AUDIENCE: {audience}
+TONE: {tone}
+LANGUAGE: {language}
+TOPIC: {topic}
+{rules}{lessons}
+Write ONE Short of {min_w}-{max_w} words that stands completely on its own:
+1. Hook: the first sentence (max 12 words) is a surprising fact, a sharp question or a tension. No "hi", no intro.
+2. Context: 1-2 sentences saying what this is about and why it matters to the viewer.
+3. The core: one clear idea with one concrete, true fact, number or example. Never invent numbers; if you are
+   not sure of a figure, say it without the number.
+4. The payoff: the last sentence lands the idea (a twist, a takeaway or a question that makes them think).
+   No "subscribe", "like", "comment", "link" or "follow".
+Short spoken sentences, "you" language.
+
+Split it into 3-6 scenes of 1-2 sentences. For each scene give 1-2 "visuals": literal stock-footage search phrases
+(2-4 words, things a camera can film) and up to 2 "emphasis" words copied from its narration.
+Also give "title" (under 60 characters, may end with one #hashtag), "hook" (2-5 words of on-screen text for the
+first seconds), "description" (1-2 sentences) and "tags" (5-8 search phrases).
+
+Reply with JSON only: {{"title": "", "hook": "", "description": "", "tags": [""], "scenes": [{{"narration": "", "visuals": [""], "emphasis": [""]}}]}}"""
+
+
+def write_solo(llm, topic: str, ch, lessons: list[str] | None = None) -> tuple[ShortScript, dict] | None:
+    """A Short on its own topic: (script, {"description", "tags"}), or None without AI."""
+    if llm is None or getattr(llm, "name", "") == "offline":
+        return None
+    rules = ("RULES:\n" + "\n".join(f"- {r}" for r in ch.rules + ch.guidelines) + "\n") if (ch.rules or ch.guidelines) else ""
+    learned = ("WHAT WORKED BEFORE:\n" + "\n".join(f"- {x}" for x in lessons[:6]) + "\n") if lessons else ""
+    prompt = SOLO_PROMPT.format(niche=ch.niche, audience=ch.audience, tone=ch.tone, language=ch.language, topic=topic,
+                                rules=rules, lessons=learned, min_w=MIN_WORDS, max_w=MAX_WORDS)
+    pick = ShortPick(topic[:60], 0, 0, "")
+    base = VideoScript(topic, topic, "", "", [], [Scene(narration=topic, visuals=[topic[:40]])])
+    for attempt in range(2):
+        try:
+            data = llm.complete_json(prompt, temperature=0.85)
+            out = _parse(data, base, pick)
+            if out:
+                meta = {"description": re.sub(r"\s+", " ", str(data.get("description", ""))).strip()[:400],
+                        "tags": [str(t)[:40] for t in (data.get("tags") or []) if str(t).strip()][:10]}
+                return out, meta
+        except Exception as e:  # noqa: BLE001
+            log.warning("Short script attempt %d failed: %s", attempt + 1, e)
+    return None

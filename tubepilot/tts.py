@@ -44,14 +44,15 @@ NATURAL = "edge-tts"
 RETRY_WAITS = (0, 3, 8, 20, 45)  # seconds before each attempt
 
 
-def synthesize(text: str, out_wav: Path, voice: str, rate: str = "+0%", allow_robot: bool = False) -> Speech:
+def synthesize(text: str, out_wav: Path, voice: str, rate: str = "+0%", allow_robot: bool = False,
+               pitch: str = "+0Hz", tries: int | None = None) -> Speech:
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     last = None
-    for wait in (RETRY_WAITS[:2] if allow_robot else RETRY_WAITS):
+    for wait in (RETRY_WAITS[:2] if allow_robot else RETRY_WAITS)[:tries]:
         if wait:
             time.sleep(wait)
         try:
-            return _edge(text, out_wav, voice, rate)
+            return _edge(text, out_wav, voice, rate, pitch)
         except Exception as e:  # noqa: BLE001
             last = e
             log.warning("edge-tts failed (%s); retrying", e)
@@ -68,7 +69,7 @@ def _normalize(src: Path, dst: Path):
     run(["-i", src, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", dst])
 
 
-def _edge(text: str, out_wav: Path, voice: str, rate: str) -> Speech:
+def _edge(text: str, out_wav: Path, voice: str, rate: str, pitch: str = "+0Hz") -> Speech:
     import edge_tts
 
     mp3 = out_wav.with_suffix(".mp3")
@@ -76,9 +77,9 @@ def _edge(text: str, out_wav: Path, voice: str, rate: str) -> Speech:
 
     async def go():
         try:
-            com = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+            com = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
         except TypeError:  # older edge-tts without the boundary option
-            com = edge_tts.Communicate(text, voice, rate=rate)
+            com = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
         with open(mp3, "wb") as f:
             async for chunk in com.stream():
                 if chunk["type"] == "audio":

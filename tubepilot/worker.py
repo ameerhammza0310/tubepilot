@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import analytics, autopost, housekeeping, learn, publish, store
+from . import analytics, autopost, housekeeping, learn, publish, store, thumbtest
 from .config import Settings, list_accounts
 from .pipeline import Project, new_project, run_project
 from .tts import VoiceUnavailable
@@ -99,7 +99,7 @@ class Worker:
                     housekeeping.tick(busy=self.current)
                 except Exception:  # noqa: BLE001
                     log.exception("Housekeeping failed")
-                for job in (analytics.refresh_all, learn.learn_all):
+                for job in (analytics.refresh_all, learn.learn_all, thumbtest.tick):
                     try:
                         job()
                     except Exception:  # noqa: BLE001
@@ -188,41 +188,115 @@ def autopilot_tick(now: datetime | None = None) -> list[str]:
         today, day = local.strftime("%Y-%m-%d"), DAYS[local.weekday()]
         state = store.read_autopilot(aid)
         for ch in store.list_channels(aid):
-            if not ch.autopilot or day not in ch.auto_days or local.strftime("%H:%M") < ch.auto_time:
+            if not ch.autopilot or local.strftime("%H:%M") < ch.auto_time:
                 continue
-            if state.get(ch.id, {}).get("last_date") == today:
-                continue
-            entry = {"last_date": today, "at": local.isoformat(timespec="minutes")}
-            if housekeeping.free_gb() < housekeeping.STOP_FREE_GB:
-                housekeeping.run()  # free what can be freed first
-                if housekeeping.free_gb() < housekeeping.STOP_FREE_GB:
-                    entry["note"] = (f"Skipped: the server has less than {housekeeping.STOP_FREE_GB} GB free. "
-                                     "Delete old videos or shorten Settings -> Storage.")
-                    state[ch.id] = entry
-                    store.write_autopilot(aid, state)
-                    continue
-            if ch.auto_publish and autopost.backlog_days(aid, ch, settings) >= autopost.BACKLOG_DAYS:
-                entry["note"] = f"Skipped: {autopost.BACKLOG_DAYS} days of videos are already waiting to be posted."
-                state[ch.id] = entry
-                store.write_autopilot(aid, state)
-                continue
-            try:
-                idea = _best_idea(aid, ch, settings)
-                if not idea:
-                    entry["note"] = "No ideas available (add a Gemini key or some ideas)."
-                else:
-                    p = new_project(settings, ch, idea["topic"] + (f". Angle: {idea['angle']}" if idea.get("angle") else ""))
-                    p.data["autopilot"] = True
-                    store.update_idea(aid, ch.id, idea["id"], status="used", project=p.data["id"])
-                    enqueue(p.dir)
-                    entry["project"] = p.data["id"]
-                    started.append(f"{aid}/{ch.id}/{p.data['id']}")
-                    log.info("Autopilot started %s for %s/%s", p.data["id"], aid, ch.id)
-            except Exception as e:  # noqa: BLE001
-                entry["note"] = f"Failed: {e}"[:300]
-                log.exception("Autopilot failed for %s/%s", aid, ch.id)
+            # the long video first (its Shorts follow it), then the Shorts made on their own
+            if ch.makes_long and day in ch.auto_days and state.get(ch.id, {}).get("last_date") != today:
+                started += _long_video(aid, ch, settings, state, today, local)
+            if ch.daily_shorts and state.get(ch.id, {}).get("shorts_date") != today:
+                started += _daily_shorts(aid, ch, settings, state, today, local)
+    return started
+
+
+def _long_video(aid: str, ch, settings: Settings, state: dict, today: str, local) -> list[str]:
+    entry = {**state.get(ch.id, {}), "last_date": today, "at": local.isoformat(timespec="minutes")}
+    entry.pop("note", None)
+    entry.pop("project", None)
+    started = []
+    if housekeeping.free_gb() < housekeeping.STOP_FREE_GB:
+        housekeeping.run()  # free what can be freed first
+        if housekeeping.free_gb() < housekeeping.STOP_FREE_GB:
+            entry["note"] = (f"Skipped: the server has less than {housekeeping.STOP_FREE_GB} GB free. "
+                             "Delete old videos or shorten Settings -> Storage.")
             state[ch.id] = entry
             store.write_autopilot(aid, state)
+            return started
+    if ch.auto_publish and autopost.backlog_days(aid, ch, settings) >= autopost.BACKLOG_DAYS:
+        entry["note"] = f"Skipped: {autopost.BACKLOG_DAYS} days of videos are already waiting to be posted."
+        state[ch.id] = entry
+        store.write_autopilot(aid, state)
+        return started
+    try:
+        p = _new_auto_project(aid, ch, settings, "long")
+        if not p:
+            entry["note"] = "No ideas available (add a Gemini key or some ideas)."
+        else:
+            enqueue(p.dir)
+            entry["project"] = p.data["id"]
+            started.append(f"{aid}/{ch.id}/{p.data['id']}")
+            log.info("Autopilot started %s for %s/%s", p.data["id"], aid, ch.id)
+    except Exception as e:  # noqa: BLE001
+        entry["note"] = f"Failed: {e}"[:300]
+        log.exception("Autopilot failed for %s/%s", aid, ch.id)
+    state[ch.id] = entry
+    store.write_autopilot(aid, state)
+    return started
+
+
+def _new_auto_project(aid: str, ch, settings: Settings, fmt: str):
+    """A new autopilot project for the channel (None when there is nothing to make it about)."""
+    if ch.kind == "quiz":
+        import random
+
+        from . import quiz
+
+        recent = quiz.recent_quizzes(store.list_projects(aid, ch.id))
+        topic, theme = quiz.next_theme(ch.quiz_topics, recent, random.Random())
+        p = new_project(settings, ch, dict(quiz.THEMES[topic])[theme], fmt=fmt)
+        p.data.update(quiz_topic=topic, quiz_theme=theme, autopilot=True)
+        p.save()
+        return p
+    if ch.kind == "stories":
+        from . import stories
+
+        topic = stories.next_topic(aid, ch, settings, short=fmt == "short")
+        if not topic:
+            return None
+        p = new_project(settings, ch, topic, fmt=fmt)
+        p.data["autopilot"] = True
+        p.save()
+        return p
+    idea = _best_idea(aid, ch, settings)
+    if not idea:
+        return None
+    p = new_project(settings, ch, idea["topic"] + (f". Angle: {idea['angle']}" if idea.get("angle") else ""), fmt=fmt)
+    p.data["autopilot"] = True
+    p.save()
+    store.update_idea(aid, ch.id, idea["id"], status="used", project=p.data["id"])
+    return p
+
+
+def _daily_shorts(aid: str, ch, settings: Settings, state: dict, today: str, local) -> list[str]:
+    """The channel's Shorts made on their own today (each about something new), unless enough are waiting."""
+    entry = state.setdefault(ch.id, {})
+    entry["shorts_date"] = today
+    started = []
+    if housekeeping.free_gb() < housekeeping.STOP_FREE_GB:
+        entry["shorts_note"] = f"Skipped: the server has less than {housekeeping.STOP_FREE_GB} GB free."
+        store.write_autopilot(aid, state)
+        return started
+    if ch.auto_publish and autopost.short_backlog(aid, ch) >= autopost.BACKLOG_DAYS:
+        entry["shorts_note"] = f"Skipped: {autopost.BACKLOG_DAYS} days of Shorts are already waiting to be posted."
+        store.write_autopilot(aid, state)
+        return started
+    entry.pop("shorts_note", None)
+    for _ in range(ch.daily_shorts):
+        try:
+            p = _new_auto_project(aid, ch, settings, "short")
+        except Exception as e:  # noqa: BLE001
+            entry["shorts_note"] = f"Failed: {e}"[:300]
+            log.exception("Daily Short failed for %s/%s", aid, ch.id)
+            break
+        if not p:
+            entry["shorts_note"] = "No ideas available for the Shorts (add a Gemini key or some ideas)."
+            break
+        p.data["make_shorts"] = False
+        p.save()
+        enqueue(p.dir, False)
+        started.append(f"{aid}/{ch.id}/{p.data['id']}")
+    entry["shorts"] = len(started)
+    store.write_autopilot(aid, state)
+    log.info("Autopilot started %d daily Shorts for %s/%s", len(started), aid, ch.id)
     return started
 
 

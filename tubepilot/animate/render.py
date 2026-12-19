@@ -169,7 +169,9 @@ def effects_track(events, duration: float, out: Path, volume: float, amount: str
                 sfx.place(track, sfx.marker_fill(ev[2], rng), t, marker)
         # a page turn is a soft whoosh, but it has to win its place like any other sound
         designed = [(ev[0] - 0.3, "whoosh_soft", 0.45, 3, "onset") if ev[1] == "pan" else ev for ev in events]
-        kept = direct_sounds([ev for ev in designed if ev[1] in sfx.SOUNDS], amount)
+        # a quiz's countdown ticks and answer ding belong to the format: always played
+        always = [ev for ev in designed if len(ev) > 4 and ev[4] == "always" and ev[1] in sfx.SOUNDS]
+        kept = direct_sounds([ev for ev in designed if ev[1] in sfx.SOUNDS and ev not in always], amount) + always
         for ev in kept:
             t, name = ev[0], ev[1]
             gain = (ev[2] if len(ev) > 2 else 1.0) * float(rng.uniform(0.88, 1.08))

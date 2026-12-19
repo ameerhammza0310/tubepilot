@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from . import doodles, icons, svgpath
+from . import doodles, icons, quizboard, svgpath
 from .icons import ASSETS
 from .timeline import FPS, Clock, Shot, frame
 
@@ -41,7 +41,38 @@ def ease(p: float) -> float:  # GSAP sine.inOut
 
 @lru_cache(maxsize=1)
 def font() -> dict:
-    return json.loads(gzip.decompress((ASSETS / "pen-font.json.gz").read_bytes()))
+    f = json.loads(gzip.decompress((ASSETS / "pen-font.json.gz").read_bytes()))
+    _math_glyphs(f["glyphs"])
+    return f
+
+
+def _math_glyphs(g: dict):
+    """Pen strokes for the maths signs quizzes need (drawn for TubePilot, in the font's units)."""
+    g.setdefault("\u00d7", {"adv": 446, "stem": 57, "strokes": ["M 150 -345 C 230 -265 320 -175 405 -95",
+                                                                "M 405 -345 C 320 -262 235 -178 150 -95"]})
+    g.setdefault("\u00f7", {"adv": 446, "stem": 57, "strokes": ["M 130 -212 C 230 -215 340 -216 440 -214",
+                                                                "M 283 -338 C 286 -332 289 -326 291 -320",
+                                                                "M 283 -104 C 286 -98 289 -92 291 -86"]})
+    g.setdefault("\u221a", {"adv": 470, "stem": 57, "strokes": ["M 40 -250 L 105 -282 L 190 -35 L 305 -610 L 470 -612"]})
+    if "\u00b2" not in g and "2" in g:
+        two = g["2"]
+        g["\u00b2"] = {"adv": round(two["adv"] * 0.6), "stem": round(two.get("stem", 60) * 0.7),
+                       "strokes": [_scale_pairs(sd, 0.55, 0, -330) for sd in two["strokes"]]}
+
+
+def _scale_pairs(d: str, k: float, dx: float, dy: float) -> str:
+    """Scale every x y pair of an absolute path (M/L/C/Q only, as the pen font uses)."""
+    toks = re.findall(r"[A-Za-z]|-?\d+(?:\.\d+)?", d)
+    out, nums = [], []
+    for tok in toks:
+        if tok.isalpha():
+            out.append(tok)
+            continue
+        nums.append(float(tok))
+        if len(nums) == 2:
+            out.append(f"{nums[0] * k + dx:.1f} {nums[1] * k + dy:.1f}")
+            nums = []
+    return " ".join(out)
 
 
 @dataclass
@@ -395,7 +426,7 @@ class Board:
 
 
 _PLAIN = str.maketrans({"\u201c": '"', "\u201d": '"', "\u2018": "'", "\u2019": "'", "\u2014": "-", "\u2013": "-",
-                        "\u2026": "...", "\u00a0": " ", "\u2212": "-", "\u00d7": "x"})
+                        "\u2026": "...", "\u00a0": " ", "\u2212": "-"})
 
 
 def plain(text: str) -> str:
@@ -955,7 +986,8 @@ def sheets(shots: list[Shot], portrait: bool, chapter_starts: list[float]) -> li
     cap = CAP[portrait]
     segs: list[list[Shot]] = []
     for sh in shots:
-        if not segs or _is_heading(sh, chapter_starts):
+        solo = sh.shape in quizboard.SOLO
+        if not segs or _is_heading(sh, chapter_starts) or solo or segs[-1][-1].shape in quizboard.SOLO:
             segs.append([])
         segs[-1].append(sh)
     out = []
@@ -973,6 +1005,8 @@ def sheets(shots: list[Shot], portrait: bool, chapter_starts: list[float]) -> li
 
 def _area(W: int, H: int, captions: bool) -> tuple:
     """The part of the frame drawings may use."""
+    if H > W and not captions:  # a Short without captions (a quiz): clear of the app's buttons at the bottom
+        return (W * 0.06, H * 0.05, W * 0.94, H * 0.8)
     if H > W:  # Shorts: the drawings stay above the captions
         return (W * 0.05, H * 0.04, W * 0.95, H * 0.62)
     if captions:  # a long video with captions: a strip at the bottom stays free for them
@@ -1113,6 +1147,7 @@ html, body { margin: 0; background: %(paper)s; }
 .page { position: absolute; left: 0; top: 0; width: %(w)dpx; height: %(h)dpx; }
 .page svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .st { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.sd { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .er { fill: none; stroke: #000; stroke-linecap: round; stroke-linejoin: round; }
 #pen { position: absolute; left: 0; top: 0; width: %(pen)dpx; height: %(pen)dpx; will-change: transform; z-index: 10; }
 #pen img, #eraser img { width: 100%%; height: 100%%; display: block; }
@@ -1143,6 +1178,24 @@ for (const w of SPEC.wipes) {
   for (const [t, d, x, y] of w.keys.slice(1)) tl.to(eraser, { x: x - w.ew / 2, y: y - w.eh / 2, duration: d, ease: "none" }, t);
   tl.set(eraser, { opacity: 0 }, w.t + w.d);
 }
+for (const [sel, t, d, o] of SPEC.fades || []) {
+  const els = document.querySelectorAll(sel); if (els.length) tl.to(els, { opacity: o, duration: d, ease: "power1.out" }, t);
+}
+for (const [id, t] of SPEC.pops || []) {
+  const el = byId(id); if (!el) continue;
+  tl.fromTo(el, { opacity: 0, scale: 0.9, transformOrigin: "50% 50%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(2.2)", immediateRender: false }, t);
+}
+for (const [id, a, z] of SPEC.flashes || []) {
+  const el = byId(id); if (!el) continue;
+  tl.set(el, { opacity: 1 }, a); tl.set(el, { opacity: 0 }, z);
+}
+for (const m of SPEC.timers || []) {
+  const g = byId(m.id), arc = byId(m.arc); if (!g || !arc) continue;
+  tl.fromTo(g, { opacity: 0, scale: 0.6, transformOrigin: "50% 50%" }, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)", immediateRender: false }, m.show);
+  tl.fromTo(arc, { strokeDashoffset: 0 }, { strokeDashoffset: m.len, duration: m.d, ease: "none", immediateRender: false }, m.t);
+  tl.set(arc, { attr: { stroke: "#d22f2f" } }, m.red);
+  tl.to(g, { opacity: 0, duration: 0.35, ease: "power1.in" }, m.hide);
+}
 const pen = byId("pen"), track = SPEC.pen, nib = SPEC.nib;
 function placePen(t) {
   const f = Math.max(0, Math.min(track.length / 2 - 1, Math.round(t * SPEC.fps)));
@@ -1168,8 +1221,20 @@ def build(clock: Clock, size: tuple[int, int], accent: str, seed: int = 0, capti
     gap = (W if not portrait else H) * 0.05
     boards = sheets(clock.shots, portrait, [c[0] for c in clock.chapters])
     pages: list[Page] = []
+    extras = {"fades": [], "flashes": [], "timers": [], "sounds": [], "pops": []}
     for bi, sheet in enumerate(boards):
         cells_box = area
+        if sheet.cells and sheet.cells[0].shape in quizboard.SOLO:
+            sh = sheet.cells[0]
+            page = Page(sh, ax0, ay0, board=bi)
+            if sh.shape == "quiz":
+                got = quizboard.layout_question(b, page, area, portrait, accent)
+            else:
+                got = quizboard.layout_card(b, page, area, portrait)
+            for k_, v in got.items():
+                extras[k_] += v
+            pages.append(page)
+            continue
         if sheet.head:
             band_h = (ay1 - ay0) * (0.15 if not portrait else 0.14)
             page = Page(sheet.head, ax0, ay0, board=bi)
@@ -1189,6 +1254,8 @@ def build(clock: Clock, size: tuple[int, int], accent: str, seed: int = 0, capti
     for bi in range(len(boards) - 1):
         nxt = boards[bi + 1]
         kinds = ["rows", "columns"] if nxt.head else ["rows", "columns", "fade"]
+        if portrait and nxt.cells and nxt.cells[0].shape in quizboard.SOLO:
+            kinds = ["fade"]  # a quick round moves on quickly
         kinds = [k for k in kinds if k != last_kind] or kinds
         kind = rng.choice(kinds)
         last_kind = kind
@@ -1244,13 +1311,15 @@ def build(clock: Clock, size: tuple[int, int], accent: str, seed: int = 0, capti
         "strokes": [[s.id, s.t, s.dur] for s in strokes],
         "fills": [[f["id"], f["t"], f["dur"], round(f.get("rw", f["w"]), 1)] for f in fills],
         "wipes": wipes, "pen": flat, "nib": round(nib, 2), "fps": FPS, "duration": clock.duration,
+        "fades": extras["fades"], "flashes": extras["flashes"], "timers": extras["timers"], "pops": extras["pops"],
     }
+    events = [(t, name, gain, 9, "always") for t, name, gain in extras["sounds"]]
     css = CSS % {"w": W, "h": H, "paper": PAPER, "pen": pen_size}
     body = (f'<div class="clip board" data-start="0" data-duration="{clock.duration:.3f}"></div>'
             f'{"".join(html_pages)}<div id="pen"><img src="assets/marker.svg" alt=""></div>'
             f'<div id="eraser"><img src="assets/eraser.svg" alt=""></div>'
             f'<div class="clip vignette" data-start="0" data-duration="{clock.duration:.3f}"></div>')
-    return css, body, RUNTIME, spec, [], ["marker.svg", "eraser.svg"]
+    return css, body, RUNTIME, spec, events, ["marker.svg", "eraser.svg"]
 
 
 def escape(s: str) -> str:
