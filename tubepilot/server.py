@@ -131,6 +131,10 @@ async def security_headers(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "same-origin"
+    if request.url.path.startswith("/assets/") and "cache-control" not in resp.headers:
+        # the browser asks every time whether its copy is still current (a tiny request when it is), so an
+        # update shows at the next refresh instead of hours later
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -1420,8 +1424,27 @@ def service_worker():
     return Response(_SW, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
+_page: dict = {}
+
+
+def _index_html() -> str:
+    """The page, with the app's script and style addressed by version, so a browser never keeps an old copy
+    of them after an update."""
+    files = [WEB / "index.html", WEB / "assets" / "app.js", WEB / "assets" / "app.css"]
+    key = tuple((f.stat().st_mtime_ns, f.stat().st_size) for f in files)
+    if _page.get("key") != key:
+        import hashlib
+
+        tag = hashlib.sha1(repr(key).encode()).hexdigest()[:10]
+        html = files[0].read_text(encoding="utf-8")
+        for name in ("app.js", "app.css"):
+            html = html.replace(f'/assets/{name}"', f'/assets/{name}?v={tag}"')
+        _page.update(key=key, html=html)
+    return _page["html"]
+
+
 @app.get("/{full_path:path}", include_in_schema=False)
 def spa(full_path: str):
     if full_path.startswith(("api/", "media/", "pub/")):
         raise HTTPException(404)
-    return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(_index_html(), headers={"Cache-Control": "no-cache"})
