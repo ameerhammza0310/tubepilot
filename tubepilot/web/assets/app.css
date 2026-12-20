@@ -377,6 +377,11 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 [data-theme="day"] .segmented > .glide { background: #fff; }
 .segmented:not(.has-glide) button.on { background: var(--card-2); box-shadow: 0 0 0 1px var(--border-2); }
 .check { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 500; color: var(--text-2); cursor: pointer; }
+.check.chip-solid { color: var(--on-accent); font-weight: 600; }
+.check.chip-muted { box-shadow: inset 0 0 0 1px var(--border-2); }
+.check.chip-muted:hover { color: var(--text); }
+.check.chip { transition: background-color .2s, color .2s, transform .2s var(--spring); }
+.check.chip:active { transform: scale(.96); }
 input[type="checkbox"] { appearance: none; -webkit-appearance: none; width: 17px; height: 17px; flex: none; margin: 0; border-radius: 5px; border: 1.5px solid var(--border-3); background: var(--field); cursor: pointer;
   display: inline-grid; place-items: center; transition: background-color .2s, border-color .2s, transform .2s var(--spring); }
 input[type="checkbox"]::after { content: ""; width: 9px; height: 5px; border-left: 2px solid var(--on-light); border-bottom: 2px solid var(--on-light); transform: translateY(-1px) rotate(-45deg) scale(0); transition: transform .3s var(--spring); }
