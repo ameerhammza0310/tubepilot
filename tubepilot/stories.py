@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import languages
 from .config import Channel, Settings, account_dir
+from .imagegen import UsedUp
 from .llm import get_llm
 from .media_tools import make_preview, require_ffmpeg
 from .render import LANDSCAPE, PORTRAIT, SCENE_PAUSE, TimelineScene, render_video
@@ -195,33 +196,46 @@ def _learn_cast(b: dict, story: dict):
 
 QUIET = ("The characters are shown doing and feeling, not talking: calm closed mouths or gentle smiles, "
          "no speech bubbles, no captions")
+# the painting comes square and is cut to the video's shape: keep everyone away from the edges
+ROOM = "Everyone is fully in the picture, near the middle, with open space all around them"
 
 
 def _picture_prompt(b: dict, scene: dict) -> str:
     text = scene["picture"] + " " + scene["text"]
     who = [c for c in b["cast"] if c["name"].lower() in text.lower()]
     looks = " ".join(f"{c['name']} is {c.get('kind', '')} ({c.get('look', '')})." for c in who)
-    return (f"{b['art']}. {looks} Scene: {scene['picture']} {QUIET}. Children's book illustration, no text, "
-            f"no letters, no words, no watermark.")
+    return (f"{b['art']}. {looks} Scene: {scene['picture']} {QUIET}. {ROOM}. Children's book illustration, "
+            f"no text, no letters, no words, no watermark.")
 
 
 def _pictures(settings: Settings, b: dict, story: dict, folder: Path, size, seed: int, status) -> list[Path]:
     from . import imagegen
 
     folder.mkdir(parents=True, exist_ok=True)
+    n = len(story["scenes"])
     out, last_ok = [], None
     for i, sc in enumerate(story["scenes"]):
         f = folder / f"scene_{i:03d}.jpg"
         if not f.exists():
-            status(f"painting picture {i + 1}/{len(story['scenes'])}")
-            try:
-                img, _provider = imagegen.generate(settings, _picture_prompt(b, sc), size, seed=seed + i)
-                img.convert("RGB").save(f, "JPEG", quality=92)
-            except imagegen.ImageGenError as e:
-                if last_ok is None:
-                    raise RuntimeError(f"Story pictures need an AI image service (Settings): {e}") from None
-                log.warning("Picture %d failed, reusing the one before: %s", i + 1, e)
-                f = last_ok
+            status(f"painting picture {i + 1}/{n}")
+            for attempt in range(2):  # a service can stumble once; the second try usually works
+                try:
+                    img, _provider = imagegen.generate(settings, _picture_prompt(b, sc), size, seed=seed + i)
+                    img.convert("RGB").save(f, "JPEG", quality=92)
+                    break
+                except UsedUp as e:
+                    # today's free pictures are gone: the story waits (the pictures made so far are kept)
+                    log.warning("Pictures used up at %d/%d: %s", i + 1, n, e)
+                    raise UsedUp(f"{i} of {n} pictures are painted") from None
+                except imagegen.ImageGenError as e:
+                    if attempt == 0:
+                        log.warning("Picture %d failed, trying once more: %s", i + 1, e)
+                        time.sleep(8)
+                        continue
+                    if last_ok is None:
+                        raise RuntimeError(f"Story pictures need an AI image service (Settings): {e}") from None
+                    log.warning("Picture %d failed, reusing the one before: %s", i + 1, e)
+                    f = last_ok
         out.append(f)
         last_ok = f
     return out
@@ -313,7 +327,7 @@ def run(project, settings: Settings, channel: Channel, make_shorts: bool = True)
         project.data["credits"] = []
         project.data["render_seconds"] = round(time.time() - t0)
         project.status("ready", "waiting for your review")
-    except VoiceUnavailable:
+    except (VoiceUnavailable, UsedUp):  # the worker tries again later
         raise
     except Exception as e:
         project.status("failed", f"{type(e).__name__}: {e}")

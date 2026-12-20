@@ -13,12 +13,13 @@ import logging
 import shutil
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import analytics, autopost, housekeeping, learn, publish, store, thumbtest
 from .config import Settings, list_accounts
+from .imagegen import UsedUp
 from .pipeline import Project, new_project, run_project
 from .tts import VoiceUnavailable
 
@@ -117,6 +118,7 @@ class Worker:
                 run_project(Project(d), Settings.load(aid), ch, make_shorts=p.get("make_shorts", True))
                 pr = Project(d)
                 pr.data.pop("voice_retries", None)
+                pr.data.pop("picture_waits", None)
                 pr.data.pop("not_before", None)
                 pr.data.pop("cleaned", None)  # edited again: the files exist again
                 pr.save()
@@ -139,6 +141,19 @@ class Worker:
                     pr.data.update(voice_retries=tries, not_before=time.time() + wait)
                     pr.status("queued", f"The AI voice service is busy; trying again in about {wait // 60} minutes (try {tries}/6)")
                 log.warning("Voice unavailable for %s: %s", self.current, e)
+            except UsedUp as e:  # today's free AI pictures are gone: carry on after Cloudflare's reset (00:00 UTC)
+                pr = Project(d)
+                waits = pr.data.get("picture_waits", 0) + 1
+                if waits > 3:
+                    pr.status("failed", f"The free AI pictures ran out {waits} days in a row. Press 'Try again' later. ({e})")
+                else:
+                    now = datetime.now(timezone.utc)
+                    back = (now + timedelta(days=1)).replace(hour=0, minute=10, second=0, microsecond=0)
+                    hours = max(1, round((back - now).total_seconds() / 3600))
+                    pr.data.update(picture_waits=waits, not_before=back.timestamp())
+                    pr.status("queued", f"Today's free AI pictures are used up ({e}). It carries on by itself when "
+                                        f"they come back, in about {hours} hours.")
+                log.warning("Pictures used up for %s: %s", self.current, e)
             except Exception as e:  # noqa: BLE001
                 log.exception("Render failed for %s: %s", self.current, e)
                 pr = Project(d)
@@ -155,6 +170,7 @@ def enqueue(d: Path, make_shorts: bool | None = None):
         pr.data["make_shorts"] = make_shorts
     pr.data["queued_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     pr.data.pop("voice_retries", None)
+    pr.data.pop("picture_waits", None)
     pr.data.pop("not_before", None)
     pr.status("queued", "waiting for its turn")
 

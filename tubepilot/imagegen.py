@@ -5,7 +5,7 @@ Providers, tried in this order when IMAGE_PROVIDER is "auto":
                   Best quality, and it can draw the thumbnail words itself. Google may not give a free image
                   allowance on every key; when it refuses, Nuria says so and moves on to the next service.
   - cloudflare:   Cloudflare Workers AI, FLUX.1 schnell. Free daily allowance (10,000 "neurons" a day,
-                  plenty for a few thumbnails). Needs a free Cloudflare account ID + API token.
+                  about 100 pictures, or a few thumbnails with words). Needs a free Cloudflare account ID + API token.
   - pollinations: Pollinations.ai. Works without any key ("best effort": slower, one image at a time;
                   it stamps a small logo at the bottom, which Nuria cuts off by asking for a taller picture);
                   a free key from enter.pollinations.ai removes the logo and makes it steadier.
@@ -45,6 +45,10 @@ class ImageGenError(Exception):
 
 class NoAllowance(ImageGenError):
     """The key works but Google gives it no image allowance (needs a paid plan)."""
+
+
+class UsedUp(ImageGenError):
+    """Today's free pictures are used up (Cloudflare gives a new allowance every day at 00:00 UTC)."""
 
 
 _gemini_models: dict[str, tuple[float, list[str]]] = {}  # key -> (when, image models best first)
@@ -93,21 +97,25 @@ def can_draw_words(s: Settings) -> bool:
     return bool(word_engines(s))
 
 
-def _cf_error(r: requests.Response) -> str:
+def _cf_message(r: requests.Response) -> str:
     try:
         errs = r.json().get("errors") or []
-        msg = "; ".join(str(e.get("message", e)) for e in errs) or r.text[:200]
+        return "; ".join(str(e.get("message", e)) for e in errs) or r.text[:200]
     except ValueError:
-        msg = r.text[:200]
+        return r.text[:200]
+
+
+def _cf_error(r: requests.Response) -> ImageGenError:
+    msg = _cf_message(r)
     low = msg.lower()
     if r.status_code == 429 or "daily free allocation" in low or "neurons" in low and "limit" in low:
-        return "Cloudflare: today's free allowance is used up (it resets every day)"
-    return f"Cloudflare: {msg} (HTTP {r.status_code})"
+        return UsedUp("Cloudflare: today's free allowance is used up (it resets every day)")
+    return ImageGenError(f"Cloudflare: {msg} (HTTP {r.status_code})")
 
 
 def _cf_image(r: requests.Response) -> Image.Image:
     if r.status_code != 200:
-        raise ImageGenError(_cf_error(r))
+        raise _cf_error(r)
     if r.headers.get("content-type", "").startswith("image/"):
         return Image.open(BytesIO(r.content)).convert("RGB")
     img = (r.json().get("result") or {}).get("image")
@@ -120,20 +128,43 @@ def _cf_url(s: Settings, model: str) -> str:
     return f"https://api.cloudflare.com/client/v4/accounts/{s.cloudflare_account_id}/ai/run/{model}"
 
 
+def _cf_run(s: Settings, model: str, fields: dict, form: bool = False) -> Image.Image:
+    """One picture from a Cloudflare Workers AI model.
+
+    Cloudflare checks the fields strictly, and a model's list of fields can change (FLUX.1 schnell stopped taking
+    "seed"): a field it refuses ("Additional or unevaluated properties '/seed' at '/' not allowed") is left out
+    and the picture asked for again, so one refused extra never stops the pictures."""
+    fields, auth = dict(fields), {"Authorization": f"Bearer {s.cloudflare_api_token}"}
+    for _ in range(4):
+        if form:
+            r = requests.post(_cf_url(s, model), headers=auth, timeout=TIMEOUT,
+                              files={k: (None, str(v)) for k, v in fields.items()})
+        else:
+            r = requests.post(_cf_url(s, model), headers=auth, json=fields, timeout=TIMEOUT)
+        if r.status_code == 400:
+            msg = _cf_message(r)
+            refused = []
+            if "properties" in msg.lower():
+                refused = [k for k in re.findall(r"'/(\w+)'", msg) if k in fields and k != "prompt"]
+            if refused:
+                log.info("Cloudflare %s does not take %s; asking again without", model, refused)
+                for k in refused:
+                    fields.pop(k)
+                continue
+        break
+    return _cf_image(r)
+
+
 def draw(s: Settings, engine: str, prompt: str, size: tuple[int, int] = (1280, 720), seed: int | None = None) -> Image.Image:
     """A whole thumbnail (words included) from one engine of word_engines(), fitted to `size`."""
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
-    auth = {"Authorization": f"Bearer {s.cloudflare_api_token}"}
     if engine == "gemini":
         img = gemini_image(s, prompt)
     elif engine == "cf-lucid":
-        r = requests.post(_cf_url(s, CF_LUCID), headers=auth, timeout=TIMEOUT,
-                          json={"prompt": prompt[:2500], "width": 1024, "height": 576, "steps": 16, "guidance": 4.5, "seed": seed})
-        img = _cf_image(r)
+        img = _cf_run(s, CF_LUCID, {"prompt": prompt[:2500], "width": 1024, "height": 576, "steps": 16,
+                                    "guidance": 4.5, "seed": seed})
     elif engine == "cf-klein":
-        form = {"prompt": (None, prompt[:2500]), "width": (None, "1280"), "height": (None, "720"), "seed": (None, str(seed))}
-        r = requests.post(_cf_url(s, CF_KLEIN), headers=auth, files=form, timeout=TIMEOUT)
-        img = _cf_image(r)
+        img = _cf_run(s, CF_KLEIN, {"prompt": prompt[:2500], "width": 1280, "height": 720, "seed": seed}, form=True)
     else:
         raise ImageGenError(f"unknown engine {engine}")
     return cover(img, size)
@@ -263,10 +294,10 @@ def available(s: Settings) -> bool:
     return bool(providers(s))
 
 
-def _cloudflare(s: Settings, prompt: str, seed: int) -> Image.Image:
-    r = requests.post(_cf_url(s, CF_MODEL), json={"prompt": prompt[:2000], "steps": 8, "seed": seed},
-                      headers={"Authorization": f"Bearer {s.cloudflare_api_token}"}, timeout=TIMEOUT)
-    return _cf_image(r)
+def _cloudflare(s: Settings, prompt: str) -> Image.Image:
+    # FLUX.1 schnell takes only "prompt" (at most 2,048 characters) and "steps" (at most 8); it draws 1024x1024.
+    # About 96 neurons a picture at 8 steps: the free 10,000 a day make about 100 pictures.
+    return _cf_run(s, CF_MODEL, {"prompt": prompt[:2000], "steps": 8})
 
 
 LOGO_STRIP = 0.12  # Pollinations without a key stamps its logo along the bottom; ask taller and cut it off
@@ -306,19 +337,23 @@ def generate(s: Settings, prompt: str, size: tuple[int, int] = (1280, 720), seed
     if not order:
         raise ImageGenError("AI images are turned off, or the chosen service is missing its key")
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
-    errors = []
+    errors, used_up, only_allowance = [], False, True
     for name in order:
         try:
             if name == "gemini":
                 img = gemini_image(s, prompt)
             elif name == "cloudflare":
-                img = _cloudflare(s, prompt, seed)
+                img = _cloudflare(s, prompt)
             else:
                 img = _pollinations(s, prompt, seed, size)
             return cover(img, size), name
         except (ImageGenError, requests.RequestException, OSError, ValueError) as e:
             log.warning("AI image from %s failed: %s", name, e)
             errors.append(str(e))
+            used_up = used_up or isinstance(e, UsedUp)
+            only_allowance = only_allowance and isinstance(e, (UsedUp, NoAllowance))
+    if used_up and only_allowance:  # nothing is broken: today's free pictures are simply gone
+        raise UsedUp(" | ".join(errors))
     raise ImageGenError(" | ".join(errors))
 
 
