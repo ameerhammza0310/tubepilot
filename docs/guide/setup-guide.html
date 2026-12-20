@@ -113,7 +113,8 @@ h1 { font-size: 33px; line-height: 1.04; letter-spacing: -.035em; font-weight: 6
 
 /* cover */
 .cover { padding-top: 48px; }
-.cover::before { background: radial-gradient(700px 420px at 80% 8%, rgba(227, 181, 91, .09), transparent 60%), radial-gradient(500px 500px at 10% 100%, rgba(227, 181, 91, .05), transparent 60%); }
+/* only the top glow: the cover art (img/cover-art.jpg, made by cover.js) sits on plain #0b0a09 */
+.cover::before { background: radial-gradient(700px 420px at 80% 8%, rgba(227, 181, 91, .09), transparent 60%); }
 .brand { display: inline-flex; align-items: center; gap: 10px; }
 .brand .mark { width: 34px; height: 34px; }
 .brand i { font-style: normal; font-size: 12px; color: var(--t3); margin-top: 6px; }
@@ -127,11 +128,7 @@ h1.xl { font-size: 66px; line-height: .98; letter-spacing: -.05em; margin: 18px 
 .cv-meta b { display: block; font-size: 25px; letter-spacing: -.04em; line-height: 1; }
 .cv-meta b small { font-size: 11px; font-weight: 500; letter-spacing: 0; color: var(--t3); margin-left: 3px; }
 .cv-meta span { display: block; font-size: 10px; color: var(--t2); margin-top: 6px; }
-.cv-art { position: absolute; left: 0; right: 0; bottom: 0; height: 585px; }
-.cv-desk { position: absolute; left: 112px; top: 28px; width: 790px; border-radius: 14px; box-shadow: 0 0 0 1px var(--line3), 0 50px 90px -30px #000;
-  transform: perspective(1700px) rotateY(-18deg) rotateX(7deg) rotateZ(2deg); transform-origin: left center; }
-.cv-phone { position: absolute; left: 40px; top: 112px; width: 196px; padding: 6px; border-radius: 30px; background: #1a1916; box-shadow: 0 0 0 1px var(--line3), 0 40px 70px -20px #000; transform: rotate(-5deg); }
-.cv-phone img { width: 100%; border-radius: 24px; }
+.cv-art { position: absolute; left: 0; bottom: 0; width: 100%; height: 585px; }
 
 /* roadmap */
 .route { position: relative; display: flex; flex-direction: column; gap: 9px; padding-left: 40px; }
@@ -432,10 +429,7 @@ h1.xl { font-size: 66px; line-height: .98; letter-spacing: -.05em; margin: 18px 
     <div><b>0<small>cost</small></b><span>every key is free</span></div>
     <div><b>3</b><span>languages</span></div>
   </div>
-  <div class="cv-art">
-    <img class="cv-desk" src="img/studio.jpg" alt="">
-    <div class="cv-phone"><img src="img/phone.jpg" alt=""></div>
-  </div>
+  <img class="cv-art" src="img/cover-art.jpg" alt="">
 </section>
 <section class="page "><header class="hd"><div class="kicker">The route</div><h1>Six stops. About an hour.</h1><p class=lead>Do them once, in order. After that Nuria works by itself, every day.</p></header>
 <div class="route"><div class="rt"><span class="rt-dot">1</span><div class="rt-card"><span class="rt-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>

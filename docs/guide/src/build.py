@@ -135,10 +135,7 @@ pages.append(f'''<section class="page cover">
     <div><b>0<small>cost</small></b><span>every key is free</span></div>
     <div><b>3</b><span>languages</span></div>
   </div>
-  <div class="cv-art">
-    <img class="cv-desk" src="img/studio.jpg" alt="">
-    <div class="cv-phone"><img src="img/phone.jpg" alt=""></div>
-  </div>
+  <img class="cv-art" src="img/cover-art.jpg" alt="">
 </section>''')
 
 # ------------------------------------------------------------------ 2 roadmap
