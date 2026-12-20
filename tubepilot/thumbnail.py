@@ -546,7 +546,7 @@ def add_upload(d: Path, data: bytes, note: str = "") -> dict:
         img = Image.open(BytesIO(data))
         img.load()
     except Exception:  # noqa: BLE001
-        raise ValueError("That file is not a picture TubePilot can read (use JPG, PNG or WEBP)") from None
+        raise ValueError("That file is not a picture Nuria can read (use JPG, PNG or WEBP)") from None
     if img.width < 320 or img.height < 180:
         raise ValueError("That picture is too small (at least 1280 x 720 is best)")
     from .imagegen import cover
@@ -656,7 +656,7 @@ def design(d: Path, settings, ch, text: str, *, idea: str = "", source: str | No
     return _finish(d, pr, versions, rec, compose(bg, rec["text"], look=L))
 
 
-MAX_TRIES = 3  # whole-thumbnail attempts before TubePilot places the words itself
+MAX_TRIES = 3  # whole-thumbnail attempts before Nuria places the words itself
 
 
 def _shown_words(text: str, case: str) -> str:
@@ -667,7 +667,7 @@ def _ai_with_words(d: Path, settings, ch, rec: dict, cur: dict | None, L: dict, 
                    ai_words: bool, llm, topic: str, title: str, idea: str, look_words: str) -> Image.Image | None:
     """The whole thumbnail drawn by an AI, words included, checked by Gemini and retried when the words are wrong.
 
-    None means: use the normal path (AI picture without words + TubePilot places the words, always spelled right)."""
+    None means: use the normal path (AI picture without words + Nuria places the words, always spelled right)."""
     from . import imagegen
 
     engines = imagegen.word_engines(settings)
@@ -718,7 +718,7 @@ def _ai_with_words(d: Path, settings, ch, rec: dict, cur: dict | None, L: dict, 
             return _keep_drawn(d, rec, img)
         log.info("Thumbnail from %s rejected by the check: %s", eng, problems)
         notes.append(f"{eng}: {problems}")
-    rec["_ai_note"] = "The AI could not write the words cleanly, so TubePilot placed them on an AI picture"
+    rec["_ai_note"] = "The AI could not write the words cleanly, so Nuria placed them on an AI picture"
     rec["_ai_why"] = " | ".join(notes)[:300]
     return None
 

@@ -1,6 +1,6 @@
-# Put TubePilot online (free, on Oracle Cloud)
+# Put by Nuria online (free, on Oracle Cloud)
 
-After this guide, TubePilot runs on a free cloud computer 24/7. You open it from Chrome
+After this guide, Nuria runs on a free cloud computer 24/7. You open it from Chrome
 at your own address, like `https://ameer-studio.duckdns.org`, on your laptop or phone.
 Closing the browser or turning off your PC does not stop it.
 
@@ -10,9 +10,9 @@ You will create three free things:
 
 | What | Why |
 |---|---|
-| Oracle Cloud account | The free computer TubePilot runs on (4 CPU cores, 24 GB memory, 200 GB disk) |
+| Oracle Cloud account | The free computer Nuria runs on (4 CPU cores, 24 GB memory, 200 GB disk) |
 | DuckDNS address | A free web address that points to that computer |
-| GitHub deploy key | Lets the server download TubePilot from your private repository, read-only |
+| GitHub deploy key | Lets the server download Nuria from your private repository, read-only |
 
 ---
 
@@ -92,7 +92,7 @@ You are in when the line starts with `ubuntu@tubepilot:~$`.
 (On a Mac, use the Terminal app: `chmod 600 ~/Downloads/ssh-key-*.key` then the same `ssh` command
 with `~/Downloads/...`.)
 
-## 6. Install TubePilot
+## 6. Install by Nuria
 
 **6a. Make the deploy key.** Paste this into the server window:
 
@@ -189,5 +189,5 @@ their page.
   Rendering videos keeps it busy, and Pay As You Go accounts are not reclaimed.
 - **Changing the address.** Run the installer again with the new address:
   `sudo bash ~/tubepilot/deploy/setup.sh`
-- **No address yet?** Press Enter at the address question. TubePilot then opens on
+- **No address yet?** Press Enter at the address question. Nuria then opens on
   `http://YOUR-IP` without HTTPS. Use this only to try it out; don't type passwords over it on public Wi-Fi.

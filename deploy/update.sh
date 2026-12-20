@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update TubePilot from GitHub. Runs daily by itself; run it by hand with:
+# Update Nuria from GitHub. Runs daily by itself; run it by hand with:
 #     sudo bash /opt/tubepilot/app/deploy/update.sh
 set -euo pipefail
 APP=/opt/tubepilot/app

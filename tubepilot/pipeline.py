@@ -30,7 +30,7 @@ from .animate import render as anim
 log = logging.getLogger(__name__)
 
 SHORT_MAX_SECONDS = 58.0
-ANIMATED = ("motion", "whiteboard")  # looks drawn by TubePilot itself (no stock footage)
+ANIMATED = ("motion", "whiteboard")  # looks drawn by Nuria itself (no stock footage)
 LOOK_NAMES = {"footage": "stock footage", "motion": "motion graphics", "whiteboard": "whiteboard"}
 
 

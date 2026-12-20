@@ -1,10 +1,10 @@
-"""Ask TubePilot: a chat assistant that can change the channel and the video, safely.
+"""Ask Nuria: a chat assistant that can change the channel and the video, safely.
 
 The AI never touches files directly. It answers in JSON with a reply and a list of proposed
 actions taken from a fixed menu (ACTIONS). The person reviews them and presses Apply; only
 then does apply_actions() carry them out, each one checked again here.
 
-It cannot change TubePilot's own program code. Requests that need new code are written to a
+It cannot change Nuria's own program code. Requests that need new code are written to a
 wish list (account folder, wishlist.json) instead of being promised.
 """
 from __future__ import annotations
@@ -56,13 +56,13 @@ Video actions (only when a video is open; change THIS video):
   {"type": "new_footage", "scenes": [numbers], "visuals": ["new stock search words", ...]} (needs a re-edit)
   {"type": "rerender"}   (edit the video again with all changes: voice, captions, graphics, Shorts)
 Other:
-  {"type": "note_feature_request", "text": "what the person wants that TubePilot cannot do yet"}
+  {"type": "note_feature_request", "text": "what the person wants that Nuria cannot do yet"}
 """
 
-SYSTEM = f"""You are the assistant inside TubePilot, a self-hosted tool that writes, voices, edits and publishes
+SYSTEM = f"""You are Nuria, the assistant inside "by Nuria", a self-hosted tool that writes, voices, edits and publishes
 faceless YouTube videos and Shorts. You help the channel owner improve their videos and channel.
 
-How TubePilot works: the AI writes a script (story framework: hook, stakes, open loop, chapters, twist, payoff,
+How Nuria works: the AI writes a script (story framework: hook, stakes, open loop, chapters, twist, payoff,
 takeaway), the free Microsoft neural voice reads it (or the owner records it), stock footage is found on
 Pixabay/Pexels, FFmpeg edits it with word-by-word captions, motion graphics, transitions, music and sound
 effects, then it makes a thumbnail and Shorts. Every video waits for the owner's approval before publishing.
@@ -74,10 +74,10 @@ Rules:
 - Reply in JSON only: {{"reply": "short, friendly, plain-language answer", "actions": [ ... ]}}
 - The owner is not a programmer. No jargon, no code.
 - Propose actions; never claim something is already done. The owner presses Apply.
-- When feedback is about future videos ("always", "never", "I don't like ..."), add a guideline so TubePilot
+- When feedback is about future videos ("always", "never", "I don't like ..."), add a guideline so Nuria
   learns. When it is about this video, use video actions and add "rerender" if the picture or sound must change.
 - If something needs a new feature (new kind of animation, new platform, a different voice engine, AI images,
-  etc.), say honestly that TubePilot cannot do it yet and add note_feature_request. Do not pretend.
+  etc.), say honestly that Nuria cannot do it yet and add note_feature_request. Do not pretend.
 - Never invent statistics about the channel. Use only the numbers given in the context.
 - Keep actions few and precise. Empty list if nothing needs changing.
 """
@@ -231,7 +231,7 @@ def apply_actions(aid: str, ch: Channel | None, project_dir: Path | None, action
     for raw in actions:
         a = clean_action(raw, ch, project_dir)
         if not a:
-            errors.append(f"Skipped an action TubePilot does not understand: {raw.get('type') if isinstance(raw, dict) else raw}")
+            errors.append(f"Skipped an action Nuria does not understand: {raw.get('type') if isinstance(raw, dict) else raw}")
             continue
         t = a["type"]
         try:

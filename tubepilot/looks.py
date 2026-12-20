@@ -1,6 +1,6 @@
 """Which look suits a video: stock footage, motion graphics or a whiteboard.
 
-A normal channel set to "auto" lets TubePilot decide for every video, from what the script is about:
+A normal channel set to "auto" lets Nuria decide for every video, from what the script is about:
   - footage:    things a camera can film: places, nature, animals, people, events, history, travel, food
   - motion:     numbers and data: prices, rates, growth, comparisons, rankings, money over time
   - whiteboard: explaining how or why something works: a process, a system, a concept, step by step

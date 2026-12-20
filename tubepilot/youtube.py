@@ -4,7 +4,7 @@ Uses plain HTTPS calls (no Google library). The account owner creates a free Goo
 "OAuth client" once and pastes its ID and secret in Settings (see docs/CONNECT-ACCOUNTS.md).
 
 Note: Google locks uploads from new API projects to *private* until the project passes
-YouTube's free API audit. TubePilot uploads as private until Settings says the audit passed.
+YouTube's free API audit. Nuria uploads as private until Settings says the audit passed.
 """
 from __future__ import annotations
 
@@ -58,8 +58,8 @@ def exchange_code(client_id: str, client_secret: str, redirect_uri: str, code: s
         raise YouTubeError(f"Google refused the sign-in: {_err(r)}")
     tok = r.json()
     if not tok.get("refresh_token"):
-        raise YouTubeError("Google did not give a long-term permission. Remove TubePilot at "
-                           "myaccount.google.com/permissions and connect again.")
+        raise YouTubeError("Google did not give a long-term permission. Remove this app (it is listed under the name you gave "
+                           "it in Google Cloud) at myaccount.google.com/permissions and connect again.")
     conn = {"refresh_token": tok["refresh_token"], "access_token": tok["access_token"],
             "expires_at": time.time() + int(tok.get("expires_in", 3600)) - 60,
             "connected_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}

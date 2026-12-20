@@ -1,4 +1,4 @@
-"""Animated videos (TubePilot 2.0): a whiteboard film or a premium motion-graphics film, rendered whole by
+"""Animated videos: a whiteboard film or a premium motion-graphics film, rendered whole by
 HyperFrames. The storyboard and the clock decide every time once; the picture and every sound are built
 from those same numbers, so a sound always lands with the thing it belongs to."""
 from __future__ import annotations

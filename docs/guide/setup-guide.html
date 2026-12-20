@@ -2,245 +2,249 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>TubePilot Setup Guide</title>
+<title>by Nuria · Setup guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <style>
-@font-face { font-family: "Anton"; src: url("../../tubepilot/assets/fonts/Anton-Regular.ttf"); }
-@font-face { font-family: "Poppins"; font-weight: 700; src: url("../../tubepilot/assets/fonts/Poppins-Bold.ttf"); }
-@font-face { font-family: "Poppins"; font-weight: 600; src: url("../../tubepilot/assets/fonts/Poppins-SemiBold.ttf"); }
 @page { size: A4; margin: 0; }
 :root {
-  --ink: #15161b; --ink-2: #3b3d47; --muted: #7a7c88; --paper: #fbf8f4; --line: #e9e3da;
-  --coral: #ff5a4e; --coral-2: #ff8a63; --gold: #ffc24a; --mint: #2fc59a; --sky: #4f8cff; --violet: #8b6cff;
-  --night: #101116; --night-2: #1a1b23;
+  --ink: #1d1c1a; --ink-2: #4d4a45; --muted: #8b867e; --paper: #f7f6f3; --card: #ffffff; --tile: #f1efea;
+  --line: #e8e5df; --line-2: #dcd8d0; --amber: #c98a2b; --amber-ink: #9a6a12; --amber-soft: #f6ecd9;
+  --red: #b4452f; --green: #2e7a55; --blue: #3b6ea8;
+  --serif: "Instrument Serif", Georgia, serif; --sans: "Inter", system-ui, sans-serif;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { background: #888; }
-body { font-family: "Inter", system-ui, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { background: #d9d6cf; }
+body { font-family: var(--sans); color: var(--ink); font-size: 10.2pt; line-height: 1.5; -webkit-font-smoothing: antialiased; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .page { width: 210mm; height: 297mm; position: relative; overflow: hidden; background: var(--paper); page-break-after: always; margin: 0 auto 10mm; }
 .page:last-child { page-break-after: auto; }
-.pad { padding: 18mm 17mm 16mm; }
-h1, h2, h3 { font-family: "Poppins", sans-serif; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; }
-.display { font-family: "Anton", sans-serif; font-weight: 400; letter-spacing: 0.01em; text-transform: uppercase; line-height: .95; }
-.kicker { font-family: "Poppins"; font-weight: 600; font-size: 8.5pt; letter-spacing: .18em; text-transform: uppercase; color: var(--coral); }
+.pad { padding: 20mm 18mm 16mm; }
+h1, h2, .display { font-family: var(--serif); font-weight: 400; letter-spacing: -0.01em; line-height: 1.05; }
+h3 { font-family: var(--sans); font-weight: 600; letter-spacing: -0.005em; line-height: 1.25; }
+h1 em, .display em { font-style: italic; color: var(--amber-ink); }
+.kicker { font-family: var(--sans); font-weight: 600; font-size: 7.6pt; letter-spacing: .18em; text-transform: uppercase; color: var(--amber-ink); }
 .muted { color: var(--muted); }
-b, strong { font-weight: 650; }
-code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 8.6pt; }
+b, strong { font-weight: 600; }
+code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 8.4pt; }
+
+/* wordmark */
+.wm { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); }
+.wm img { width: 26px; height: 26px; border-radius: 7px; display: block; }
+.wm i { font-style: normal; font-size: 8.5pt; color: var(--muted); }
+.wm b { font-family: var(--serif); font-weight: 400; font-size: 17pt; line-height: 1; }
 
 /* footer */
-.foot { position: absolute; left: 17mm; right: 17mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 8pt; color: var(--muted); }
+.foot { position: absolute; left: 18mm; right: 18mm; bottom: 9mm; display: flex; justify-content: space-between; align-items: center; font-size: 7.6pt; color: var(--muted); padding-top: 3mm; border-top: 1px solid var(--line); }
 .foot .dots { display: flex; gap: 5px; align-items: center; }
-.foot .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); display: block; }
-.foot .dots i.on { background: var(--coral); width: 18px; border-radius: 4px; }
+.foot .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--line-2); display: block; }
+.foot .dots i.on { background: var(--amber); width: 16px; border-radius: 3px; }
 
 /* ---------- cover ---------- */
-.cover { background: radial-gradient(120% 80% at 85% 10%, #3a1720 0%, transparent 55%), radial-gradient(90% 70% at 0% 100%, #1d2140 0%, transparent 60%), var(--night); color: #fff; }
-.cover .brand { position: absolute; top: 16mm; left: 17mm; display: flex; align-items: center; gap: 10px; font-family: "Poppins"; font-weight: 700; font-size: 13pt; }
-.logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, var(--coral), var(--coral-2)); display: grid; place-items: center; box-shadow: 0 6px 20px rgba(255,90,78,.45); }
-.logo svg { width: 13px; height: 13px; fill: #fff; margin-left: 2px; }
-.cover .title { position: absolute; left: 17mm; top: 52mm; }
-.cover .title .display { font-size: 74pt; color: #fff; }
-.cover .title .display span { color: var(--coral); }
-.cover .title p { font-size: 14pt; color: #c9cad3; margin-top: 8mm; max-width: 120mm; line-height: 1.45; }
-.cover .route { position: absolute; left: 0; right: 0; bottom: 0; height: 150mm; }
-.cover .meta { position: absolute; left: 17mm; top: 152mm; display: flex; gap: 8mm; font-size: 9pt; color: #9c9daa; }
-.cover .meta b { color: #fff; display: block; font-family: "Poppins"; font-size: 15pt; }
+.cover .brand { position: absolute; top: 17mm; left: 18mm; }
+.cover .edition { position: absolute; top: 19mm; right: 18mm; font-size: 8pt; color: var(--muted); }
+.cover .title { position: absolute; left: 18mm; right: 18mm; top: 46mm; }
+.cover .title .display { font-size: 66pt; margin-top: 5mm; }
+.cover .title p { font-size: 12pt; color: var(--ink-2); margin-top: 7mm; max-width: 140mm; line-height: 1.5; }
+.cover .meta { position: absolute; left: 18mm; right: 18mm; top: 150mm; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line-2); }
+.cover .meta div { padding: 4mm 0 0; font-size: 8.4pt; color: var(--muted); }
+.cover .meta b { display: block; font-family: var(--serif); font-weight: 400; font-size: 22pt; color: var(--ink); line-height: 1.1; }
+.cover .shot { position: absolute; left: 18mm; right: -30mm; top: 184mm; border-radius: 12px 0 0 0; overflow: hidden; background: #fff; border: 1px solid var(--line-2); box-shadow: 0 2px 6px rgba(29,28,26,.05), 0 30px 60px -30px rgba(29,28,26,.35); }
+.cover .shot .chrome { height: 7mm; display: flex; align-items: center; gap: 5px; padding: 0 4mm; border-bottom: 1px solid var(--line); background: #fbfaf8; }
+.cover .shot .chrome i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); display: block; }
+.cover .shot .chrome span { margin-left: 4mm; font-size: 7pt; color: var(--muted); background: var(--tile); border-radius: 99px; padding: .5mm 4mm; }
+.cover .shot img { display: block; width: 100%; }
 
 /* ---------- roadmap ---------- */
 .rm-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 8mm; }
-.rm-head h1 { font-size: 30pt; }
+.rm-head h1 { font-size: 40pt; margin-top: 2mm; }
 .total { text-align: right; }
-.total .display { font-size: 38pt; color: var(--coral); }
+.total .display { font-size: 34pt; }
 .roadmap { position: relative; height: 205mm; }
 .roadmap svg.path { position: absolute; inset: 0; width: 100%; height: 100%; }
-.stop { position: absolute; width: 78mm; display: flex; gap: 4mm; align-items: flex-start; }
-.stop .node { flex: none; width: 17mm; height: 17mm; border-radius: 50%; display: grid; place-items: center; color: #fff; font-family: "Anton"; font-size: 20pt; box-shadow: 0 0 0 4px var(--paper), 0 8px 22px rgba(0,0,0,.18); }
-.stop h3 { font-size: 13pt; margin-top: 1mm; }
-.stop p { font-size: 9pt; color: var(--ink-2); margin-top: 1mm; }
-.time { display: inline-flex; align-items: center; gap: 4px; font-size: 8pt; font-weight: 600; color: var(--ink-2); background: #fff; border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; margin-top: 2mm; }
-.right { text-align: right; flex-direction: row-reverse; }
-.rnode { position: absolute; width: 17mm; height: 17mm; margin: -8.5mm 0 0 -8.5mm; border-radius: 50%; display: grid; place-items: center; color: #fff; font-family: "Anton"; font-size: 20pt; box-shadow: 0 0 0 5px var(--paper), 0 10px 24px rgba(0,0,0,.2); }
+.time { display: inline-flex; align-items: center; gap: 4px; font-size: 7.6pt; font-weight: 500; color: var(--ink-2); background: #fff; border: 1px solid var(--line); border-radius: 99px; padding: .5mm 7px; margin-top: 2mm; }
+.rnode { position: absolute; width: 15mm; height: 15mm; margin: -7.5mm 0 0 -7.5mm; border-radius: 50%; display: grid; place-items: center; color: var(--paper); background: var(--ink); font-family: var(--serif); font-size: 21pt; box-shadow: 0 0 0 5px var(--paper); }
+.rnode.last { background: var(--amber); color: #fff; }
 .rtext { position: absolute; width: 64mm; transform: translateY(-50%); }
-.rtext h3 { font-size: 13.5pt; }
-.rtext p { font-size: 9pt; color: var(--ink-2); margin-top: 1mm; }
+.rtext h3 { font-family: var(--serif); font-weight: 400; font-size: 18pt; letter-spacing: -0.01em; }
+.rtext p { font-size: 8.8pt; color: var(--ink-2); margin-top: 1mm; }
 .rtext.l { text-align: right; }
 
 /* ---------- stage pages ---------- */
-.stage-hero { position: relative; height: 80mm; color: #fff; padding: 16mm 17mm 0; overflow: hidden; }
-.stage-hero .num { position: absolute; right: 12mm; top: -6mm; font-family: "Anton"; font-size: 190pt; line-height: 1; opacity: .16; }
-.stage-hero .kicker { color: rgba(255,255,255,.8); }
-.stage-hero h1 { font-size: 30pt; margin-top: 3mm; max-width: 140mm; }
-.stage-hero p { font-size: 11pt; margin-top: 3mm; max-width: 135mm; color: rgba(255,255,255,.88); }
-.stage-hero .chips { position: absolute; left: 17mm; bottom: 7mm; display: flex; gap: 6px; }
-.stage-hero .chips span { background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.25); border-radius: 99px; padding: 2px 10px; font-size: 8.5pt; font-weight: 600; }
-.g-coral { background: linear-gradient(120deg, #ff5a4e, #ff8a63); }
-.g-gold { background: linear-gradient(120deg, #f0a21b, #ffc24a); }
-.g-mint { background: linear-gradient(120deg, #13a57d, #3fd3a6); }
-.g-sky { background: linear-gradient(120deg, #3567ea, #5fa0ff); }
-.g-violet { background: linear-gradient(120deg, #6a4be6, #a48bff); }
-.g-night { background: linear-gradient(120deg, #1a1b23, #3a1720); }
+.stage-hero { position: relative; height: 74mm; padding: 18mm 18mm 0; overflow: hidden; border-bottom: 1px solid var(--line); }
+.stage-hero .num { position: absolute; right: 14mm; top: 4mm; font-family: var(--serif); font-size: 168pt; line-height: 1; color: #ebe7df; }
+.stage-hero .kicker { position: relative; }
+.stage-hero h1 { position: relative; font-size: 36pt; margin-top: 3mm; max-width: 140mm; }
+.stage-hero p { position: relative; font-size: 10.4pt; margin-top: 3mm; max-width: 132mm; color: var(--ink-2); }
+.stage-hero .chips { position: absolute; left: 18mm; bottom: 6mm; display: flex; gap: 6px; }
+.stage-hero .chips span { background: #fff; border: 1px solid var(--line-2); border-radius: 99px; padding: .6mm 9px; font-size: 7.8pt; font-weight: 500; color: var(--ink-2); }
 
-.body { padding: 9mm 17mm 0; }
+.body { padding: 9mm 18mm 0; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
 .cols-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; }
 
 /* step list */
 .steps { counter-reset: s; display: grid; gap: 3.2mm; align-content: start; }
-.step { display: grid; grid-template-columns: 9mm 1fr; gap: 3mm; align-items: start; }
-.step::before { counter-increment: s; content: counter(s); width: 8mm; height: 8mm; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-family: "Poppins"; font-weight: 700; font-size: 9pt; }
-.step h4 { font-family: "Poppins"; font-weight: 600; font-size: 10.5pt; line-height: 1.3; margin-top: .6mm; }
-.step p { font-size: 9.2pt; color: var(--ink-2); margin-top: .6mm; }
-.click { display: inline-block; font-weight: 650; color: var(--ink); background: #fff; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; font-size: 8.8pt; white-space: nowrap; }
-.path-txt { font-weight: 600; color: var(--coral); }
+.step { display: grid; grid-template-columns: 8mm 1fr; gap: 3mm; align-items: start; }
+.step::before { counter-increment: s; content: counter(s); width: 6.6mm; height: 6.6mm; margin-top: .3mm; border-radius: 50%; border: 1px solid var(--ink); color: var(--ink); display: grid; place-items: center; font-weight: 600; font-size: 8pt; }
+.step h4 { font-weight: 600; font-size: 10pt; line-height: 1.35; margin-top: .4mm; }
+.step p { font-size: 9pt; color: var(--ink-2); margin-top: .6mm; }
+.click { display: inline-block; font-weight: 600; color: var(--ink); background: #fff; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; font-size: 8.6pt; white-space: nowrap; }
+.path-txt { font-weight: 600; color: var(--ink); box-shadow: inset 0 -2px 0 var(--amber-soft); }
 
 /* cards */
-.card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 5mm; box-shadow: 0 1px 0 rgba(0,0,0,.02), 0 10px 30px -18px rgba(40,20,10,.25); }
-.card h3 { font-size: 11.5pt; }
-.tip { border-radius: 12px; padding: 4mm 5mm; display: flex; gap: 3.5mm; align-items: flex-start; font-size: 9.2pt; }
-.tip svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
-.tip.warn { background: #fff3e6; color: #6b3d00; }
-.tip.info { background: #eef3ff; color: #1f3a7a; }
-.tip.ok { background: #e8f8f2; color: #0d5a44; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 5mm; box-shadow: 0 1px 2px rgba(29,28,26,.04); }
+.card h3 { font-size: 11pt; }
+.tip { border-radius: 10px; padding: 3.6mm 4.5mm; display: flex; gap: 3.2mm; align-items: flex-start; font-size: 9pt; border: 1px solid transparent; }
+.tip svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.tip.warn { background: #fbf4e6; border-color: #f0e0bf; color: #5f430f; }
+.tip.info { background: #fff; border-color: var(--line); color: var(--ink-2); }
+.tip.info svg { color: var(--amber-ink); }
+.tip.ok { background: #eef5f0; border-color: #d6e8dc; color: #1f4e37; }
 .tip b { color: inherit; }
+.tip.info b { color: var(--ink); }
 
-/* mock UI */
-.mock { background: var(--night); border-radius: 14px; padding: 5mm; color: #e9e9ef; box-shadow: 0 18px 40px -20px rgba(0,0,0,.5); font-size: 8.8pt; }
+/* mock UI: the light app */
+.mock { background: #fff; border: 1px solid var(--line-2); border-radius: 12px; padding: 5mm; color: var(--ink); box-shadow: 0 2px 6px rgba(29,28,26,.04), 0 18px 40px -26px rgba(29,28,26,.35); font-size: 8.6pt; }
 .mock .bar { display: flex; gap: 5px; margin-bottom: 4mm; }
-.mock .bar i { width: 7px; height: 7px; border-radius: 50%; background: #3a3b46; display: block; }
-.mock .lbl { font-size: 8pt; color: #9c9daa; margin: 2.5mm 0 1mm; }
-.mock .in { background: #1c1d25; border: 1px solid #2c2d38; border-radius: 7px; padding: 2mm 3mm; color: #d8d8e0; }
-.mock .in.hl { border-color: var(--coral); box-shadow: 0 0 0 3px rgba(255,90,78,.2); }
-.mock .btn { display: inline-block; background: var(--coral); color: #fff; border-radius: 8px; padding: 1.6mm 4mm; font-weight: 600; margin-top: 3mm; }
-.mock .btn.ghost { background: transparent; border: 1px solid #3a3b46; color: #d8d8e0; }
-.mock .muted { color: #8d8e9b; }
-.gmock { background: #fff; color: #202124; border-radius: 14px; padding: 5mm; border: 1px solid var(--line); font-size: 8.8pt; box-shadow: 0 18px 40px -24px rgba(0,0,0,.35); }
-.gmock .g { font-family: "Poppins"; font-weight: 600; font-size: 10pt; }
-.gmock .g span:nth-child(1){color:#4285f4}.gmock .g span:nth-child(2){color:#ea4335}.gmock .g span:nth-child(3){color:#fbbc05}.gmock .g span:nth-child(4){color:#4285f4}.gmock .g span:nth-child(5){color:#34a853}.gmock .g span:nth-child(6){color:#ea4335}
+.mock .bar i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); display: block; }
+.mock .lbl { font-size: 7.8pt; font-weight: 500; color: var(--ink-2); margin: 2.5mm 0 1mm; }
+.mock .in { background: #fff; border: 1px solid var(--line-2); border-radius: 7px; padding: 1.8mm 3mm; color: var(--ink); }
+.mock .in.hl { border-color: #c9c4ba; box-shadow: 0 0 0 3px rgba(29,28,26,.06); }
+.mock .btn { display: inline-block; background: var(--ink); color: var(--paper); border-radius: 7px; padding: 1.6mm 4mm; font-weight: 600; margin-top: 3mm; }
+.mock .btn.ghost { background: #fff; border: 1px solid var(--line-2); color: var(--ink); }
+.mock .muted { color: var(--muted); }
+.mock .ttl { font-family: var(--serif); font-size: 17pt; line-height: 1.1; }
+.gmock { background: #fff; color: #202124; border-radius: 12px; padding: 5mm; border: 1px solid var(--line-2); font-size: 8.6pt; box-shadow: 0 18px 40px -28px rgba(29,28,26,.4); }
+.gmock .g { font-size: 8pt; font-weight: 600; color: #5f6368; letter-spacing: .02em; }
 
 /* key sheet */
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
-.key { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 4mm 4.5mm; display: grid; grid-template-columns: 11mm 1fr; gap: 3.5mm; position: relative; }
-.key .ic { width: 11mm; height: 11mm; border-radius: 10px; display: grid; place-items: center; color: #fff; font-family: "Poppins"; font-weight: 700; font-size: 12pt; }
-.key h4 { font-family: "Poppins"; font-weight: 600; font-size: 10.5pt; }
-.key p { font-size: 8.6pt; color: var(--ink-2); margin-top: .5mm; }
-.key .where { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+.key { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 4mm 4.5mm; display: grid; grid-template-columns: 10mm 1fr; gap: 3.5mm; position: relative; }
+.key .ic { width: 10mm; height: 10mm; border-radius: 8px; display: grid; place-items: center; color: var(--ink); background: var(--tile); font-family: var(--serif); font-size: 15pt; }
+.key h4 { font-weight: 600; font-size: 10.2pt; }
+.key p { font-size: 8.5pt; color: var(--ink-2); margin-top: .5mm; }
+.key .where { font-size: 7.8pt; color: var(--muted); margin-top: 1.5mm; }
 .key .where b { color: var(--ink); font-weight: 600; }
-.badge { position: absolute; top: 3.5mm; right: 4mm; font-size: 7pt; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border-radius: 99px; padding: 1px 7px; }
-.need { background: #ffe8e5; color: #c23a2f; }
-.opt { background: #eef0f4; color: #5d6070; }
+.badge { position: absolute; top: 3.5mm; right: 4mm; font-size: 6.8pt; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; border-radius: 99px; padding: .3mm 7px; }
+.need { background: var(--amber-soft); color: var(--amber-ink); }
+.opt { background: var(--tile); color: var(--muted); }
 
 /* flow */
 .flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2.5mm; position: relative; margin: 2mm 0 7mm; }
-.flow::before { content: ""; position: absolute; left: 8%; right: 8%; top: 7.5mm; height: 2px; background: repeating-linear-gradient(90deg, var(--sky) 0 6px, transparent 6px 11px); }
+.flow::before { content: ""; position: absolute; left: 8%; right: 8%; top: 7mm; height: 0; border-top: 1px dashed var(--line-2); }
 .flow div { text-align: center; position: relative; }
-.flow .dot { width: 15mm; height: 15mm; margin: 0 auto; border-radius: 50%; background: #fff; border: 2px solid var(--sky); display: grid; place-items: center; color: var(--sky); }
-.flow .dot svg { width: 18px; height: 18px; }
-.flow h5 { font-family: "Poppins"; font-weight: 600; font-size: 8.6pt; margin-top: 2mm; line-height: 1.2; }
-.flow p { font-size: 7.5pt; color: var(--muted); }
+.flow .dot { width: 14mm; height: 14mm; margin: 0 auto; border-radius: 50%; background: #fff; border: 1px solid var(--ink); display: grid; place-items: center; color: var(--ink); }
+.flow .dot svg { width: 16px; height: 16px; }
+.flow h5 { font-weight: 600; font-size: 8.4pt; margin-top: 2mm; line-height: 1.2; }
+.flow p { font-size: 7.4pt; color: var(--muted); }
 
 /* modes + day */
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
-.mode { border-radius: 14px; padding: 4.5mm; border: 1px solid var(--line); background: #fff; }
-.mode .pill { display: inline-block; font-size: 7.5pt; font-weight: 700; padding: 1px 8px; border-radius: 99px; text-transform: uppercase; letter-spacing: .06em; }
-.mode h4 { font-family: "Poppins"; font-size: 12pt; margin-top: 2mm; }
-.mode p { font-size: 8.6pt; color: var(--ink-2); margin-top: 1mm; }
-.mode.rec { border: 2px solid var(--mint); }
+.mode { border-radius: 10px; padding: 4.5mm; border: 1px solid var(--line); background: #fff; }
+.mode .pill { display: inline-block; font-size: 6.8pt; font-weight: 600; padding: .3mm 7px; border-radius: 99px; text-transform: uppercase; letter-spacing: .08em; background: var(--tile); color: var(--muted); }
+.mode h4 { font-family: var(--serif); font-weight: 400; font-size: 17pt; margin-top: 2mm; line-height: 1.1; }
+.mode p { font-size: 8.5pt; color: var(--ink-2); margin-top: 1mm; }
+.mode.rec { border: 1.5px solid var(--ink); }
+.mode.rec .pill { background: var(--ink); color: var(--paper); }
 .day { position: relative; height: 30mm; margin-top: 4mm; }
-.day .line { position: absolute; left: 0; right: 0; top: 13mm; height: 4px; border-radius: 4px; background: linear-gradient(90deg, #1d2140, #4f8cff 30%, #ffc24a 60%, #ff5a4e 80%, #1d2140); }
+.day .line { position: absolute; left: 0; right: 0; top: 13.5mm; height: 1px; background: var(--line-2); }
 .day .ev { position: absolute; top: 0; transform: translateX(-50%); text-align: center; width: 30mm; }
-.day .ev .t { font-family: "Poppins"; font-weight: 700; font-size: 9pt; }
-.day .ev .m { width: 9mm; height: 9mm; border-radius: 50%; margin: 1.5mm auto 0; display: grid; place-items: center; color: #fff; border: 3px solid var(--paper); font-size: 7pt; font-weight: 700; }
-.day .ev .l { font-size: 8pt; color: var(--ink-2); margin-top: 1mm; }
+.day .ev .t { font-weight: 600; font-size: 8.6pt; }
+.day .ev .m { width: 8mm; height: 8mm; border-radius: 50%; margin: 1.5mm auto 0; display: grid; place-items: center; color: var(--ink); background: #fff; border: 1px solid var(--ink); font-size: 7pt; font-weight: 600; }
+.day .ev .m.big { width: 10mm; height: 10mm; margin-top: .5mm; background: var(--amber); border-color: var(--amber); color: #fff; }
+.day .ev .l { font-size: 7.8pt; color: var(--ink-2); margin-top: 1mm; }
 
 /* troubleshooting */
-.fix { display: grid; grid-template-columns: 1fr 9mm 1fr; align-items: center; gap: 2mm; margin-bottom: 2.6mm; }
-.fix .err { background: #fff; border: 1px solid #f3c7c2; border-left: 4px solid var(--coral); border-radius: 10px; padding: 3mm 4mm; font-size: 9pt; }
-.fix .err b { display: block; font-family: "Poppins"; font-weight: 600; font-size: 9.6pt; }
+.fix { display: grid; grid-template-columns: .9fr 6mm 1.3fr; align-items: center; gap: 2mm; margin-bottom: 2.2mm; }
+.fix .err { background: #fff; border: 1px solid var(--line); border-left: 2px solid var(--red); border-radius: 8px; padding: 2.4mm 3.5mm; font-size: 8.5pt; color: var(--ink-2); }
+.fix .err b { display: block; font-weight: 600; font-size: 9.4pt; color: var(--ink); }
 .fix .arrow { text-align: center; color: var(--muted); }
-.fix .do { background: #e8f8f2; border-radius: 10px; padding: 3mm 4mm; font-size: 9pt; color: #0d4a39; }
+.fix .do { background: #eef5f0; border-radius: 8px; padding: 2.4mm 3.5mm; font-size: 8.5pt; color: #1f4e37; }
 
 /* week plan */
 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2mm; }
-.wd { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 2.5mm; min-height: 44mm; display: flex; flex-direction: column; gap: 1.5mm; }
-.wd b { font-family: "Poppins"; font-size: 10pt; margin-bottom: 1mm; }
-.wd span { font-size: 7.3pt; border-radius: 6px; padding: 1.2mm 1.5mm; line-height: 1.25; font-weight: 600; }
-.wd .lv { color: #fff; }
-.wd .lv.a { background: var(--coral); } .wd .lv.b { background: var(--sky); } .wd .lv.c { background: var(--violet); }
-.wd .sh.a { background: #ffe8e5; color: #b3342a; } .wd .sh.b { background: #e6efff; color: #2353c2; } .wd .sh.c { background: #efe9ff; color: #5a3fc0; }
+.wd { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2.5mm; min-height: 44mm; display: flex; flex-direction: column; gap: 1.5mm; }
+.wd b { font-family: var(--serif); font-weight: 400; font-size: 14pt; margin-bottom: 1mm; }
+.wd span { font-size: 7.1pt; border-radius: 5px; padding: 1.2mm 1.5mm; line-height: 1.25; font-weight: 500; }
+.wd .lv { color: var(--paper); background: var(--ink); }
+.wd .lv.c { background: var(--amber); color: #fff; }
+.wd .sh { background: var(--tile); color: var(--ink-2); }
+.wd .sh.c { background: var(--amber-soft); color: var(--amber-ink); }
 
 /* checklist */
-.check { display: grid; grid-template-columns: 8mm 1fr auto; gap: 3mm; align-items: center; padding: 1.9mm 0; border-bottom: 1px dashed var(--line); font-size: 10pt; }
-.check .box { width: 6.5mm; height: 6.5mm; border-radius: 50%; border: 2px solid #c9c2b6; }
-.check .st { font-size: 8pt; color: var(--muted); }
-.sec-title { font-family: "Poppins"; font-weight: 700; font-size: 9pt; letter-spacing: .14em; text-transform: uppercase; color: var(--coral); margin: 4mm 0 .5mm; }
+.check { display: grid; grid-template-columns: 8mm 1fr auto; gap: 3mm; align-items: center; padding: 1.8mm 0; border-bottom: 1px solid var(--line); font-size: 9.6pt; }
+.check .box { width: 5.5mm; height: 5.5mm; border-radius: 50%; border: 1px solid #b9b3a8; }
+.check .st { font-size: 7.8pt; color: var(--muted); }
+.sec-title { font-weight: 600; font-size: 7.6pt; letter-spacing: .18em; text-transform: uppercase; color: var(--amber-ink); margin: 4.5mm 0 .5mm; }
+
+/* channel types page */
+.kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+.kind { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 4.5mm; }
+.kind .ic { width: 9mm; height: 9mm; border-radius: 8px; display: grid; place-items: center; background: var(--tile); color: var(--ink); }
+.kind .ic svg { width: 15px; height: 15px; }
+.kind h3 { font-family: var(--serif); font-weight: 400; font-size: 18pt; margin-top: 3mm; line-height: 1.05; }
+.kind p { font-size: 8.5pt; color: var(--ink-2); margin-top: 1.5mm; }
+.kind ul { list-style: none; margin-top: 2.5mm; display: grid; gap: 1.2mm; }
+.kind li { font-size: 8.2pt; color: var(--ink-2); padding-left: 4mm; position: relative; }
+.kind li::before { content: ""; position: absolute; left: 0; top: 1.9mm; width: 1.6mm; height: 1.6mm; border-radius: 50%; background: var(--amber); }
+.shotbox { border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; background: #fff; box-shadow: 0 18px 40px -30px rgba(29,28,26,.4); }
+.shotbox img { display: block; width: 100%; }
+.cap { font-size: 7.8pt; color: var(--muted); margin-top: 1.8mm; }
 </style>
 </head>
 <body>
 
 <!-- ============ 1. COVER ============ -->
 <section class="page cover">
-  <div class="brand"><div class="logo"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div>TubePilot</div>
+  <div class="brand"><span class="wm"><img src="../../tubepilot/web/assets/favicon.svg" alt=""><i>by</i><b>Nuria</b></span></div>
+  <div class="edition">Second edition · December 2026</div>
   <div class="title">
-    <div class="kicker" style="color:var(--coral-2)">Setup guide</div>
-    <div class="display" style="margin-top:5mm">From zero<br>to <span>autopilot</span></div>
-    <p>Everything you need to do, in order: your account, free keys, your channel, your Google app, connecting YouTube and going live.</p>
+    <div class="kicker">Setup guide</div>
+    <div class="display">From zero<br>to <em>autopilot</em></div>
+    <p>Everything you do once, in order: your account, free keys, your channel, your Google app, connecting YouTube and going live. After that, Nuria makes and posts your videos by itself.</p>
   </div>
-  <svg class="route" viewBox="0 0 794 567" preserveAspectRatio="none">
-    <defs>
-      <linearGradient id="rg" x1="0" x2="1"><stop offset="0" stop-color="#4f8cff"/><stop offset=".5" stop-color="#ffc24a"/><stop offset="1" stop-color="#ff5a4e"/></linearGradient>
-      <filter id="glow"><feGaussianBlur stdDeviation="6"/></filter>
-    </defs>
-    <path d="M-20 520 C 120 520, 160 400, 260 410 S 400 500, 470 390 S 560 250, 660 270 S 760 180, 820 150" fill="none" stroke="url(#rg)" stroke-width="10" opacity=".35" filter="url(#glow)"/>
-    <path d="M-20 520 C 120 520, 160 400, 260 410 S 400 500, 470 390 S 560 250, 660 270 S 760 180, 820 150" fill="none" stroke="url(#rg)" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round"/>
-    <g font-family="Anton" font-size="18" text-anchor="middle" fill="#fff">
-      <circle cx="105" cy="508" r="17" fill="#4f8cff"/><text x="105" y="515">1</text>
-      <circle cx="260" cy="410" r="17" fill="#6a8cf0"/><text x="260" y="417">2</text>
-      <circle cx="395" cy="462" r="17" fill="#9fa6b8"/><text x="395" y="469">3</text>
-      <circle cx="476" cy="380" r="17" fill="#ffb347"/><text x="476" y="387">4</text>
-      <circle cx="610" cy="262" r="17" fill="#ff8a63"/><text x="610" y="269">5</text>
-      <circle cx="745" cy="190" r="24" fill="#ff5a4e"/><path d="M738 178 l18 12 -18 12z" fill="#fff"/>
-    </g>
-  </svg>
-  <div class="meta"><div><b>6</b>setup stops</div><div><b>~60 min</b>one time</div><div><b>Free</b>every key</div><div><b>v1</b>December 2026</div></div>
+  <div class="meta"><div><b>6</b>setup stops</div><div><b>~60 min</b>one time</div><div><b>Free</b>every key</div><div><b>3</b>channel types</div></div>
+  <div class="shot"><div class="chrome"><i></i><i></i><i></i><span>your-address.duckdns.org</span></div><img src="img/app-studio.jpg" alt="The Studio screen"></div>
 </section>
 
 <!-- ============ 2. ROADMAP ============ -->
 <section class="page pad">
   <div class="rm-head">
     <div><div class="kicker">The route</div><h1>Your setup<br>roadmap</h1></div>
-    <div class="total"><div class="display">≈ 60 min</div><div class="muted" style="font-size:9pt">once, then it runs by itself</div></div>
+    <div class="total"><div class="display">≈ 60 <em>min</em></div><div class="muted" style="font-size:9pt">once, then it runs by itself</div></div>
   </div>
   <div class="roadmap">
     <svg class="path" viewBox="0 0 176 205" preserveAspectRatio="none">
-      <path d="M78 0 L78 14 C78 32, 98 29, 98 47 S78 62, 78 80 S98 95, 98 113 S78 128, 78 146 S98 161, 98 179 L98 205" fill="none" stroke="#e8e0d4" stroke-width="5" stroke-linecap="round"/>
-      <path d="M78 0 L78 14 C78 32, 98 29, 98 47 S78 62, 78 80 S98 95, 98 113 S78 128, 78 146 S98 161, 98 179 L98 205" fill="none" stroke="#ff5a4e" stroke-width=".9" stroke-dasharray=".3 3" stroke-linecap="round"/>
+      <path d="M78 0 L78 14 C78 32, 98 29, 98 47 S78 62, 78 80 S98 95, 98 113 S78 128, 78 146 S98 161, 98 179 L98 205" fill="none" stroke="#e6e1d8" stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M78 0 L78 14 C78 32, 98 29, 98 47 S78 62, 78 80 S98 95, 98 113 S78 128, 78 146 S98 161, 98 179 L98 205" fill="none" stroke="#1d1c1a" stroke-width=".7" stroke-dasharray=".2 2.6" stroke-linecap="round"/>
     </svg>
-    <div class="rnode g-coral" style="left:78mm;top:14mm">1</div>
-    <div class="rtext l" style="right:111mm;top:14mm"><h3>Get your account</h3><p>Receive your sign-in from the TubePilot owner and set your password.</p><span class="time">⏱ 2 min</span></div>
-    <div class="rnode g-gold" style="left:98mm;top:47mm">2</div>
+    <div class="rnode" style="left:78mm;top:14mm">1</div>
+    <div class="rtext l" style="right:111mm;top:14mm"><h3>Get your account</h3><p>Receive your sign-in from the person who runs your Nuria server, then set your password.</p><span class="time">⏱ 2 min</span></div>
+    <div class="rnode" style="left:98mm;top:47mm">2</div>
     <div class="rtext" style="left:111mm;top:47mm"><h3>Collect free keys</h3><p>Gemini for writing, Pixabay for footage, plus optional backups.</p><span class="time">⏱ 10 min</span></div>
-    <div class="rnode g-mint" style="left:78mm;top:80mm">3</div>
-    <div class="rtext l" style="right:111mm;top:80mm"><h3>Create your channel</h3><p>Niche, voice, style, thumbnails: tell TubePilot who you are.</p><span class="time">⏱ 5 min</span></div>
-    <div class="rnode g-sky" style="left:98mm;top:113mm">4</div>
+    <div class="rnode" style="left:78mm;top:80mm">3</div>
+    <div class="rtext l" style="right:111mm;top:80mm"><h3>Create your channel</h3><p>Normal, quiz or kids stories; niche, voice and look.</p><span class="time">⏱ 8 min</span></div>
+    <div class="rnode" style="left:98mm;top:113mm">4</div>
     <div class="rtext" style="left:111mm;top:113mm"><h3>Build your Google app</h3><p>Your own free “key to YouTube” in Google Cloud.</p><span class="time">⏱ 20 min</span></div>
-    <div class="rnode g-violet" style="left:78mm;top:146mm">5</div>
+    <div class="rnode" style="left:78mm;top:146mm">5</div>
     <div class="rtext l" style="right:111mm;top:146mm"><h3>Connect YouTube</h3><p>One click, pick your channel, allow access.</p><span class="time">⏱ 3 min</span></div>
-    <div class="rnode g-night" style="left:98mm;top:179mm">6</div>
+    <div class="rnode last" style="left:98mm;top:179mm">6</div>
     <div class="rtext" style="left:111mm;top:179mm"><h3>Go live</h3><p>Verify your phone, apply for the audit, test, switch on Autopilot.</p><span class="time">⏱ 10 min + Google's review</span></div>
   </div>
-  <div class="foot"><span>TubePilot · Setup guide</span><span class="dots"><i class="on"></i><i></i><i></i><i></i><i></i><i></i></span><span>2</span></div>
+  <div class="foot"><span>by Nuria · Setup guide</span><span class="dots"><i class="on"></i><i></i><i></i><i></i><i></i><i></i></span><span>2</span></div>
 </section>
 
 <!-- ============ 3. ACCOUNT ============ -->
 <section class="page">
-  <div class="stage-hero g-coral"><div class="num">1</div>
+  <div class="stage-hero"><div class="num">1</div>
     <div class="kicker">Stop 1 · 2 minutes</div><h1>Get your account</h1>
-    <p>TubePilot is private: there is no public sign-up page. The owner of the TubePilot server creates your account and gives you its name and your first password.</p>
-    <div class="chips"><span>You need: a browser</span><span>From the owner: account name + password</span></div>
+    <p>Nuria is private: there is no public sign-up page. The person who runs your Nuria server makes your account and gives you its name and your first password.</p>
+    <div class="chips"><span>You need: a browser</span><span>From the server owner: account name + password</span></div>
   </div>
   <div class="body cols">
     <div>
       <div class="steps">
-        <div class="step"><div><h4>Open your TubePilot address</h4><p>For example <span class="mono">https://ameer-studio.duckdns.org</span>. Use Chrome on a computer for setup.</p></div></div>
+        <div class="step"><div><h4>Open your Nuria address</h4><p>For example <span class="mono">https://ameer-studio.duckdns.org</span>. Use Chrome on a computer for setup.</p></div></div>
         <div class="step"><div><h4>Click <span class="click">Sign in to a different account</span></h4><p>The account box appears under the password.</p></div></div>
         <div class="step"><div><h4>Type your account name and password</h4><p>Exactly as the owner gave them to you, then <span class="click">Sign in</span>.</p></div></div>
         <div class="step"><div><h4>Change your password</h4><p><span class="path-txt">Settings → Change password</span>. Use at least 8 characters that only you know.</p></div></div>
@@ -251,18 +255,18 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
     <div>
       <div class="mock">
         <div class="bar"><i></i><i></i><i></i></div>
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:4mm"><div class="logo" style="width:22px;height:22px;border-radius:7px"><svg viewBox="0 0 10 12" style="width:9px;height:9px"><path d="M0 0l10 6-10 6z"/></svg></div><b style="font-family:Poppins">TubePilot</b></div>
-        <div style="font-family:Poppins;font-size:13pt;font-weight:700">Welcome back</div>
+        <div style="margin-bottom:4mm"><span class="wm"><img src="../../tubepilot/web/assets/favicon.svg" alt=""><i>by</i><b>Nuria</b></span></div>
+        <div class="ttl">Welcome back</div>
         <div class="lbl">Account</div><div class="in hl">your-name</div>
         <div class="lbl">Password</div><div class="in">••••••••••</div>
         <div class="btn">Sign in</div>
         <div class="muted" style="margin-top:3mm;font-size:8pt">Sign in to a different account</div>
       </div>
       <div class="card" style="margin-top:6mm">
-        <div class="kicker" style="color:var(--ink-2)">For the server owner</div>
+        <div class="kicker">For the server owner</div>
         <h3 style="margin-top:1.5mm">Creating an account for someone</h3>
-        <p style="font-size:8.8pt;color:var(--ink-2);margin-top:1.5mm">Connect to the server and run these two commands. The second one asks you to type their first password.</p>
-        <div class="mono" style="background:var(--night);color:#e9e9ef;border-radius:8px;padding:3mm;margin-top:2.5mm;line-height:1.7">sudo tubepilot accounts --create their-name --name "Their Name"<br>sudo tubepilot password --account their-name</div>
+        <p style="font-size:8.8pt;color:var(--ink-2);margin-top:1.5mm">Connect to the server and run these two commands. The second one asks you to type their first password. (The command keeps the tool's old name, <span class="mono">tubepilot</span>.)</p>
+        <div class="mono" style="background:var(--tile);color:var(--ink);border-radius:8px;padding:3mm;margin-top:2.5mm;line-height:1.7">sudo tubepilot accounts --create their-name --name "Their Name"<br>sudo tubepilot password --account their-name</div>
       </div>
     </div>
   </div>
@@ -271,26 +275,26 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
 
 <!-- ============ 4. KEYS ============ -->
 <section class="page">
-  <div class="stage-hero g-gold"><div class="num">2</div>
+  <div class="stage-hero"><div class="num">2</div>
     <div class="kicker">Stop 2 · 10 minutes</div><h1>Collect your free keys</h1>
-    <p>Keys let TubePilot use free services for you. Each one is a long code you copy from the service's website and paste into TubePilot. None of them costs money.</p>
+    <p>Keys let Nuria use free services for you. Each one is a long code you copy from the service's website and paste into Nuria. None of them costs money.</p>
     <div class="chips"><span>Where they go: Settings → Free API keys</span><span>Never paste keys into a chat or email</span></div>
   </div>
   <div class="body">
     <div class="keys">
-      <div class="key"><span class="badge need">Needed</span><div class="ic" style="background:linear-gradient(135deg,#4f8cff,#8b6cff)">G</div><div><h4>Gemini</h4><p>The AI writer: ideas, scripts, titles, lessons.</p><div class="where">Get it at <b>aistudio.google.com/apikey</b> → Create API key</div></div></div>
-      <div class="key"><span class="badge need">Needed</span><div class="ic" style="background:linear-gradient(135deg,#13a57d,#3fd3a6)">P</div><div><h4>Pixabay</h4><p>Free stock video clips for every scene.</p><div class="where">Sign up at <b>pixabay.com</b>, then <b>pixabay.com/api/docs</b> shows your key</div></div></div>
-      <div class="key"><span class="badge opt">Optional</span><div class="ic" style="background:linear-gradient(135deg,#05a081,#2bd1a8)">P</div><div><h4>Pexels</h4><p>More footage, so videos repeat less.</p><div class="where"><b>pexels.com/api</b> → Your API key</div></div></div>
-      <div class="key"><span class="badge opt">Optional</span><div class="ic" style="background:linear-gradient(135deg,#f55036,#ff8a63)">Q</div><div><h4>Groq</h4><p>Backup AI writer when Gemini is busy.</p><div class="where"><b>console.groq.com/keys</b> → Create API key</div></div></div>
-      <div class="key"><span class="badge opt">Optional</span><div class="ic" style="background:linear-gradient(135deg,#e62117,#ff5a4e)">Y</div><div><h4>YouTube Data API</h4><p>Faster niche research. Made in Stop 4's Google project.</p><div class="where"><b>Google Cloud → APIs &amp; Services → Credentials → API key</b></div></div></div>
-      <div class="key"><span class="badge opt">Optional</span><div class="ic" style="background:linear-gradient(135deg,#f38020,#ffc24a)">C</div><div><h4>Cloudflare</h4><p>Faster AI thumbnail pictures. Without it, Pollinations is used for free.</p><div class="where"><b>dash.cloudflare.com</b>: copy Account ID · My Profile → API Tokens → “Workers AI” template</div></div></div>
+      <div class="key"><span class="badge need">Needed</span><div class="ic">G</div><div><h4>Gemini</h4><p>The AI writer: ideas, scripts, titles, lessons.</p><div class="where">Get it at <b>aistudio.google.com/apikey</b> → Create API key</div></div></div>
+      <div class="key"><span class="badge need">Needed</span><div class="ic">P</div><div><h4>Pixabay</h4><p>Free stock video clips for every scene.</p><div class="where">Sign up at <b>pixabay.com</b>, then <b>pixabay.com/api/docs</b> shows your key</div></div></div>
+      <div class="key"><span class="badge opt">Optional</span><div class="ic">P</div><div><h4>Pexels</h4><p>More footage, so videos repeat less.</p><div class="where"><b>pexels.com/api</b> → Your API key</div></div></div>
+      <div class="key"><span class="badge opt">Optional</span><div class="ic">Q</div><div><h4>Groq</h4><p>Backup AI writer when Gemini is busy.</p><div class="where"><b>console.groq.com/keys</b> → Create API key</div></div></div>
+      <div class="key"><span class="badge opt">Optional</span><div class="ic">Y</div><div><h4>YouTube Data API</h4><p>Faster niche research. Made in Stop 4's Google project.</p><div class="where"><b>Google Cloud → APIs &amp; Services → Credentials → API key</b></div></div></div>
+      <div class="key"><span class="badge opt">Optional</span><div class="ic">C</div><div><h4>Cloudflare</h4><p>Faster AI thumbnail pictures. Without it, Pollinations is used for free.</p><div class="where"><b>dash.cloudflare.com</b>: copy Account ID · My Profile → API Tokens → “Workers AI” template</div></div></div>
     </div>
     <div class="cols" style="margin-top:7mm;gap:6mm">
       <div>
         <div class="sec-title" style="margin-top:0">How to save a key</div>
         <div class="steps">
           <div class="step"><div><h4>Copy the key on the service's website</h4></div></div>
-          <div class="step"><div><h4>Open <span class="path-txt">Settings</span> in TubePilot</h4><p>Paste it into the matching box. Cloudflare goes into the <b>AI pictures</b> card.</p></div></div>
+          <div class="step"><div><h4>Open <span class="path-txt">Settings</span> in Nuria</h4><p>Paste it into the matching box. Cloudflare goes into the <b>AI pictures</b> card.</p></div></div>
           <div class="step"><div><h4>Press <span class="click">Save keys</span>, then <span class="click">Test AI</span></h4><p>A saved key shows only its last 4 characters.</p></div></div>
         </div>
       </div>
@@ -305,20 +309,20 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
 
 <!-- ============ 5. CHANNEL ============ -->
 <section class="page">
-  <div class="stage-hero g-mint"><div class="num">3</div>
-    <div class="kicker">Stop 3 · 5 minutes</div><h1>Create your channel</h1>
-    <p>A channel in TubePilot is a profile that tells the AI what your YouTube channel is about and how your videos should look and sound.</p>
+  <div class="stage-hero"><div class="num">3</div>
+    <div class="kicker">Stop 3 · 8 minutes</div><h1>Create your channel</h1>
+    <p>A channel in Nuria is a profile that tells the AI what your YouTube channel is, what kind of videos it makes, and how they look and sound.</p>
     <div class="chips"><span>Where: Channels → New channel</span><span>Change anything later</span></div>
   </div>
   <div class="body cols">
     <div>
       <div class="steps">
         <div class="step"><div><h4>Click <span class="path-txt">Channels</span> → <span class="click">New channel</span></h4></div></div>
-        <div class="step"><div><h4>Name it like your YouTube channel</h4><p>For example <b>Educating Finance</b>. It's only a label in TubePilot.</p></div></div>
+        <div class="step"><div><h4>Name it like your YouTube channel</h4><p>For example <b>Educating Finance</b>. It's only a label in Nuria.</p></div></div>
         <div class="step"><div><h4>Describe the niche and audience</h4><p>“Money and economics explained simply” · “Young adults who want to understand money.”</p></div></div>
-        <div class="step"><div><h4>Pick the look and the voice</h4><p>Editing style, AI voice or your own voice, video length, Shorts per video, accent colour.</p></div></div>
-        <div class="step"><div><h4>Set your thumbnail style</h4><p>Describe the pictures in plain words. For the words on them, describe the look and press <span class="click">Apply</span>, or pick position, font and effect yourself (page 9).</p></div></div>
-        <div class="step"><div><h4>Set your posting plan</h4><p>The days your long video goes up, its time, and how many Shorts a day (page 10).</p></div></div>
+        <div class="step"><div><h4>Pick the type, look and voice</h4><p>Normal, quiz or kids stories (next page). Then the look (leave it on <b>Auto</b>), the narrator voice, video length and Shorts.</p></div></div>
+        <div class="step"><div><h4>Set your thumbnail style</h4><p>Describe the pictures in plain words. For the words on them, describe the look and press <span class="click">Apply</span>, or pick position, font and effect yourself (page 10).</p></div></div>
+        <div class="step"><div><h4>Set your posting plan</h4><p>The days your long video goes up, its time, and how many Shorts a day (page 11).</p></div></div>
         <div class="step"><div><h4>Add rules and research keywords</h4><p>Rules such as “Never give investment advice”. Keywords are searched on YouTube to find what's getting views.</p></div></div>
         <div class="step"><div><h4>Press <span class="click">Create channel</span></h4></div></div>
       </div>
@@ -326,13 +330,14 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
     <div>
       <div class="mock">
         <div class="bar"><i></i><i></i><i></i></div>
-        <div style="font-family:Poppins;font-size:12pt;font-weight:700">Create a channel</div>
+        <div class="ttl">Create a channel</div>
         <div class="lbl">Channel name</div><div class="in hl">Educating Finance</div>
         <div class="lbl">Niche</div><div class="in">Money and economics explained simply</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:3mm">
-          <div><div class="lbl">Editing style</div><div class="in">Documentary</div></div>
-          <div><div class="lbl">Voice</div><div class="in">AI voice</div></div>
+          <div><div class="lbl">Channel type</div><div class="in">Normal channel</div></div>
+          <div><div class="lbl">Look</div><div class="in">Auto</div></div>
         </div>
+        <div class="lbl">Narrator voice</div><div class="in">Andrew: calm, clear explainer</div>
         <div class="lbl">Thumbnail look and feel</div><div class="in" style="line-height:1.4">Dark background, one glowing gold coin, red arrow, very simple</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:3mm">
           <div><div class="lbl">Picture from</div><div class="in">AI picture</div></div>
@@ -347,37 +352,72 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
   <div class="foot"><span>Stop 3 · Channel</span><span class="dots"><i></i><i></i><i class="on"></i><i></i><i></i><i></i></span><span>5</span></div>
 </section>
 
-<!-- ============ 6. GOOGLE APP ============ -->
+<!-- ============ 6. CHANNEL TYPES ============ -->
 <section class="page">
-  <div class="stage-hero g-sky"><div class="num">4</div>
+  <div class="stage-hero"><div class="num">3</div>
+    <div class="kicker">Stop 3 · Your kind of channel</div><h1>Normal, quiz or <em>kids stories</em></h1>
+    <p>When you make a channel, first pick what kind it is. The rest of the form changes to match, and so do the videos. You can run channels of different kinds side by side.</p>
+    <div class="chips"><span>Where: Channels → New channel → Channel type</span><span>Change it any time</span></div>
+  </div>
+  <div class="body">
+    <div class="kinds">
+      <div class="kind"><div class="ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 11-11"/><path d="m13 7 4 4"/><path d="M18 3v3M16.5 4.5h3M20 9v2M19 10h2M10 2v2M9 3h2"/></svg></div><h3>Normal channel</h3><p>Any topic you type, or ideas Nuria finds for your niche.</p>
+        <ul><li>Look on <b>Auto</b>: stock footage, motion graphics or whiteboard, whichever suits each topic</li><li>Long videos, with Shorts cut from them</li><li>An AI voice or your own</li></ul></div>
+      <div class="kind"><div class="ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4"/><path d="M12 17.4h.01"/></svg></div><h3>Quiz channel</h3><p>Math and geography quizzes, drawn on a whiteboard.</p>
+        <ul><li>The question and its options come first; the countdown starts after them</li><li>The answer turns green, with a short explanation</li><li>Viewers score themselves; quick-fire Shorts too</li></ul></div>
+      <div class="kind"><div class="ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5C7 18 10 18.5 12 20c2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5V20"/></svg></div><h3>Kids stories</h3><p>Picture-book stories for children.</p>
+        <ul><li>A new painting for every scene; the characters act, they don't talk</li><li>One calm storyteller reads it all, with read-along words</li><li>Needs the AI writer key (Gemini or Groq)</li></ul></div>
+    </div>
+    <div class="cols" style="margin-top:9mm;gap:7mm">
+      <div>
+        <div class="sec-title" style="margin-top:0">The narrator's voice</div>
+        <div class="shotbox" style="margin-top:2.5mm"><img src="img/app-voice.png" alt="The narrator voice picker"></div>
+        <p style="font-size:8.8pt;color:var(--ink-2);margin-top:3mm">Each type gets voices made for it: storytellers read slowly and warmly, quiz hosts sound bright, explainers are clear. Press <span class="click">Listen</span> to hear one before you save.</p>
+      </div>
+      <div>
+        <div class="sec-title" style="margin-top:0">What the channel posts</div>
+        <div class="steps" style="margin-top:2.5mm">
+          <div class="step"><div><h4>Long videos + Shorts, or Shorts only</h4><p>Choose it under <b>What the channel posts</b>.</p></div></div>
+          <div class="step"><div><h4>Separate Shorts every day</h4><p>0 to 8 a day, each made on its own about something new. A Shorts-only channel needs at least 1.</p></div></div>
+          <div class="step"><div><h4>Made for kids</h4><p>Tick it for a children's channel: every upload is marked “made for kids” on YouTube.</p></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Stop 3 · Channel types</span><span class="dots"><i></i><i></i><i class="on"></i><i></i><i></i><i></i></span><span>6</span></div>
+</section>
+
+<!-- ============ 7. GOOGLE APP ============ -->
+<section class="page">
+  <div class="stage-hero"><div class="num">4</div>
     <div class="kicker">Stop 4 · 20 minutes</div><h1>Build your Google app</h1>
     <p>YouTube only lets tools upload for you through a Google “app”. You make your own, for free, in Google Cloud. It can be in any Google account; the channel is chosen later.</p>
     <div class="chips"><span>Where: console.cloud.google.com</span><span>Free, no card needed</span></div>
   </div>
   <div class="body">
     <div class="flow">
-      <div><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18v13H3zM8 7V4h8v3"/></svg></div><h5>Project</h5><p>new, named TubePilot</p></div>
+      <div><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18v13H3zM8 7V4h8v3"/></svg></div><h5>Project</h5><p>new, named by Nuria</p></div>
       <div><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></div><h5>Branding</h5><p>name, emails, links</p></div>
       <div><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/></svg></div><h5>Publish</h5><p>In production</p></div>
       <div><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg></div><h5>YouTube APIs</h5><p>enable two</p></div>
       <div><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></svg></div><h5>Client</h5><p>ID + secret</p></div>
-      <div><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg></div><h5>Paste</h5><p>into TubePilot</p></div>
+      <div><div class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg></div><h5>Paste</h5><p>into Nuria</p></div>
     </div>
     <div class="cols" style="gap:7mm">
       <div class="steps">
-        <div class="step"><div><h4>Create a project</h4><p>Top bar project picker → <span class="click">New project</span> → name it <b>TubePilot</b> → Create, then select it.</p></div></div>
-        <div class="step"><div><h4>Start the Google Auth Platform</h4><p>Search <b>Google Auth Platform</b> → <span class="click">Get started</span>. App name <b>TubePilot</b>, your email, Audience <b>External</b>, accept the policy → Create.</p></div></div>
-        <div class="step"><div><h4>Complete Branding</h4><p>Add three links from your TubePilot address and <span class="click">Save</span>. <b>Do not upload a logo</b>; it forces a long verification.</p></div></div>
+        <div class="step"><div><h4>Create a project</h4><p>Top bar project picker → <span class="click">New project</span> → name it <b>by Nuria</b> → Create, then select it.</p></div></div>
+        <div class="step"><div><h4>Start the Google Auth Platform</h4><p>Search <b>Google Auth Platform</b> → <span class="click">Get started</span>. App name <b>by Nuria</b>, your email, Audience <b>External</b>, accept the policy → Create.</p></div></div>
+        <div class="step"><div><h4>Complete Branding</h4><p>Add three links from your Nuria address and <span class="click">Save</span>. <b>Do not upload a logo</b>; it forces a long verification.</p></div></div>
         <div class="step"><div><h4>Publish the app</h4><p><span class="path-txt">Audience</span> → <span class="click">Publish app</span> → Confirm, until it says <b>In production</b>. In Testing, Google logs you out every 7 days.</p></div></div>
       </div>
       <div class="steps" style="counter-reset:s 4">
         <div class="step"><div><h4>Turn on the YouTube services</h4><p>Search and <span class="click">Enable</span>: <b>YouTube Data API v3</b> and <b>YouTube Analytics API</b>.</p></div></div>
-        <div class="step"><div><h4>Create the client</h4><p><span class="path-txt">Clients</span> → <span class="click">Create client</span> → Web application, name TubePilot. Under Authorized redirect URIs, paste the Google address from <span class="path-txt">TubePilot Settings → Publishing</span>.</p></div></div>
+        <div class="step"><div><h4>Create the client</h4><p><span class="path-txt">Clients</span> → <span class="click">Create client</span> → Web application, name <b>by Nuria</b>. Under Authorized redirect URIs, paste the Google address from Nuria's <span class="path-txt">Settings → Publishing</span>.</p></div></div>
         <div class="step"><div><h4>Paste the Client ID and secret</h4><p>In <span class="path-txt">Settings → Publishing</span> → <span class="click">Save publishing settings</span>.</p></div></div>
       </div>
     </div>
     <div class="card" style="margin-top:6mm;display:grid;grid-template-columns:auto 1fr;gap:5mm;align-items:center">
-      <div class="kicker" style="writing-mode:vertical-rl;transform:rotate(180deg);color:var(--sky)">Branding links</div>
+      <div class="kicker" style="writing-mode:vertical-rl;transform:rotate(180deg)">Branding links</div>
       <div style="display:grid;gap:2mm;font-size:9pt">
         <div><span class="muted" style="display:inline-block;width:40mm">Application home page</span><span class="mono">https://your-address/about</span></div>
         <div><span class="muted" style="display:inline-block;width:40mm">Privacy policy link</span><span class="mono">https://your-address/privacy</span></div>
@@ -385,13 +425,15 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
         <div><span class="muted" style="display:inline-block;width:40mm">Authorized domain</span><span class="mono">your-address</span> <span class="muted">(without https://)</span></div>
       </div>
     </div>
+    <div class="tip info" style="margin-top:5mm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <div><b>Made this app back when the tool was called TubePilot?</b> Leave it as it is. The name in Google Cloud is only a label; it does not need to match.</div></div>
   </div>
-  <div class="foot"><span>Stop 4 · Google app</span><span class="dots"><i></i><i></i><i></i><i class="on"></i><i></i><i></i></span><span>6</span></div>
+  <div class="foot"><span>Stop 4 · Google app</span><span class="dots"><i></i><i></i><i></i><i class="on"></i><i></i><i></i></span><span>7</span></div>
 </section>
 
-<!-- ============ 7. CONNECT ============ -->
+<!-- ============ 8. CONNECT ============ -->
 <section class="page">
-  <div class="stage-hero g-violet"><div class="num">5</div>
+  <div class="stage-hero"><div class="num">5</div>
     <div class="kicker">Stop 5 · 3 minutes</div><h1>Connect your YouTube channel</h1>
     <p>Sign in with the Google account that owns or manages the channel. It does not have to be the account that made the Google app.</p>
     <div class="chips"><span>Where: Channels → your channel → YouTube → Connect</span></div>
@@ -400,12 +442,12 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
     <div class="cols-3">
       <div>
         <div class="gmock" style="height:58mm">
-          <div class="g"><span>G</span><span>o</span><span>o</span><span>g</span><span>l</span><span>e</span></div>
+          <div class="g">Sign in with Google</div>
           <div style="font-size:11pt;margin:2mm 0 3mm">Choose an account</div>
           <div style="display:flex;gap:2mm;align-items:center;padding:2mm;border-radius:8px"><div style="width:7mm;height:7mm;border-radius:50%;background:#c6cbd6"></div><div>Your name<br><span style="color:#5f6368;font-size:7.5pt">personal</span></div></div>
-          <div style="display:flex;gap:2mm;align-items:center;padding:2mm;border-radius:8px;background:#e8f0fe;outline:2px solid #4285f4"><div style="width:7mm;height:7mm;border-radius:50%;background:var(--coral)"></div><div><b>Educating Finance</b><br><span style="color:#5f6368;font-size:7.5pt">YouTube channel</span></div></div>
+          <div style="display:flex;gap:2mm;align-items:center;padding:2mm;border-radius:8px;background:#e8f0fe;outline:2px solid #4285f4"><div style="width:7mm;height:7mm;border-radius:50%;background:var(--amber)"></div><div><b>Educating Finance</b><br><span style="color:#5f6368;font-size:7.5pt">YouTube channel</span></div></div>
         </div>
-        <h4 style="font-family:Poppins;margin-top:3mm">① Pick the channel</h4><p style="font-size:8.8pt;color:var(--ink-2)">Choose the channel itself, not your personal name.</p>
+        <h4 style="margin-top:3mm">① Pick the channel</h4><p style="font-size:8.8pt;color:var(--ink-2)">Choose the channel itself, not your personal name.</p>
       </div>
       <div>
         <div class="gmock" style="height:58mm">
@@ -413,82 +455,82 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
           <div style="font-size:11pt;margin:2mm 0">Google hasn't verified this app</div>
           <div style="color:#5f6368;font-size:7.8pt">The app is requesting access to sensitive info…</div>
           <div style="margin-top:3mm;color:#1a73e8;font-weight:600;outline:2px solid #4285f4;display:inline-block;padding:1mm 2mm;border-radius:5px">Advanced</div>
-          <div style="margin-top:2mm;color:#1a73e8;text-decoration:underline">Go to TubePilot (unsafe)</div>
+          <div style="margin-top:2mm;color:#1a73e8;text-decoration:underline">Go to by Nuria (unsafe)</div>
         </div>
-        <h4 style="font-family:Poppins;margin-top:3mm">② Advanced → Go to TubePilot</h4><p style="font-size:8.8pt;color:var(--ink-2)">This warning is normal: the app is your own, so it is safe.</p>
+        <h4 style="margin-top:3mm">② Advanced → Go to by Nuria</h4><p style="font-size:8.8pt;color:var(--ink-2)">This warning is normal: the app is your own, so it is safe.</p>
       </div>
       <div>
         <div class="gmock" style="height:58mm">
-          <div style="font-size:10.5pt;margin-bottom:3mm">TubePilot wants access</div>
+          <div style="font-size:10.5pt;margin-bottom:3mm">by Nuria wants access</div>
           <div style="display:grid;gap:2mm;font-size:8pt">
             <div>☑ Manage your YouTube videos</div><div>☑ View your YouTube account</div><div>☑ View YouTube Analytics reports</div>
           </div>
           <div style="margin-top:4mm;background:#1a73e8;color:#fff;display:inline-block;padding:1.5mm 4mm;border-radius:6px;font-weight:600">Continue</div>
         </div>
-        <h4 style="font-family:Poppins;margin-top:3mm">③ Tick every box</h4><p style="font-size:8.8pt;color:var(--ink-2)">Then Continue. You'll land back in TubePilot.</p>
+        <h4 style="margin-top:3mm">③ Tick every box</h4><p style="font-size:8.8pt;color:var(--ink-2)">Then Continue. You'll land back in Nuria.</p>
       </div>
     </div>
     <div class="cols" style="margin-top:8mm;gap:7mm;align-items:center">
       <div class="mock">
         <div style="display:flex;align-items:center;gap:3mm">
-          <div style="width:10mm;height:10mm;border-radius:10px;background:#e62117;display:grid;place-items:center"><svg viewBox="0 0 10 12" style="width:9px;fill:#fff"><path d="M0 0l10 6-10 6z"/></svg></div>
+          <div style="width:10mm;height:10mm;border-radius:9px;background:var(--tile);display:grid;place-items:center;color:var(--ink)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg></div>
           <div class="grow"><b>YouTube</b><br><span class="muted">Educating Finance</span></div>
-          <span style="margin-left:auto;background:rgba(47,197,154,.18);color:#5fe0b8;border-radius:99px;padding:1mm 3mm;font-weight:600">● Connected</span>
+          <span style="margin-left:auto;background:#eef5f0;color:var(--green);border-radius:99px;padding:1mm 3mm;font-weight:600">● Connected</span>
         </div>
       </div>
       <div class="tip warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 18h.01"/></svg>
         <div><b>Channel missing from the list?</b> The account you chose isn't its Owner or Manager. In YouTube Studio → Settings → Permissions, add that email as <b>Manager</b>, then connect again.</div></div>
     </div>
   </div>
-  <div class="foot"><span>Stop 5 · Connect</span><span class="dots"><i></i><i></i><i></i><i></i><i class="on"></i><i></i></span><span>7</span></div>
+  <div class="foot"><span>Stop 5 · Connect</span><span class="dots"><i></i><i></i><i></i><i></i><i class="on"></i><i></i></span><span>8</span></div>
 </section>
 
-<!-- ============ 8. GO LIVE ============ -->
+<!-- ============ 9. GO LIVE ============ -->
 <section class="page">
-  <div class="stage-hero g-night"><div class="num">6</div>
+  <div class="stage-hero"><div class="num">6</div>
     <div class="kicker">Stop 6 · 10 minutes, plus Google's review</div><h1>Go live</h1>
-    <p>Three quick checks on YouTube's side, one test upload, then choose how much TubePilot does by itself.</p>
+    <p>Three quick checks on YouTube's side, one test upload, then choose how much Nuria does by itself.</p>
     <div class="chips"><span>youtube.com/verify</span><span>API audit form</span><span>Analytics → Autopilot</span></div>
   </div>
   <div class="body">
     <div class="cols-3">
-      <div class="card"><div class="kicker" style="color:var(--mint)">A · 2 min</div><h3 style="margin-top:1mm">Verify your phone</h3><p style="font-size:8.8pt;color:var(--ink-2);margin-top:1.5mm">At <b>youtube.com/verify</b>, signed in as the channel. It unlocks custom thumbnails and videos over 15 minutes.</p></div>
-      <div class="card"><div class="kicker" style="color:var(--gold)">B · 5 min</div><h3 style="margin-top:1mm">Apply for the audit</h3><p style="font-size:8.8pt;color:var(--ink-2);margin-top:1.5mm">Search “<b>YouTube API Services Audit and Quota Extension Form</b>”. Until Google approves it, uploads arrive <b>Private</b>. When approved, tick it in <span class="path-txt">Settings → Publishing</span>.</p></div>
-      <div class="card"><div class="kicker" style="color:var(--coral)">C · 3 min</div><h3 style="margin-top:1mm">Test one upload</h3><p style="font-size:8.8pt;color:var(--ink-2);margin-top:1.5mm">Open a ready video → <span class="click">Approve</span>. It goes on your plan; to test now, open <b>Publish → Post at another time</b> → Now. Check YouTube Studio → Content.</p></div>
+      <div class="card"><div class="kicker">A · 2 min</div><h3 style="margin-top:1mm">Verify your phone</h3><p style="font-size:8.8pt;color:var(--ink-2);margin-top:1.5mm">At <b>youtube.com/verify</b>, signed in as the channel. It unlocks custom thumbnails and videos over 15 minutes.</p></div>
+      <div class="card"><div class="kicker">B · 5 min</div><h3 style="margin-top:1mm">Apply for the audit</h3><p style="font-size:8.8pt;color:var(--ink-2);margin-top:1.5mm">Search “<b>YouTube API Services Audit and Quota Extension Form</b>”. Until Google approves it, uploads arrive <b>Private</b>. When approved, tick it in <span class="path-txt">Settings → Publishing</span>.</p></div>
+      <div class="card"><div class="kicker">C · 3 min</div><h3 style="margin-top:1mm">Test one upload</h3><p style="font-size:8.8pt;color:var(--ink-2);margin-top:1.5mm">Open a ready video → <span class="click">Approve</span>. It goes on your plan; to test now, open <b>Publish → Post at another time</b> → Now. Check YouTube Studio → Content.</p></div>
     </div>
     <div class="sec-title" style="margin-top:8mm">D · Choose your Autopilot mode <span class="muted" style="letter-spacing:0;text-transform:none;font-weight:500">· Analytics → Autopilot switch</span></div>
     <div class="modes">
-      <div class="mode"><span class="pill" style="background:#eef0f4;color:#5d6070">Off</span><h4>You drive</h4><p>Nothing happens by itself. You start each video and publish it yourself.</p></div>
-      <div class="mode rec"><span class="pill" style="background:#e8f8f2;color:#0d7a5c">Start here</span><h4>Review first</h4><p>TubePilot picks ideas and makes the videos and Shorts. You press Approve, and it goes on your posting plan.</p></div>
-      <div class="mode"><span class="pill" style="background:#ffe8e5;color:#c23a2f">After the audit</span><h4>Full auto</h4><p>Videos that pass the quality checks are approved and put on the plan by themselves. Anything doubtful waits for you.</p></div>
+      <div class="mode"><span class="pill">Off</span><h4>You drive</h4><p>Nothing happens by itself. You start each video and publish it yourself.</p></div>
+      <div class="mode rec"><span class="pill">Start here</span><h4>Review first</h4><p>Nuria picks ideas and makes the videos and Shorts. You press Approve, and it goes on your posting plan.</p></div>
+      <div class="mode"><span class="pill">After the audit</span><h4>Full auto</h4><p>Videos that pass the quality checks are approved and put on the plan by themselves. Anything doubtful waits for you.</p></div>
     </div>
     <div class="sec-title" style="margin-top:8mm">A posting day <span class="muted" style="letter-spacing:0;text-transform:none;font-weight:500">· example plan with 3 Shorts a day, times you choose</span></div>
     <div class="day">
       <div class="line"></div>
-      <div class="ev" style="left:8%"><div class="t">02:00</div><div class="m" style="background:#1d2140">✎</div><div class="l">Video is made</div></div>
-      <div class="ev" style="left:33%"><div class="t">09:00</div><div class="m" style="background:var(--sky)">S</div><div class="l">Short 1</div></div>
-      <div class="ev" style="left:52%"><div class="t">15:00</div><div class="m" style="background:var(--gold)">S</div><div class="l">Short 2</div></div>
-      <div class="ev" style="left:72%"><div class="t">18:00</div><div class="m" style="background:var(--coral);width:11mm;height:11mm;margin-top:.5mm">▶</div><div class="l"><b>Long video</b></div></div>
-      <div class="ev" style="left:90%"><div class="t">21:00</div><div class="m" style="background:var(--violet)">S</div><div class="l">Short 3</div></div>
+      <div class="ev" style="left:8%"><div class="t">02:00</div><div class="m">✎</div><div class="l">Video is made</div></div>
+      <div class="ev" style="left:33%"><div class="t">09:00</div><div class="m">S</div><div class="l">Short 1</div></div>
+      <div class="ev" style="left:52%"><div class="t">15:00</div><div class="m">S</div><div class="l">Short 2</div></div>
+      <div class="ev" style="left:72%"><div class="t">18:00</div><div class="m big">▶</div><div class="l"><b>Long video</b></div></div>
+      <div class="ev" style="left:90%"><div class="t">21:00</div><div class="m">S</div><div class="l">Short 3</div></div>
     </div>
     <div class="tip info" style="margin-top:6mm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg>
       <div><b>It learns as it goes.</b> Numbers update every 6 hours. After about 3 published videos, the AI writes lessons from your results and follows them in new ideas and scripts. You can delete any lesson you disagree with.</div></div>
   </div>
-  <div class="foot"><span>Stop 6 · Go live</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i class="on"></i></span><span>8</span></div>
+  <div class="foot"><span>Stop 6 · Go live</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i class="on"></i></span><span>9</span></div>
 </section>
 
-<!-- ============ 9. THUMBNAILS ============ -->
+<!-- ============ 10. THUMBNAILS ============ -->
 <section class="page">
-  <div class="stage-hero g-coral" style="background:linear-gradient(120deg,#c2185b,#ff5a4e)"><div class="num" style="font-size:150pt;top:4mm">✦</div>
+  <div class="stage-hero"><div class="num" style="font-style:italic">Aa</div>
     <div class="kicker">Every day · Thumbnails</div><h1>Make thumbnails your way</h1>
     <p>The picture is painted by AI from the video's topic, without any logo or writing in it. The words are yours: what they say and how they look.</p>
     <div class="chips"><span>Where: a video → Thumbnail tab</span><span>Or up front: New video → Thumbnail</span></div>
   </div>
   <div class="body">
     <div class="cols-3" style="gap:4mm">
-      <div><img src="img/thumb1.jpg" style="width:100%;border-radius:10px;display:block;box-shadow:0 12px 30px -16px rgba(0,0,0,.5)"><p class="muted" style="font-size:8pt;margin-top:1.5mm">Modern font · boxes · top left · <i>lying</i> highlighted red</p></div>
-      <div><img src="img/thumb2.jpg" style="width:100%;border-radius:10px;display:block;box-shadow:0 12px 30px -16px rgba(0,0,0,.5)"><p class="muted" style="font-size:8pt;margin-top:1.5mm">Classic tall font · black outline · left</p></div>
-      <div><img src="img/thumb3.jpg" style="width:100%;border-radius:10px;display:block;box-shadow:0 12px 30px -16px rgba(0,0,0,.5)"><p class="muted" style="font-size:8pt;margin-top:1.5mm">Neon glow · bottom · numbers highlighted</p></div>
+      <div><img src="img/thumb1.jpg" style="width:100%;border-radius:10px;display:block;box-shadow:0 12px 30px -18px rgba(29,28,26,.45)"><p class="muted" style="font-size:8pt;margin-top:1.5mm">Modern font · boxes · top left · <i>lying</i> highlighted red</p></div>
+      <div><img src="img/thumb2.jpg" style="width:100%;border-radius:10px;display:block;box-shadow:0 12px 30px -18px rgba(29,28,26,.45)"><p class="muted" style="font-size:8pt;margin-top:1.5mm">Classic tall font · black outline · left</p></div>
+      <div><img src="img/thumb3.jpg" style="width:100%;border-radius:10px;display:block;box-shadow:0 12px 30px -18px rgba(29,28,26,.45)"><p class="muted" style="font-size:8pt;margin-top:1.5mm">Neon glow · bottom · numbers highlighted</p></div>
     </div>
     <div class="cols" style="margin-top:7mm;gap:7mm">
       <div class="steps">
@@ -499,14 +541,14 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
       </div>
       <div>
         <div class="mock">
-          <div style="font-family:Poppins;font-weight:700;margin-bottom:3mm">Text style</div>
+          <div class="ttl" style="margin-bottom:3mm">Text style</div>
           <div style="display:grid;grid-template-columns:30mm 1fr;gap:4mm">
             <div><div class="lbl" style="margin-top:0">Position</div>
-              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1.2mm;background:#1c1d25;border:1px solid #2c2d38;border-radius:7px;padding:2mm;aspect-ratio:16/9">
-                <i style="background:rgba(255,90,78,.25);border-radius:3px;display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--coral);border-radius:2px"></b></i>
-                <i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:#3a3b46;border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:#3a3b46;border-radius:2px"></b></i>
-                <i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:#3a3b46;border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:#3a3b46;border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:#3a3b46;border-radius:2px"></b></i>
-                <i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:#3a3b46;border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:#3a3b46;border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:#3a3b46;border-radius:2px"></b></i>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1.2mm;background:#fbfaf8;border:1px solid var(--line-2);border-radius:7px;padding:2mm;aspect-ratio:16/9">
+                <i style="background:var(--amber-soft);border-radius:3px;display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--amber);border-radius:2px"></b></i>
+                <i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--line-2);border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--line-2);border-radius:2px"></b></i>
+                <i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--line-2);border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--line-2);border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--line-2);border-radius:2px"></b></i>
+                <i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--line-2);border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--line-2);border-radius:2px"></b></i><i style="display:grid;place-items:center"><b style="display:block;width:60%;height:3px;background:var(--line-2);border-radius:2px"></b></i>
               </div></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:2mm">
               <div><div class="lbl" style="margin-top:0">Font</div><div class="in">Modern rounded</div></div>
@@ -516,20 +558,20 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
             </div>
           </div>
           <div style="display:flex;gap:2mm;margin-top:3mm;align-items:center"><span class="muted" style="font-size:8pt">Colours</span>
-            <i style="width:9mm;height:5mm;border-radius:4px;background:#fff;display:block"></i><i style="width:9mm;height:5mm;border-radius:4px;background:#ff2d2d;display:block"></i><i style="width:9mm;height:5mm;border-radius:4px;background:#111;border:1px solid #3a3b46;display:block"></i>
+            <i style="width:9mm;height:5mm;border-radius:4px;background:#fff;border:1px solid var(--line-2);display:block"></i><i style="width:9mm;height:5mm;border-radius:4px;background:#ff2d2d;display:block"></i><i style="width:9mm;height:5mm;border-radius:4px;background:#111;display:block"></i>
             <span class="muted" style="font-size:8pt;margin-left:auto">☑ CAPITALS · ☑ Accent bar</span></div>
         </div>
         <div class="tip info" style="margin-top:5mm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-          <div><b>Set it once for the channel.</b> Channels → Thumbnail style uses the same controls; every new video follows it. Fonts: tall bold, modern rounded, elegant serif. Effects: outline, boxes, neon glow, soft shadow, plain.</div></div>
+          <div><b>Set it once for the channel.</b> Channels → Thumbnail style uses the same controls; every new video follows it. <b>Thumbnail testing</b> can show up to 3 versions on YouTube, one a day, and keep the one people click most. Fonts: tall bold, modern rounded, elegant serif. Effects: outline, boxes, neon glow, soft shadow, plain.</div></div>
       </div>
     </div>
   </div>
-  <div class="foot"><span>Every day · Thumbnails</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></span><span>9</span></div>
+  <div class="foot"><span>Every day · Thumbnails</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></span><span>10</span></div>
 </section>
 
-<!-- ============ 10. POSTING PLAN ============ -->
+<!-- ============ 11. POSTING PLAN ============ -->
 <section class="page">
-  <div class="stage-hero g-sky" style="background:linear-gradient(120deg,#0f766e,#4f8cff)"><div class="num" style="font-size:150pt;top:4mm">◷</div>
+  <div class="stage-hero"><div class="num">7</div>
     <div class="kicker">Every day · Posting</div><h1>Your posting plan</h1>
     <p>One place decides when things go up: the days for the long video, and how many Shorts a day. Shorts can come from any video.</p>
     <div class="chips"><span>Where: Channels → your channel → Posting plan</span></div>
@@ -552,6 +594,7 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
         <div class="steps">
           <div class="step"><div><h4>Pick the long-video days</h4><p>Tap days, or <span class="click">Whole week</span>. Set the time.</p></div></div>
           <div class="step"><div><h4>Choose Shorts per day</h4><p>0 to 8. Their times fill in by themselves (09:00 to 21:00); change them if you like.</p></div></div>
+          <div class="step"><div><h4>Add separate Shorts, if you like</h4><p><b>Separate Shorts every day</b> (0 to 8) are made on their own, about something new.</p></div></div>
           <div class="step"><div><h4>Check the summary and Save</h4><p>It shows videos a week, Shorts a week, and how many Shorts are cut from each video (up to 6).</p></div></div>
         </div>
       </div>
@@ -565,32 +608,33 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
       </div>
     </div>
   </div>
-  <div class="foot"><span>Every day · Posting plan</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></span><span>10</span></div>
+  <div class="foot"><span>Every day · Posting plan</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></span><span>11</span></div>
 </section>
 
-<!-- ============ 11. TROUBLESHOOTING ============ -->
+<!-- ============ 12. TROUBLESHOOTING ============ -->
 <section class="page pad">
   <div class="kicker">If something goes wrong</div>
-  <h1 style="font-size:28pt;margin:2mm 0 8mm">You see this → do this</h1>
-  <div class="fix"><div class="err"><b>Error 400: redirect_uri_mismatch</b>when connecting YouTube</div><div class="arrow">→</div><div class="do">Copy the Google address again from <b>Settings → Publishing</b>, replace it in Google Cloud under <b>Clients → TubePilot</b>, Save, then wait 5 minutes.</div></div>
+  <h1 style="font-size:38pt;margin:2mm 0 6mm">You see this, <em>do this</em></h1>
+  <div class="fix"><div class="err"><b>Error 400: redirect_uri_mismatch</b>when connecting YouTube</div><div class="arrow">→</div><div class="do">Copy the Google address again from <b>Settings → Publishing</b>, replace it in Google Cloud under <b>Clients</b> (your app's client), Save, then wait 5 minutes.</div></div>
   <div class="fix"><div class="err"><b>“Access blocked”</b>or the connection drops after a week</div><div class="arrow">→</div><div class="do"><b>Audience</b> must say <b>In production</b>. If it says Testing, press Publish app.</div></div>
-  <div class="fix"><div class="err"><b>Publish app is greyed out</b>“complete your Branding”</div><div class="arrow">→</div><div class="do">Fill in the home page, privacy policy and terms links (page 6) and press Save on Branding.</div></div>
+  <div class="fix"><div class="err"><b>Publish app is greyed out</b>“complete your Branding”</div><div class="arrow">→</div><div class="do">Fill in the home page, privacy policy and terms links (page 7) and press Save on Branding.</div></div>
   <div class="fix"><div class="err"><b>Uploads arrive as Private</b></div><div class="arrow">→</div><div class="do">Normal until Google approves your API audit. Meanwhile, switch a video to Public in YouTube Studio.</div></div>
   <div class="fix"><div class="err"><b>“Watch-time numbers are missing”</b>on the Analytics page</div><div class="arrow">→</div><div class="do">Enable the <b>YouTube Analytics API</b>, then Disconnect and Connect YouTube again.</div></div>
   <div class="fix"><div class="err"><b>The wrong channel got connected</b></div><div class="arrow">→</div><div class="do">Disconnect, Connect again, and pick the channel, not your personal name.</div></div>
   <div class="fix"><div class="err"><b>“I need an AI key to think”</b>or videos fail at the script</div><div class="arrow">→</div><div class="do">Add a Gemini key in Settings and press <b>Test AI</b>. Add Groq as a backup.</div></div>
-  <div class="fix"><div class="err"><b>The voice sounds robotic</b>in a scene</div><div class="arrow">→</div><div class="do">Click <b>Ask TubePilot</b>: “scene 4 sounds robotic”. It records the scene again and remembers the lesson.</div></div>
+  <div class="fix"><div class="err"><b>“Stories need the AI writer”</b>on a kids story</div><div class="arrow">→</div><div class="do">Add a Gemini or Groq key in Settings, open the story and press <b>Try again</b>.</div></div>
+  <div class="fix"><div class="err"><b>The voice sounds robotic</b>in a scene</div><div class="arrow">→</div><div class="do">Click <b>Ask Nuria</b>: “scene 4 sounds robotic”. It records the scene again and remembers the lesson.</div></div>
   <div class="fix"><div class="err"><b>I don't like a thumbnail</b></div><div class="arrow">→</div><div class="do">Thumbnail tab: describe an idea → <b>Make a new picture</b>, or <b>Keep picture, update text</b>. Old versions stay.</div></div>
-  <div class="fix"><div class="err"><b>AI pictures are slow or fail</b></div><div class="arrow">→</div><div class="do">Add a free Cloudflare account in <b>Settings → AI pictures</b>. Meanwhile TubePilot uses a frame from the video.</div></div>
+  <div class="fix"><div class="err"><b>AI pictures are slow or fail</b></div><div class="arrow">→</div><div class="do">Add a free Cloudflare account in <b>Settings → AI pictures</b>. Meanwhile Nuria uses a frame from the video.</div></div>
   <div class="fix"><div class="err"><b>Shorts times stay empty</b></div><div class="arrow">→</div><div class="do">More Shorts per day than your videos give. Add a long-video day or lower Shorts per day.</div></div>
-  <div class="foot"><span>Troubleshooting</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></span><span>11</span></div>
+  <div class="foot"><span>Troubleshooting</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></span><span>12</span></div>
 </section>
 
-<!-- ============ 10. CHECKLIST ============ -->
+<!-- ============ 13. CHECKLIST ============ -->
 <section class="page pad">
   <div style="display:flex;justify-content:space-between;align-items:flex-end">
-    <div><div class="kicker">Tick as you go</div><h1 style="font-size:28pt;margin-top:2mm">Setup checklist</h1></div>
-    <div class="display" style="font-size:46pt;color:var(--line)">✓</div>
+    <div><div class="kicker">Tick as you go</div><h1 style="font-size:40pt;margin-top:2mm">Setup checklist</h1></div>
+    <div class="display" style="font-size:60pt;color:#e3ded5">✓</div>
   </div>
   <div class="sec-title">1 · Account</div>
   <div class="check"><span class="box"></span><span>Signed in with my account name and password</span><span class="st">2 min</span></div>
@@ -600,7 +644,7 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
   <div class="check"><span class="box"></span><span>Pixabay key saved</span><span class="st">needed</span></div>
   <div class="check"><span class="box"></span><span>Pexels, Groq, Cloudflare added</span><span class="st">optional</span></div>
   <div class="sec-title">3 · Channel</div>
-  <div class="check"><span class="box"></span><span>Channel created: niche, voice, style, thumbnail style</span><span class="st">5 min</span></div>
+  <div class="check"><span class="box"></span><span>Channel created: type, niche, voice, look, thumbnail style</span><span class="st">8 min</span></div>
   <div class="check"><span class="box"></span><span>Posting plan saved: long-video days and Shorts per day</span><span class="st">2 min</span></div>
   <div class="check"><span class="box"></span><span>First test video made and watched</span><span class="st">20–60 min</span></div>
   <div class="sec-title">4 · Google app</div>
@@ -615,7 +659,7 @@ code, .mono { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-siz
   <div class="check"><span class="box"></span><span>API audit form sent (approved later by Google)</span><span class="st">5 min</span></div>
   <div class="check"><span class="box"></span><span>Test upload visible in YouTube Studio</span><span class="st">3 min</span></div>
   <div class="check"><span class="box"></span><span>Autopilot set to <b>Review first</b></span><span class="st">1 min</span></div>
-  <div class="foot"><span>Checklist</span><span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><span>12</span></div>
+  <div class="foot"><span>Checklist</span><span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><span>13</span></div>
 </section>
 
 </body>

@@ -1,4 +1,4 @@
-"""Read SVG path data into points, so TubePilot knows every stroke's length and shape.
+"""Read SVG path data into points, so Nuria knows every stroke's length and shape.
 
 Knowing the exact length of each stroke lets the editor plan when the pen draws it, and place its
 sound on the very same frames.

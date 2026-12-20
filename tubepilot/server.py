@@ -122,7 +122,7 @@ async def lifespan(_app: FastAPI):
     worker.stop()
 
 
-app = FastAPI(title="TubePilot", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="by Nuria", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 @app.middleware("http")
@@ -1312,79 +1312,86 @@ app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 
 # ------------------------------------------------------------------ public pages (Google asks for these)
 _PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} · TubePilot</title><style>body{{font:16px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#e8e8ea;background:#0e0f12}}
-h1{{font-size:28px}}h2{{font-size:19px;margin-top:28px}}a{{color:#ff7268}}
-.yt{{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;margin:24px 0;border:1px solid #2a2b31;border-radius:14px;background:#16171b}}
-.yt-badge{{flex:none;width:44px;height:30px;border-radius:8px;background:#ff0000;color:#fff;display:grid;place-items:center;font-size:14px}}footer{{margin-top:40px;color:#9a9aa3;font-size:14px}}</style></head>
-<body>{body}<footer><a href="/about">About</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms</a></footer></body></html>"""
+<title>{title} · by Nuria</title><link rel="icon" href="/assets/favicon.svg?v=4" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Instrument+Serif&display=swap" rel="stylesheet">
+<style>body{{font:16px/1.65 Inter,system-ui,sans-serif;max-width:720px;margin:56px auto;padding:0 22px;color:#1d1c1a;background:#f7f6f3;-webkit-font-smoothing:antialiased}}
+h1,h2{{font-family:"Instrument Serif",Georgia,serif;font-weight:400;letter-spacing:-.01em;line-height:1.1}}h1{{font-size:44px;margin:26px 0 18px}}h2{{font-size:26px;margin:36px 0 8px}}
+a{{color:#1d1c1a;text-decoration:underline;text-decoration-color:#c9c4ba;text-underline-offset:3px}}a:hover{{text-decoration-color:#1d1c1a}}
+.mark{{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:#1d1c1a}}.mark img{{width:28px;height:28px;border-radius:8px}}
+.mark i{{font-style:normal;font-size:12px;color:#8b867e}}.mark b{{font:400 24px "Instrument Serif",Georgia,serif}}
+.yt{{display:flex;gap:14px;align-items:flex-start;padding:18px 20px;margin:28px 0;border:1px solid #e8e5df;border-radius:12px;background:#fff;box-shadow:0 1px 2px rgba(29,28,26,.04)}}
+.yt-badge{{flex:none;width:44px;height:30px;border-radius:8px;background:#ff0000;color:#fff;display:grid;place-items:center;font-size:14px}}
+footer{{margin-top:48px;padding-top:18px;border-top:1px solid #e8e5df;color:#8b867e;font-size:14px}}</style></head>
+<body><a class="mark" href="/"><img src="/assets/favicon.svg?v=4" alt=""><span><i>by</i> <b>Nuria</b></span></a>{body}<footer><a href="/about">About</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms</a></footer></body></html>"""
 
-_ABOUT = """<h1>TubePilot</h1>
-<p>TubePilot is a private, self-hosted tool that helps one creator make videos for their own YouTube channel:
+_ABOUT = """<h1>About</h1>
+<p><b>by Nuria</b> (formerly TubePilot) is a private, self-hosted tool that helps one creator make videos for their own YouTube channel:
 it writes scripts, records an AI voice-over, edits the video with stock footage, makes a thumbnail and Shorts,
 and uploads them to the creator's own channel at the times the creator chooses.</p>
 <p>It is not a public service. Only the owner of this server can sign in.</p>
 <div class="yt"><span class="yt-badge">&#9654;</span><div><b>Works with YouTube</b><br>
-TubePilot uses <b>YouTube API Services</b> to upload the owner's videos to their own YouTube channel and to read that
-channel's statistics. By using TubePilot you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.
+Nuria uses <b>YouTube API Services</b> to upload the owner's videos to their own YouTube channel and to read that
+channel's statistics. By using Nuria you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.
 Read our <a href="/privacy"><b>Privacy policy</b></a> and <a href="/terms"><b>Terms of service</b></a>, and the
 <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</div></div>
 <p><a href="/">Sign in</a></p>"""
 
 _PRIVACY = """<h1>Privacy policy</h1>
-<p>Last updated: 17 December 2026.</p>
-<p>TubePilot is a private tool run by the owner of this website for their own YouTube channel.
-<b>TubePilot uses YouTube API Services.</b> By using TubePilot you agree to be bound by the
+<p>Last updated: 19 December 2026.</p>
+<p><b>by Nuria</b> (formerly TubePilot), called Nuria below, is a private tool run by the owner of this website for their own YouTube channel.
+<b>Nuria uses YouTube API Services.</b> By using Nuria you agree to be bound by the
 <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and Google's handling of your data is described in the
 <a href="https://policies.google.com/privacy">Google Privacy Policy</a> (http://www.google.com/policies/privacy).</p>
-<h2>What Google and YouTube data TubePilot accesses</h2>
-<p>When the owner connects a YouTube channel, TubePilot asks Google for permission to:</p>
+<h2>What Google and YouTube data Nuria accesses</h2>
+<p>When the owner connects a YouTube channel, Nuria asks Google for permission to:</p>
 <ul><li><b>Upload videos</b> (youtube.upload) to the connected channel, with their title, description and thumbnail, when the
 owner approves them or turns on automatic posting;</li>
 <li><b>Read the channel's details and video statistics</b> (youtube.readonly), such as the channel name and the views, likes
 and comment counts of its videos;</li>
 <li><b>Read YouTube Analytics reports</b> (yt-analytics.readonly) for that channel, such as watch time and audience retention.</li></ul>
-<p>TubePilot also searches public YouTube videos in the owner's niche (titles and view counts) to suggest topics.</p>
+<p>Nuria also searches public YouTube videos in the owner's niche (titles and view counts) to suggest topics.</p>
 <h2>How the data is used, stored and shared</h2>
 <p>The data is used only to publish the owner's videos and to show the owner how their videos perform, so the tool can suggest
-better topics. It is stored only on this server, in files readable only by the TubePilot service. The access token is stored
+better topics. It is stored only on this server, in files readable only by the Nuria service. The access token is stored
 the same way and is used only to make the requests listed above. The data is <b>never sold, never shared</b> with any other
 person or company, and never used for advertising.</p>
-<p>TubePilot's use and transfer of information received from Google APIs adheres to the
+<p>Nuria's use and transfer of information received from Google APIs adheres to the
 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
 including the Limited Use requirements.</p>
 <h2>Other services</h2>
 <p>Video scripts and thumbnail picture descriptions may be sent to AI services (such as Google Gemini, Groq, Cloudflare or
 Pollinations) to write text and make pictures. No YouTube or Google account data is sent to them.</p>
 <h2>Cookies and device information</h2>
-<p>TubePilot places one cookie in the browser: a sign-in session cookie, so the owner stays signed in. It is not used for
-tracking or advertising, and no other information is stored on or collected from the user's device. TubePilot does not use
+<p>Nuria places one cookie in the browser: a sign-in session cookie, so the owner stays signed in. It is not used for
+tracking or advertising, and no other information is stored on or collected from the user's device. Nuria does not use
 any third-party cookies or analytics.</p>
 <h2>Revoking access and deleting data</h2>
-<p>Access can be revoked at any time: in TubePilot (Channels &rarr; Disconnect), or on the Google security settings page at
+<p>Access can be revoked at any time: in Nuria (Channels &rarr; Disconnect), or on the Google security settings page at
 <a href="https://security.google.com/settings/security/permissions">security.google.com/settings/security/permissions</a>.
 Disconnecting deletes the stored access token at once.</p>
-<p>YouTube data stored by TubePilot (statistics and analytics reports) is deleted when the channel or the account is deleted
-from TubePilot. On request, all stored YouTube data is deleted within 7 days. TubePilot refreshes stored statistics at least
+<p>YouTube data stored by Nuria (statistics and analytics reports) is deleted when the channel or the account is deleted
+from Nuria. On request, all stored YouTube data is deleted within 7 days. Nuria refreshes stored statistics at least
 every 30 days and does not keep YouTube data it can no longer refresh: if access is revoked, the stored YouTube data is
 deleted within 30 days.</p>
 <h2>Contact</h2>
 <p>Questions or deletion requests: use the support email shown on the Google sign-in screen for this app.</p>"""
 
 _TERMS = """<h1>Terms of service</h1>
-<p>Last updated: 17 December 2026.</p>
-<h2>About TubePilot</h2>
-<p>TubePilot is a private, self-hosted tool that its owner uses to make videos and publish them to their own YouTube channel.
+<p>Last updated: 19 December 2026.</p>
+<h2>About by Nuria</h2>
+<p><b>by Nuria</b> (formerly TubePilot), called Nuria below, is a private, self-hosted tool that its owner uses to make videos and publish them to their own YouTube channel.
 It is not offered to the public.</p>
 <h2>YouTube</h2>
-<p>TubePilot uses YouTube API Services. By using TubePilot you agree to be bound by the
+<p>Nuria uses YouTube API Services. By using Nuria you agree to be bound by the
 <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. How Google handles data is described in the
-<a href="https://policies.google.com/privacy">Google Privacy Policy</a>. How TubePilot handles data is described in our
+<a href="https://policies.google.com/privacy">Google Privacy Policy</a>. How Nuria handles data is described in our
 <a href="/privacy">Privacy policy</a>.</p>
 <h2>Use</h2>
-<p>TubePilot may only be used to publish content the user has the right to publish, in line with YouTube's Community
+<p>Nuria may only be used to publish content the user has the right to publish, in line with YouTube's Community
 Guidelines and policies. It is not used to post comments, change other channels, or collect anyone else's data.</p>
 <h2>Revoking access</h2>
-<p>You can stop TubePilot's access to YouTube at any time in TubePilot (Disconnect) or at
+<p>You can stop Nuria's access to YouTube at any time in Nuria (Disconnect) or at
 <a href="https://security.google.com/settings/security/permissions">security.google.com/settings/security/permissions</a>.</p>
 <h2>No warranty</h2>
 <p>The tool is provided as is, without any warranty.</p>"""

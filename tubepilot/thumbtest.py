@@ -1,5 +1,5 @@
 """Thumbnail testing: every long video gets a few clearly different thumbnails (another picture, the words in
-another place, another colour). After it is posted, TubePilot shows each one on YouTube in turn, one day at a
+another place, another colour). After it is posted, Nuria shows each one on YouTube in turn, one day at a
 time (A B C, then C B A so no version gets only the fresh first days), reads how often people clicked when they
 saw it (YouTube Analytics: impressions and click-through rate; views per day when those are not available),
 then keeps the winner. What wins is remembered per channel, so later videos start from the designs this

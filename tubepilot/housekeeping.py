@@ -1,12 +1,12 @@
 """Keeps the server's disk from filling up.
 
 What takes space: each video folder holds the final video, a preview, the Shorts, and "work" files
-(edit pieces, voice). The free stock footage cache grows too. TubePilot cleans up by itself:
+(edit pieces, voice). The free stock footage cache grows too. Nuria cleans up by itself:
 
   1. Right after a video is edited: the edit pieces are deleted (only the finished files, the voice
      and a caption-free copy for thumbnail frames are kept).
   2. KEEP_DAYS after a video and ALL its Shorts are posted (default 7, set in Settings -> Storage):
-     the video files are deleted. YouTube keeps the video; TubePilot keeps the script, thumbnail,
+     the video files are deleted. YouTube keeps the video; Nuria keeps the script, thumbnail,
      title, links and stats, so analytics and learning keep working.
   3. Rejected videos: their files are deleted KEEP_DAYS after they were rejected.
   4. Autopilot videos nobody reviewed for STALE_DAYS (Review-first mode left alone): their files are

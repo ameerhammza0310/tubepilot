@@ -1,15 +1,19 @@
-# TubePilot
+# by Nuria
 
-A free YouTube automation engine. Give it a topic and it makes a finished video:
+*(formerly TubePilot)* A free, self-running YouTube studio. Give it a topic, or let autopilot pick one, and it makes a finished video:
 
-**topic → AI script → natural voiceover → stock footage → edited video with captions → thumbnail → vertical Shorts**
+**topic → AI script → natural voiceover → footage, motion graphics or whiteboard → edited video with captions → thumbnail → vertical Shorts**
 
 Everything it uses is free: Gemini/Groq free AI tiers, edge-tts voices, Pexels/Pixabay footage, FFmpeg.
 It does not need Claude to run.
 
-> Status: **TubePilot 3.0**: channel types (normal, quiz, kids stories), Auto look, Shorts-only channels,
-> daily Shorts, made-for-kids uploads, voices per channel type, thumbnail testing, new design.
-> Next: competitor research. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> Status: **by Nuria**: the tool is renamed (it was TubePilot 3.0) and has a light, calm design and a new icon.
+> 3.0 brought channel types (normal, quiz, kids stories), Auto look, Shorts-only channels, daily Shorts,
+> made-for-kids uploads, voices per channel type and thumbnail testing. See [docs/ROADMAP.md](docs/ROADMAP.md).
+>
+> The name is **by Nuria** in the logo and titles and **Nuria** in sentences. The code package, the server
+> folders (`/opt/tubepilot`) and the `tubepilot` service keep their old names on purpose: renaming them would
+> break the server setup, and you never see them.
 
 ---
 
@@ -40,15 +44,15 @@ the `https://` address; on a plain `http://` address use *Upload* with your phon
 posts the video to YouTube and the Shorts to YouTube Shorts and Instagram Reels, now or at set times,
 with AI use disclosed. Posts show their links and view counts.
 
-**Ask TubePilot.** The round button at the bottom right opens a chat. Tell it what you want changed,
+**Ask Nuria.** The round button at the bottom right opens a chat. Tell it what you want changed,
 like you would tell an editor ("scene 4 sounds robotic", "thumbnails with fewer words", "make the
 channel punchier"). It shows exactly what it will change (re-record scenes, rewrite a line, new
 footage, thumbnail text, title, channel settings) and does nothing until you press *Apply*. Feedback
 about future videos is saved as the channel's **Lessons learned**, which every new script follows.
 Things it cannot do yet go on a **Wish list** instead of being faked.
 
-**Quality checks.** After every edit TubePilot checks the voice, caption timing, pauses, length,
-footage and thumbnail, and shows the result next to the video. *Ask TubePilot to fix these* hands the
+**Quality checks.** After every edit Nuria checks the voice, caption timing, pauses, length,
+footage and thumbnail, and shows the result next to the video. *Ask Nuria to fix these* hands the
 problems to the assistant.
 
 **Downloads.** The player shows a lighter 720p copy so it plays smoothly; *Download video* gives the
@@ -74,28 +78,28 @@ the idea, words and look up front.
 Every version is kept; click one to use it.
 
 **Fully automatic AI thumbnails** (free): add a free Cloudflare account in Settings → AI pictures.
-For every video TubePilot writes one prompt: your channel's fixed style (Channels → Thumbnail style),
+For every video Nuria writes one prompt: your channel's fixed style (Channels → Thumbnail style),
 the topic, a picture idea, your words and text style, and the size (1280×720). Cloudflare's Lucid
 Origin (then FLUX.2 klein) draws the whole thumbnail, words included. Your free Gemini key then looks
-at the picture and checks every word is spelled right and it looks clean; if not, TubePilot draws
+at the picture and checks every word is spelled right and it looks clean; if not, Nuria draws
 again (3 tries at most), and if it still fails it places the words itself on a clean AI picture, so
 a thumbnail is never broken. Cloudflare's free daily allowance (10,000 "neurons") covers about 3
 thumbnails a day. Gemini pictures are used too if Google allows them on your key. With no AI service
-set up, TubePilot uses the best video frame. Keyless Pollinations is no longer used on auto (it now
+set up, Nuria uses the best video frame. Keyless Pollinations is no longer used on auto (it now
 returns small, low-quality pictures); it is used only with a Pollinations key.
 
 Optional: *Or make it yourself in Gemini or ChatGPT* writes the same prompt for you to paste there;
 upload the picture and it becomes the thumbnail.
 
-**Autopilot** (per channel): pick days and a time. At that time TubePilot takes the best unused idea
+**Autopilot** (per channel): pick days and a time. At that time Nuria takes the best unused idea
 (writing new ones when fewer than 3 are left), makes the video and its Shorts, and puts them in Review.
 
 **Full autopilot** (per channel, "Post automatically, no review needed"): when an autopilot video passes the
-quality checks, TubePilot approves it and schedules it on YouTube: the long video at the daily posting time,
+quality checks, Nuria approves it and schedules it on YouTube: the long video at the daily posting time,
 each Short in the next free Shorts slot after it (default 09:00, 13:00, 21:00). A video that fails a check
 waits in Videos with the reason. When 3 days of videos are already waiting, autopilot pauses making new ones.
 
-**Analytics and learning** (Analytics page): every 6 hours TubePilot reads each published video's views,
+**Analytics and learning** (Analytics page): every 6 hours Nuria reads each published video's views,
 likes, average % watched and subscribers gained, plus channel subscribers. Every 3 days the AI compares the
 best and worst performers and writes lessons (delete any you disagree with); new ideas and scripts follow
 them. Every 3 days it also searches YouTube for your research keywords to see what is getting views in the
@@ -177,7 +181,7 @@ carries on under it. Once the long video is posted, the Short's description link
 Without AI (or with your own recorded voice) a Short is cut from the long video as before, and still gets the
 outro. The Short scripts are saved as `short_1_script.json` …, so a remake does not write them again.
 
-## Video looks (TubePilot 2.0)
+## Video looks
 
 Pick a look per channel (**Video look** in the channel settings) or per video (the menu next to *Make video*).
 A finished video can be made again in another look from its page (*Remake*); the script and voice are kept.
@@ -292,14 +296,14 @@ If a run stops halfway, continue it: `python -m tubepilot make --resume data/acc
 ## Channels (any topic)
 
 Create channels in the dashboard (**Channels → New channel**). The files in `channels/` are starters
-copied into each new account; `money-explained.yaml` is the first one. TubePilot 3.0 runs several channels
+copied into each new account; `money-explained.yaml` is the first one. Nuria runs several channels
 side by side (for example a normal channel, a quiz channel and a kids story channel).
 
-### Channel types (TubePilot 3.0)
+### Channel types
 
 | Type | What it makes | Look |
 |---|---|---|
-| **Normal channel** | any topic, from AI ideas | **Auto** (default): for each video TubePilot reads the script and picks stock footage (things a camera can film), premium motion graphics (numbers and data) or whiteboard (how and why something works), with some variety. You can still pick a look per video. |
+| **Normal channel** | any topic, from AI ideas | **Auto** (default): for each video Nuria reads the script and picks stock footage (things a camera can film), premium motion graphics (numbers and data) or whiteboard (how and why something works), with some variety. You can still pick a look per video. |
 | **Quiz channel** | math and geography quizzes, easy to hard; viewers score themselves | whiteboard quiz: the question and options are drawn and read, then a pause, then the countdown, then the right answer turns green with one line of explanation. Every answer is worked out (math) or taken from map data (Natural Earth), never guessed; AI-written extra questions are checked by a second AI pass. |
 | **Kids stories** | gentle picture-book stories with a lesson, with recurring characters | storybook: a new AI painting for each scene, read by one storyteller (characters do not talk in their own voices), read-along captions |
 
@@ -321,7 +325,7 @@ Settings per channel:
 Each long video gets a few clearly different thumbnails: the same picture with the words in another place
 or colour, and another picture. The words never cover more than about 40% of the image, and a quiz
 thumbnail always shows a real question from the video, not yet answered, with a short tagline. After the
-video is posted, TubePilot shows each version on YouTube in turn, one day at a time (A B C, then C B A),
+video is posted, Nuria shows each version on YouTube in turn, one day at a time (A B C, then C B A),
 reads the click-through rate from YouTube Analytics (views per day when that is not available), keeps the
 winner and remembers what this channel's audience clicks for the next videos.
 
@@ -332,7 +336,7 @@ Put royalty-free tracks you have the rights to in `music/` (YouTube Studio → A
 
 ## Staying monetizable
 
-YouTube does not pay for mass-produced, repetitive content. TubePilot is built with that in mind:
+YouTube does not pay for mass-produced, repetitive content. Nuria is built with that in mind:
 every video gets an original script with channel rules, nothing is published without your review,
 and AI use is disclosed on upload. Keep reviewing what it makes.
 
@@ -372,7 +376,7 @@ and AI use is disclosed on upload. Keep reviewing what it makes.
 
 ## Storage (automatic clean-up)
 
-Videos are kept on the server only as long as they are needed. TubePilot cleans up by itself, once an hour:
+Videos are kept on the server only as long as they are needed. Nuria cleans up by itself, once an hour:
 edit pieces are deleted right after each edit; a video's big files (video, preview, Shorts) are deleted a
 set number of days after the video **and all its Shorts** are posted (Settings → Storage: 1, 3, 7, 14 or
 30 days, or never; default 7). Rejected videos go the same way, and so do autopilot videos nobody

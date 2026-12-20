@@ -48,7 +48,7 @@ def _browser_env() -> dict:
     return {"HYPERFRAMES_BROWSER_PATH": path} if path and Path(path).exists() else {}
 
 
-# No telemetry or update checks. Chrome only opens pages TubePilot generated itself (all text escaped), and the
+# No telemetry or update checks. Chrome only opens pages Nuria generated itself (all text escaped), and the
 # systemd hardening blocks its sandbox, so it runs without one.
 QUIET_ENV = {"HYPERFRAMES_NO_TELEMETRY": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_CHROME_SANDBOX": "0"}
 

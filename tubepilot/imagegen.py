@@ -3,11 +3,11 @@
 Providers, tried in this order when IMAGE_PROVIDER is "auto":
   - gemini:       Google Gemini image models ("Nano Banana"), with the Gemini key you already use for writing.
                   Best quality, and it can draw the thumbnail words itself. Google may not give a free image
-                  allowance on every key; when it refuses, TubePilot says so and moves on to the next service.
+                  allowance on every key; when it refuses, Nuria says so and moves on to the next service.
   - cloudflare:   Cloudflare Workers AI, FLUX.1 schnell. Free daily allowance (10,000 "neurons" a day,
                   plenty for a few thumbnails). Needs a free Cloudflare account ID + API token.
   - pollinations: Pollinations.ai. Works without any key ("best effort": slower, one image at a time;
-                  it stamps a small logo at the bottom, which TubePilot cuts off by asking for a taller picture);
+                  it stamps a small logo at the bottom, which Nuria cuts off by asking for a taller picture);
                   a free key from enter.pollinations.ai removes the logo and makes it steadier.
 If every provider fails, the thumbnail falls back to the best frame of the video.
 """
@@ -253,7 +253,7 @@ def gemini_image(s: Settings, prompt: str, image: Image.Image | None = None) -> 
         last = f"{model}: HTTP {r.status_code} {r.text[:160]}"
     if refused and refused == min(3, len(models)):
         why = ("Google gives this Gemini key no free allowance for pictures (Gemini pictures need a paid plan "
-               "on the key). TubePilot uses the free services instead.")
+               "on the key). Nuria uses the free services instead.")
         _gemini_paused[key] = (time.time() + GEMINI_PAUSE, why)
         raise NoAllowance(why)
     raise ImageGenError(f"Gemini: {last}")

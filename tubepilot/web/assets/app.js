@@ -1,4 +1,4 @@
-// TubePilot dashboard. Plain JavaScript, no build step.
+// by Nuria: the dashboard. Plain JavaScript, no build step.
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const app = $("#app");
@@ -93,12 +93,12 @@ const STATUS = {
   queued: ["In queue", "chip-muted", false], created: ["Starting", "chip-gold", true], writing: ["Writing script", "chip-gold", true],
   voice: ["Recording voice", "chip-gold", true], footage: ["Finding footage", "chip-gold", true], editing: ["Editing", "chip-gold", true],
   thumbnail: ["Thumbnail", "chip-gold", true], shorts: ["Making Shorts", "chip-gold", true], ready: ["Ready", "chip-ok", false],
-  failed: ["Failed", "chip", false], needs_voice: ["Needs your voice", "chip-solid", false],
+  failed: ["Failed", "chip-bad", false], needs_voice: ["Needs your voice", "chip-solid", false],
 };
 const LOOKS = [["footage", "Stock footage + graphics"], ["motion", "Premium motion graphics"], ["whiteboard", "Whiteboard drawing"]];
 const CHANNEL_LOOKS = [["auto", "Auto: the look that suits each topic"], ...LOOKS];
 const ALL_LOOKS = [...CHANNEL_LOOKS, ["quiz", "Whiteboard quiz"], ["storybook", "Storybook"]];
-const BRAND = `<span class="brand-mark"><img src="/assets/favicon.svg?v=3" alt="" width="30" height="30"></span><span class="brand-name">TubePilot</span><span class="ver">3.0</span>`;
+const BRAND = `<span class="brand-mark"><img src="/assets/favicon.svg?v=4" alt="" width="28" height="28"></span><span class="brand-name"><i>by</i><b>Nuria</b></span>`;
 const lookName = (v) => (ALL_LOOKS.find((x) => x[0] === v) || LOOKS[0])[1];
 const realLook = (p) => (p.look === "auto" ? p.auto_look || "auto" : p.look || "footage");  // what an Auto video turned out as
 const lookLabel = (p) => (p.look === "auto" && p.auto_look ? `Auto: ${lookName(p.auto_look)}` : lookName(p.look));
@@ -168,7 +168,7 @@ function countUp(el, to, ms = 700) {
   requestAnimationFrame(step);
 }
 // Key fields are plain text boxes shown as dots, so browsers don't treat them as a login form
-// and autofill the TubePilot password into them.
+// and autofill the Nuria password into them.
 const NOFILL = 'autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other"';
 const spin = '<span class="spinner" aria-hidden="true"></span>';
 function busyBtn(b, text) { b._html = b.innerHTML; b.disabled = true; b.classList.add("busy"); b.innerHTML = spin + text; }
@@ -227,7 +227,7 @@ function frame(tab) {
           ${[["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Videos"], ["#/analytics", "chart", "Analytics"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]]
             .map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}">${icon(ic)}<span class="lbl">${t}</span></a>`).join("")}
         </nav>
-        <div class="side-foot"><span class="side-orb"></span>Autopilot studio for YouTube</div>
+        <div class="side-foot">Autopilot studio for YouTube</div>
       </aside>
       <div class="main">
         <header class="topbar">
@@ -334,7 +334,7 @@ function bindAutopilotSwitch(c, after) {
     const mode = b.dataset.mode, cur = apMode(c);
     if (mode === cur) return;
     let cancel = false;
-    if (mode === "auto" && !confirm("Full auto: TubePilot will post videos to YouTube by itself, without you watching them first. Turn it on?")) return;
+    if (mode === "auto" && !confirm("Full auto: Nuria will post videos to YouTube by itself, without you watching them first. Turn it on?")) return;
     if (cur === "auto") cancel = confirm("Also cancel the posts Autopilot already scheduled?\n\nOK = cancel them   ·   Cancel = keep them");
     $$(".ap-seg button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
     try {
@@ -377,7 +377,7 @@ async function viewStudio() {
   $("#main").innerHTML = `
     <div class="page-head fade-up">
       <div><span class="kicker">Studio · ${esc(ch.name)}</span><h1>${greet}. What are we making?</h1>
-      <p>${kind === "quiz" ? "Pick a quiz. TubePilot works out every answer, draws it on the whiteboard, voices it and makes the thumbnail." : kind === "stories" ? "Give a story idea, or leave it empty for a brand-new story. TubePilot writes it, paints every scene and reads it aloud." : "Type a topic. TubePilot plans the story, writes it, voices it, edits it, and makes the thumbnail and Shorts."}</p></div>
+      <p>${kind === "quiz" ? "Pick a quiz. Nuria works out every answer, draws it on the whiteboard, voices it and makes the thumbnail." : kind === "stories" ? "Give a story idea, or leave it empty for a brand-new story. Nuria writes it, paints every scene and reads it aloud." : "Type a topic. Nuria plans the story, writes it, voices it, edits it, and makes the thumbnail and Shorts."}</p></div>
     </div>
     ${autopilotSwitch(ch)}
     <form class="card pad fade-up studio-form" id="newf">
@@ -405,7 +405,7 @@ async function viewStudio() {
           <label class="field">Words on it <span class="hint">*stars* highlight a word</span><textarea class="textarea" name="thumb_text" rows="2" maxlength="200" placeholder="e.g. Your money is *melting*"></textarea></label>
           <label class="field">How the words should look <textarea class="textarea" name="thumb_look_words" rows="2" maxlength="500" placeholder="e.g. huge white letters at the bottom, key word in red"></textarea></label>
         </div>
-        <p class="hint small muted" style="margin-top:6px">Leave any of these empty and TubePilot decides, following your channel's thumbnail style.</p>
+        <p class="hint small muted" style="margin-top:6px">Leave any of these empty and Nuria decides, following your channel's thumbnail style.</p>
       </details>
     </form>
     <div class="grid grid-4 section" id="stats"></div>
@@ -588,6 +588,7 @@ async function viewProject(cid, pid) {
   const live = () => me === state.view;
   let tab = "video";
   let d = await api(`/api/projects/${cid}/${pid}`);
+  if (d.project.format === "short" && !d.media.video) tab = "shorts";  // a standalone Short has no long video
   let pub = null;  // publish state, loaded when the Publish tab opens
   const recorder = { rec: null, chunks: [], scene: null, t0: 0, tick: null, stream: null };
 
@@ -605,7 +606,7 @@ async function viewProject(cid, pid) {
       </div>
       ${busy ? `<div style="margin-bottom:20px">${progressCard(p)}</div>` : ""}
       ${p.cleaned ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>Video files deleted to save space</strong><span class="small">${p.cleaned.reason === "rejected" ? "This video was rejected" : "Everything was posted"}, so its big files were removed on ${esc(new Date(p.cleaned.at).toLocaleDateString())} (${p.cleaned.freed_mb} MB). The title, script, thumbnail, links and stats stay. Use “Edit again from scratch” to make the files again.</span></div></div>` : ""}
-      ${p.status === "failed" ? `<div class="banner fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>This render failed</strong><span class="small">${esc(p.detail || "")}</span></div><button class="btn btn-primary btn-sm" id="retry">${icon("refresh")}Try again</button></div>` : ""}
+      ${p.status === "failed" ? `<div class="banner bad fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>This render failed</strong><span class="small">${esc(p.detail || "")}</span></div><button class="btn btn-primary btn-sm" id="retry">${icon("refresh")}Try again</button></div>` : ""}
       ${p.status === "needs_voice" ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("mic")}<div><strong>Your turn: record the voice-over</strong><span class="small">Record each scene below (or upload files). When every scene has a tick, press “Continue”.</span></div></div>` : ""}
       <div class="split">
         <div>
@@ -639,7 +640,7 @@ async function viewProject(cid, pid) {
       ${(p.checks || []).length ? `<div class="card pad fade-up">
         <h3 style="margin-bottom:10px">Quality checks</h3>
         <div class="checks">${p.checks.map((c) => `<div class="qc qc-${esc(c.level)}"><span class="qc-dot"></span><span>${esc(c.text)}</span></div>`).join("")}</div>
-        ${p.checks.some((c) => c.level !== "ok") ? `<button class="btn btn-outline btn-sm" id="askfix" style="margin-top:12px;width:100%">${icon("bot")}Ask TubePilot to fix these</button>` : ""}
+        ${p.checks.some((c) => c.level !== "ok") ? `<button class="btn btn-outline btn-sm" id="askfix" style="margin-top:12px;width:100%">${icon("bot")}Ask Nuria to fix these</button>` : ""}
       </div>` : ""}
       <div class="card pad fade-up">
         <h3 style="margin-bottom:6px">Your decision</h3>
@@ -704,7 +705,7 @@ async function viewProject(cid, pid) {
         <p class="muted small" style="margin:4px 0 16px">Say what the picture should show, write your words, and style them. Every version is kept below, so you can always go back.</p>
         <div class="form-grid">
           <label class="field full">Picture idea <span class="hint">optional · e.g. “a cracked piggy bank on a dark table, gold coins spilling out, red light”</span>
-            <textarea class="textarea" name="idea" rows="3" maxlength="400" placeholder="Leave empty and TubePilot invents one from the topic and your channel's thumbnail style">${esc(cur?.idea || "")}</textarea></label>
+            <textarea class="textarea" name="idea" rows="3" maxlength="400" placeholder="Leave empty and Nuria invents one from the topic and your channel's thumbnail style">${esc(cur?.idea || "")}</textarea></label>
           <label class="field">Picture from<select class="select" name="source">
             <option value="ai" ${ai ? "" : "disabled"}>AI picture (made from the idea)${ai ? "" : " · set up in Settings"}</option>
             <option value="footage">A frame from the video</option></select></label>
@@ -720,15 +721,15 @@ async function viewProject(cid, pid) {
           <span class="small muted" id="thmsg">${canEdit ? (ai ? "An AI picture takes about 10–60 seconds." : "") : "Available once the video is edited."}</span>
         </div>
       </form>
-      <details class="pub-more fade-up" style="margin-top:16px"><summary><h3 style="display:inline">Or make it yourself in Gemini or ChatGPT</h3> <span class="muted small">TubePilot writes the prompt, you upload the picture</span></summary>
+      <details class="pub-more fade-up" style="margin-top:16px"><summary><h3 style="display:inline">Or make it yourself in Gemini or ChatGPT</h3> <span class="muted small">Nuria writes the prompt, you upload the picture</span></summary>
       <div class="card pad chat-thumb" id="thchat" style="margin-top:12px">
         <h3>Make it yourself in Gemini or ChatGPT</h3>
-        <p class="muted small" style="margin:4px 0 16px">TubePilot writes the prompt: your channel's fixed thumbnail style + this video's topic + your words + the YouTube size (1280×720). You paste it into Gemini or ChatGPT, download the picture, and upload it here.</p>
+        <p class="muted small" style="margin:4px 0 16px">Nuria writes the prompt: your channel's fixed thumbnail style + this video's topic + your words + the YouTube size (1280×720). You paste it into Gemini or ChatGPT, download the picture, and upload it here.</p>
         <div class="chat-steps">
           <div class="chat-step"><span class="chat-n">1</span><div class="grow">
             <label class="field">Words on the thumbnail <span class="hint">put *stars* around a word to highlight it</span>
               <textarea class="textarea" name="ctext" rows="2" maxlength="200">${esc(curText)}</textarea></label>
-            <label class="field" style="margin-top:10px">Picture idea <span class="hint">optional · leave empty and TubePilot suggests one</span>
+            <label class="field" style="margin-top:10px">Picture idea <span class="hint">optional · leave empty and Nuria suggests one</span>
               <textarea class="textarea" name="cidea" rows="2" maxlength="400" placeholder="e.g. a cracked piggy bank on a dark table, gold coins spilling out"></textarea></label>
             <div class="row" style="margin-top:12px"><button class="btn btn-primary" type="button" id="cgo">${icon("spark")}Write my prompt</button>
               <button class="btn btn-ghost btn-sm" type="button" id="cnew" title="Suggest a different picture">${icon("refresh")}Another picture idea</button></div>
@@ -833,7 +834,7 @@ async function viewProject(cid, pid) {
   }
 
   const TNAME = { youtube: "YouTube", instagram: "Instagram" };
-  const JOBCHIP = { scheduled: ["Scheduled", "chip-gold"], running: ["Uploading", "chip-gold"], done: ["Published", "chip-ok"], failed: ["Failed", "chip"], cancelled: ["Cancelled", "chip-muted"] };
+  const JOBCHIP = { scheduled: ["Scheduled", "chip-gold"], running: ["Uploading", "chip-gold"], done: ["Published", "chip-ok"], failed: ["Failed", "chip-bad"], cancelled: ["Cancelled", "chip-muted"] };
 
   const publishTab = () => {
     if (!pub) return `<div class="skeleton" style="height:220px"></div>`;
@@ -1109,7 +1110,7 @@ async function viewAnalytics() {
       ${rs.map((r) => `<tr><td class="t"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${r.autopilot ? ' <span class="chip chip-muted" style="height:18px">auto</span>' : ""}</td>
         <td>${r.age_days < 1 ? Math.round(r.age_days * 24) + " h" : Math.round(r.age_days) + " d"}</td><td>${num(r.views)}</td><td>${num(r.per_day)}</td>
         <td>${r.avg_view_pct != null ? Math.round(r.avg_view_pct) + "%" : "–"}</td><td>${r.subs_gained != null ? "+" + r.subs_gained : "–"}</td>
-        <td>${r.score == null ? "–" : `<span class="chip ${r.score >= 1.5 ? "chip-ok" : r.score < 0.6 ? "chip" : "chip-muted"}">${r.score}×</span>`}</td></tr>`).join("")}
+        <td>${r.score == null ? "–" : `<span class="chip ${r.score >= 1.5 ? "chip-ok" : r.score < 0.6 ? "chip-bad" : "chip-muted"}">${r.score}×</span>`}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted small">Nothing published yet.</p>`;
     $("#main").innerHTML = `
       <div class="page-head fade-up">
@@ -1117,11 +1118,11 @@ async function viewAnalytics() {
         <button class="btn btn-outline" id="arefresh" ${a.connected ? "" : "disabled"}>${icon("refresh")}Update numbers</button>
       </div>
       ${!a.connected ? `<div class="banner gold fade-up" style="margin-bottom:16px">${icon("info")}<div><strong>Connect YouTube to see numbers</strong><span class="small">Channels → ${esc(ch.name)} → YouTube → Connect. Until then the AI learns from niche research only.</span></div></div>` : ""}
-      ${a.permission_missing ? `<div class="banner gold fade-up" style="margin-bottom:16px">${icon("info")}<div><strong>Watch-time numbers are missing</strong><span class="small">Turn on the "YouTube Analytics API" in Google Cloud, then disconnect and connect YouTube again so TubePilot can read how much of each video people watch.</span></div></div>` : ""}
-      ${a.error ? `<div class="banner fade-up" style="margin-bottom:16px">${icon("info")}<div class="small">${esc(a.error)}</div></div>` : ""}
+      ${a.permission_missing ? `<div class="banner gold fade-up" style="margin-bottom:16px">${icon("info")}<div><strong>Watch-time numbers are missing</strong><span class="small">Turn on the "YouTube Analytics API" in Google Cloud, then disconnect and connect YouTube again so Nuria can read how much of each video people watch.</span></div></div>` : ""}
+      ${a.error ? `<div class="banner bad fade-up" style="margin-bottom:16px">${icon("info")}<div class="small">${esc(a.error)}</div></div>` : ""}
       <div class="grid grid-4 fade-up">
         ${[["Subscribers", num(subsNow), growth ? `${growth > 0 ? "+" : ""}${growth} since ${first.date}` : ""], ["Channel views", num(a.channel?.views), ""],
-           ["Avg. video watched", avg(longs, "avg_view_pct") != null ? avg(longs, "avg_view_pct") + "%" : "–", "long videos"], ["Published by TubePilot", `${longs.length} + ${shorts.length}`, "videos + Shorts"]]
+           ["Avg. video watched", avg(longs, "avg_view_pct") != null ? avg(longs, "avg_view_pct") + "%" : "–", "long videos"], ["Published by Nuria", `${longs.length} + ${shorts.length}`, "videos + Shorts"]]
           .map(([l, n, sub]) => `<div class="card stat"><div class="mini-bar"></div><div class="num">${n}</div><div class="label">${l}${sub ? ` · ${esc(sub)}` : ""}</div></div>`).join("")}
       </div>
       <div class="split section">
@@ -1130,7 +1131,7 @@ async function viewAnalytics() {
           <div class="card pad fade-up"><div class="section-title" style="margin-bottom:8px">Shorts</div>${table(shorts)}</div>
           <div class="card pad fade-up">
             <div class="section-title" style="margin-bottom:6px">Getting views in your niche <button class="btn btn-ghost btn-sm" id="aresearch">${icon("refresh")}Research now</button></div>
-            <p class="muted small" style="margin-bottom:10px">${a.research ? `Recent YouTube videos for: ${a.research.queries.map(esc).join(", ")} · ${ago(a.research.at)}. The AI uses these to spot demand, never to copy.` : a.has_research_key || a.connected ? "No research yet. It runs by itself every 3 days, or press Research now." : "Add a YouTube API key in Settings (or connect YouTube) so TubePilot can see what is trending in your niche."}</p>
+            <p class="muted small" style="margin-bottom:10px">${a.research ? `Recent YouTube videos for: ${a.research.queries.map(esc).join(", ")} · ${ago(a.research.at)}. The AI uses these to spot demand, never to copy.` : a.has_research_key || a.connected ? "No research yet. It runs by itself every 3 days, or press Research now." : "Add a YouTube API key in Settings (or connect YouTube) so Nuria can see what is trending in your niche."}</p>
             ${a.research?.videos?.length ? `<div class="list">${a.research.videos.slice(0, 12).map((x) => `<div class="list-item" style="padding:9px 0"><div class="grow"><a class="small" href="https://youtu.be/${esc(x.id)}" target="_blank" rel="noopener"><strong>${esc(x.title)}</strong></a><div class="small muted">${esc(x.channel)}</div></div><div class="small" style="text-align:right;white-space:nowrap"><strong>${num(x.per_day)}</strong>/day<div class="muted">${num(x.views)} views</div></div></div>`).join("")}</div>` : ""}
           </div>
         </div>
@@ -1179,7 +1180,7 @@ async function viewChannels() {
     <a class="btn btn-primary" href="#/channels/new">${icon("plus")}New channel</a></div>
     <div class="grid grid-3">${state.channels.map((c) => `
       <a class="card card-link pad fade-up" href="#/channels/${esc(c.id)}">
-        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="kind-badge kind-${c.kind || "general"}">${icon(KIND_ICON[c.kind || "general"])}${esc(c.kind === "quiz" ? "Quiz" : c.kind === "stories" ? "Stories" : lookName(c.video_look || "auto").split(":")[0])}</span>${c.format === "shorts" ? `<span class="chip chip-light">Shorts only</span>` : ""}${c.for_kids ? `<span class="chip chip-ok">Kids</span>` : ""}<span class="chip chip-gold">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span>${c.autopilot ? `<span class="chip chip-ok"><span class="dot pulse"></span>Autopilot</span>` : ""}${c.connections?.youtube.connected ? `<span class="chip" title="YouTube connected">${icon("yt", 'width="13" height="13"')}</span>` : ""}${c.connections?.instagram.connected ? `<span class="chip" title="Instagram connected">${icon("ig", 'width="13" height="13"')}</span>` : ""}</div>
+        <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="kind-badge kind-${c.kind || "general"}">${icon(KIND_ICON[c.kind || "general"])}${esc(c.kind === "quiz" ? "Quiz" : c.kind === "stories" ? "Stories" : lookName(c.video_look || "auto").split(":")[0])}</span>${c.format === "shorts" ? `<span class="chip chip-light">Shorts only</span>` : ""}${c.for_kids ? `<span class="chip chip-ok">Kids</span>` : ""}<span class="chip chip-muted">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span>${c.autopilot ? `<span class="chip chip-ok"><span class="dot pulse"></span>Autopilot</span>` : ""}${c.connections?.youtube.connected ? `<span class="chip" title="YouTube connected">${icon("yt", 'width="13" height="13"')}</span>` : ""}${c.connections?.instagram.connected ? `<span class="chip" title="Instagram connected">${icon("ig", 'width="13" height="13"')}</span>` : ""}</div>
         <h3>${esc(c.name)}</h3><p class="muted small" style="margin-top:4px">${esc(c.niche)}</p>
         <p class="small" style="margin-top:12px;color:var(--text-2)">${{ general: "Normal", quiz: "Quiz", stories: "Kids stories" }[c.kind || "general"]}${c.for_kids ? " · made for kids" : ""} · ${c.format === "shorts" ? `Shorts only, ${c.daily_shorts}/day` : `${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each${c.daily_shorts ? ` + ${c.daily_shorts} separate/day` : ""}`}${c.autopilot ? ` · autopilot at ${esc(c.auto_time)}` : ""}</p>
       </a>`).join("")}</div>`;
@@ -1199,7 +1200,7 @@ async function viewChannelEdit(cid) {
     ${isNew ? "" : connectCards(c)}
     <form class="card pad fade-up" id="chf">
       <div class="field" style="margin-bottom:18px"><span>Channel type</span>
-        <div class="grid grid-3" style="margin-top:8px">${KINDS.map(([v, l, d]) => `<label class="card pad kind-card" style="cursor:pointer;box-shadow:none;border:2px solid ${(c.kind || "general") === v ? "var(--gold)" : "var(--border-2)"}"><input type="radio" name="kind" value="${v}" ${(c.kind || "general") === v ? "checked" : ""} style="display:none"><span class="kind-ic kind-${v}">${icon(KIND_ICON[v])}</span><strong>${l}</strong><span class="muted small" style="display:block;margin-top:4px">${d}</span></label>`).join("")}</div></div>
+        <div class="grid grid-3" style="margin-top:8px">${KINDS.map(([v, l, d]) => `<label class="card pad kind-card"><input type="radio" name="kind" value="${v}" ${(c.kind || "general") === v ? "checked" : ""} style="display:none"><span class="kind-ic kind-${v}">${icon(KIND_ICON[v])}</span><strong>${l}</strong><span class="muted small" style="display:block;margin-top:4px">${d}</span></label>`).join("")}</div></div>
       <div class="form-grid" style="margin-bottom:18px">
         <label class="field">What the channel posts<select class="select" name="format">${opt([["long", "Long videos + Shorts"], ["shorts", "Shorts only"]], c.format || "long")}</select></label>
         <label class="check kids-check"><input type="checkbox" name="for_kids" ${c.for_kids ? "checked" : ""}><span><b>Made for kids</b><span class="hint">every upload is marked "made for kids" on YouTube (comments, the bell and personalised ads are then off)</span></span></label>
@@ -1211,7 +1212,7 @@ async function viewChannelEdit(cid) {
         <label class="field full">Audience<input class="input" name="audience" value="${esc(c.audience)}" placeholder="Who watches, and what they want"></label>
         <label class="field full">Tone<textarea class="textarea" name="tone" rows="3">${esc(c.tone)}</textarea></label>
         <label class="field full">Rules for the writer <span class="hint">one per line, e.g. "Never give investment advice"</span><textarea class="textarea" name="rules" rows="4">${esc((c.rules || []).join("\n"))}</textarea></label>
-        <label class="field full">Lessons learned <span class="hint">one per line. Every new video follows these. "Ask TubePilot" adds to them when you give feedback</span><textarea class="textarea" name="guidelines" rows="4" placeholder="e.g. Thumbnails: maximum 3 words">${esc((c.guidelines || []).join("\n"))}</textarea></label>
+        <label class="field full">Lessons learned <span class="hint">one per line. Every new video follows these. "Ask Nuria" adds to them when you give feedback</span><textarea class="textarea" name="guidelines" rows="4" placeholder="e.g. Thumbnails: maximum 3 words">${esc((c.guidelines || []).join("\n"))}</textarea></label>
         <label class="field" data-kinds="general">Video look<select class="select" name="video_look">${opt(CHANNEL_LOOKS, c.video_look || "auto")}</select><span class="hint">Auto picks stock footage, motion graphics or whiteboard for each video from its topic; you can still pick per video</span></label>
         <label class="field" data-kinds="general">Editing style<select class="select" name="style">${opt([["documentary", "Documentary: story explainers"], ["punchy", "Punchy: fast business style"]], c.style === "storybook" ? "documentary" : c.style)}</select></label>
         <div class="field full" data-kinds="quiz"><span>Quiz subjects</span><div class="row" style="margin-top:6px">${[["math", "Math"], ["geography", "Geography"]].map(([v, l]) => `<label class="check"><input type="checkbox" name="quiz_topic" value="${v}" ${(c.quiz_topics || ["math", "geography"]).includes(v) ? "checked" : ""}> ${l}</label>`).join("")}</div><span class="hint">every answer is worked out or taken from map data, never guessed by the AI; questions go from easy to hard</span></div>
@@ -1231,7 +1232,7 @@ async function viewChannelEdit(cid) {
           <div class="form-grid">
             <label class="field full">Look and feel <span class="hint">your fixed style, written into every thumbnail prompt for Gemini / ChatGPT, so all thumbnails match</span><textarea class="textarea" name="thumb_style" rows="3" maxlength="600" placeholder="e.g. Dark moody background, one big glowing object in the middle (a coin, a chart, a banknote), red and gold colours, dramatic light, very simple">${esc(c.thumb_style || "")}</textarea></label>
             <label class="field">Picture from<select class="select" name="thumb_source">${opt([["auto", "AI picture when possible, else a video frame"], ["ai", "Always an AI picture"], ["footage", "Always a frame from the video"]], c.thumb_source || "auto")}</select></label>
-            <label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="thumb_ai_words" ${c.thumb_ai_words !== false ? "checked" : ""}> AI draws the words into the picture (best looking; spelling is checked, else TubePilot places them)</label>
+            <label class="check" style="align-self:end;padding-bottom:12px"><input type="checkbox" name="thumb_ai_words" ${c.thumb_ai_words !== false ? "checked" : ""}> AI draws the words into the picture (best looking; spelling is checked, else Nuria places them)</label>
             <div class="full"><h3 style="margin:8px 0 12px;font-size:15px">Text style for every thumbnail</h3>${lookEditor(c.thumb_look, c.thumb_text_look)}</div>
           </div>
         </div>
@@ -1260,12 +1261,12 @@ async function viewChannelEdit(cid) {
           <div class="check-row" style="margin-top:16px;border-top:1px solid var(--border-2);padding-top:16px;align-items:flex-start">
             <input type="checkbox" name="auto_publish" id="auto_publish" ${c.auto_publish ? "checked" : ""} style="margin-top:3px">
             <label for="auto_publish" class="grow" style="cursor:pointer"><strong style="color:var(--text)">Post automatically, no review needed</strong>
-              <span class="muted small" style="display:block">When a video passes the quality checks, TubePilot approves it and puts it on the posting plan. If a check fails, it waits in Videos for you instead.</span></label>
+              <span class="muted small" style="display:block">When a video passes the quality checks, Nuria approves it and puts it on the posting plan. If a check fails, it waits in Videos for you instead.</span></label>
           </div>
         </div>
         <label class="field">YouTube visibility <span class="hint">default when publishing</span><select class="select" name="yt_privacy">${opt([["public", "Public"], ["unlisted", "Unlisted"], ["private", "Private"]], c.yt_privacy || "public")}</select></label>
         <label class="field">Instagram hashtags <span class="hint">separated by commas, without #</span><input class="input" name="hashtags" value="${esc((c.hashtags || []).join(", "))}" placeholder="economics, money, finance"></label>
-        <label class="field full">Research keywords <span class="hint">one per line; TubePilot searches YouTube for these to see what is getting views</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
+        <label class="field full">Research keywords <span class="hint">one per line; Nuria searches YouTube for these to see what is getting views</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
       </div>
       <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button></div>
     </form>`;
@@ -1289,7 +1290,6 @@ async function viewChannelEdit(cid) {
     const f = $("#chf"), kind = (f.querySelector('input[name="kind"]:checked') || {}).value || "general", fmt = f.format.value;
     $$("[data-kinds]", f).forEach((el) => { el.style.display = el.dataset.kinds.split(" ").includes(kind) ? "" : "none"; });
     $$("[data-formats]", f).forEach((el) => { el.style.display = el.dataset.formats === fmt ? "" : "none"; });
-    $$(".kind-card", f).forEach((el) => { el.style.borderColor = el.querySelector("input").checked ? "var(--gold)" : "var(--border-2)"; });
   };
   // ---- narrator voice: presets made for each channel type, or any voice by name
   const VGROUPS = [["stories", "Storytellers (kids stories)"], ["quiz", "Quiz hosts"], ["general", "Explainers"]];
@@ -1422,7 +1422,7 @@ async function viewSettings() {
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save keys</button><button class="btn btn-outline" type="button" id="testai">${icon("spark")}Test AI</button><span class="small muted" id="testres"></span></div>
         </form>
         <form class="card pad fade-up" id="imgf">
-          <h3>AI pictures for thumbnails</h3><p class="muted small" style="margin:4px 0 16px">For fully automatic thumbnails, add a <strong>free Cloudflare account</strong> (about 3 thumbnails a day free): <strong>dash.cloudflare.com</strong> → sign up → copy your <em>Account ID</em> (right side of the Account home) → My Profile → API Tokens → Create token → “Workers AI” template → Create. The AI draws the whole thumbnail with your words; your free Gemini key then checks the spelling, and TubePilot tries again or places the words itself. Gemini pictures are used too if Google allows them on your key.</p>
+          <h3>AI pictures for thumbnails</h3><p class="muted small" style="margin:4px 0 16px">For fully automatic thumbnails, add a <strong>free Cloudflare account</strong> (about 3 thumbnails a day free): <strong>dash.cloudflare.com</strong> → sign up → copy your <em>Account ID</em> (right side of the Account home) → My Profile → API Tokens → Create token → “Workers AI” template → Create. The AI draws the whole thumbnail with your words; your free Gemini key then checks the spelling, and Nuria tries again or places the words itself. Gemini pictures are used too if Google allows them on your key.</p>
           <div class="stack">
             <label class="field">Picture service<select class="select" name="IMAGE_PROVIDER">${[["auto", "auto: Gemini (if allowed), then Cloudflare"], ["gemini", "Gemini only"], ["cloudflare", "Cloudflare only"], ["pollinations", "Pollinations only"], ["off", "off: always use a video frame"]].map(([v, l]) => `<option value="${v}" ${(s.keys.IMAGE_PROVIDER?.value || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
             ${[["CLOUDFLARE_ACCOUNT_ID", "Cloudflare account ID", false], ["CLOUDFLARE_API_TOKEN", "Cloudflare API token (Workers AI)", true], ["POLLINATIONS_API_KEY", "Pollinations key (optional, from enter.pollinations.ai)", true]].map(([k, l, sec]) => `
@@ -1433,7 +1433,7 @@ async function viewSettings() {
           <img id="testpicimg" alt="Test picture" style="display:none;margin-top:14px;width:100%;max-width:420px;border-radius:12px">
         </form>
         <form class="card pad fade-up" id="pubkf">
-          <h3>Publishing</h3><p class="muted small" style="margin:4px 0 16px">Your own free Google and Instagram “apps” let TubePilot post for you. Follow <strong>docs/CONNECT-ACCOUNTS.md</strong> in your GitHub repository, step by step. Then connect each channel on its Channels page.</p>
+          <h3>Publishing</h3><p class="muted small" style="margin:4px 0 16px">Your own free Google and Instagram “apps” let Nuria post for you. Follow <strong>docs/CONNECT-ACCOUNTS.md</strong> in your GitHub repository, step by step. Then connect each channel on its Channels page.</p>
           ${s.publishing.public_problem ? `<div class="banner gold" style="margin-bottom:14px">${icon("info")}<div class="small">${esc(s.publishing.public_problem)} Connecting works only from your https:// address.</div></div>` : ""}
           <div class="stack">
             <div class="field"><span>Redirect URIs <span class="hint">paste these into Google and Meta exactly</span></span>
@@ -1446,8 +1446,8 @@ async function viewSettings() {
           <div class="row" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save publishing settings</button></div>
         </form>
         ${st ? `<form class="card pad fade-up" id="stf">
-          <h3>Storage</h3><p class="muted small" style="margin:4px 0 14px">Videos live on your server until they are posted. After that YouTube keeps them, so TubePilot deletes the big video files by itself (title, script, thumbnail, links and stats stay). Edit pieces are deleted right after each edit, and old stock clips are trimmed.</p>
-          ${st.low ? `<div class="banner gold" style="margin-bottom:14px">${icon("info")}<div class="small">The server is low on space (${st.free_gb} GB free).${st.stopped ? " Autopilot is paused until space is freed." : " TubePilot is deleting posted videos right away."}</div></div>` : ""}
+          <h3>Storage</h3><p class="muted small" style="margin:4px 0 14px">Videos live on your server until they are posted. After that YouTube keeps them, so Nuria deletes the big video files by itself (title, script, thumbnail, links and stats stay). Edit pieces are deleted right after each edit, and old stock clips are trimmed.</p>
+          ${st.low ? `<div class="banner gold" style="margin-bottom:14px">${icon("info")}<div class="small">The server is low on space (${st.free_gb} GB free).${st.stopped ? " Autopilot is paused until space is freed." : " Nuria is deleting posted videos right away."}</div></div>` : ""}
           <div class="store-bar"><span style="width:${Math.min(100, Math.round(100 * (1 - st.free_gb / Math.max(1, st.total_gb))))}%"></span></div>
           <p class="small" style="margin:8px 0 14px"><strong>${st.free_gb} GB free</strong> of ${st.total_gb} GB · your videos ${st.videos_gb} GB · stock clips ${st.stock_gb} GB</p>
           ${st.plan && st.plan.channels.length ? `<div class="plan-sum" style="margin:0 0 14px">${st.plan.channels.map((c) => `<div class="ps"><b>${c.gb} GB</b><span>${esc(c.channel)}: ${c.long_week} long + ${c.shorts_week} Shorts a week</span></div>`).join("")}</div>
@@ -1544,7 +1544,7 @@ async function viewSettings() {
 boot().catch((e) => { app.innerHTML = `<div class="auth"><div class="card pad">Can't reach the server: ${esc(e.message)}</div></div>`; });
 
 
-// ---------------------------------------------------------------- Ask TubePilot (assistant)
+// ---------------------------------------------------------------- Ask Nuria (assistant)
 // A chat that can change the channel and the open video. It only *proposes* changes from a fixed
 // list; nothing happens until you press Apply.
 const chat = { open: false, busy: false, log: JSON.parse(sessionStorage.getItem("tp_chat") || "[]") };
@@ -1557,16 +1557,16 @@ function chatTarget() {
   m = h.match(/^#\/channels\/([\w.-]+)$/);
   if (m && m[1] !== "new") return { channel: m[1], project: null, label: "this channel" };
   const c = currentChannel();
-  return { channel: c?.id || null, project: null, label: c ? `channel “${c.name}”` : "TubePilot" };
+  return { channel: c?.id || null, project: null, label: c ? `channel “${c.name}”` : "by Nuria" };
 }
 
 function mountAssistant() {
   if ($("#asst")) return;
   document.body.insertAdjacentHTML("beforeend", `
-    <button class="asst-fab" id="asst-fab" aria-label="Ask TubePilot">${icon("bot")}<span>Ask TubePilot</span></button>
-    <aside class="asst" id="asst" aria-label="Ask TubePilot" hidden>
-      <header class="asst-head"><div><b>Ask TubePilot</b><div class="small muted" id="asst-ctx"></div></div>
-        <div class="row" style="gap:6px"><button class="btn btn-outline btn-sm" id="asst-wish" title="Things TubePilot cannot do yet">Wish list</button>
+    <button class="asst-fab" id="asst-fab" aria-label="Ask Nuria">${icon("bot")}<span>Ask Nuria</span></button>
+    <aside class="asst" id="asst" aria-label="Ask Nuria" hidden>
+      <header class="asst-head"><div><b>Ask Nuria</b><div class="small muted" id="asst-ctx"></div></div>
+        <div class="row" style="gap:6px"><button class="btn btn-outline btn-sm" id="asst-wish" title="Things Nuria cannot do yet">Wish list</button>
         <button class="btn btn-outline btn-sm" id="asst-clear" title="Start a new conversation">New</button>
         <button class="btn btn-outline btn-sm" id="asst-close" aria-label="Close">${icon("x")}</button></div></header>
       <div class="asst-log" id="asst-log"></div>
@@ -1659,8 +1659,8 @@ async function showWishlist() {
   try {
     const r = await api("/api/assistant/wishlist");
     chat.log.push({ role: "ai", text: r.items.length
-      ? "Things you asked for that TubePilot cannot do yet (show this list to whoever improves TubePilot):\n" + r.items.map((x) => "• " + x.text).join("\n")
-      : "The wish list is empty. When you ask for something TubePilot cannot do yet, I note it there.", actions: [] });
+      ? "Things you asked for that Nuria cannot do yet (show this list to whoever improves Nuria):\n" + r.items.map((x) => "• " + x.text).join("\n")
+      : "The wish list is empty. When you ask for something Nuria cannot do yet, I note it there.", actions: [] });
     saveChat(); drawChat();
   } catch (x) { toast(x.message, true); }
 }

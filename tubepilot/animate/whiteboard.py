@@ -1,6 +1,6 @@
 """Whiteboard animation: a marker draws the story on a white board, stroke by stroke, with the voice.
 
-TubePilot plans every stroke itself (its path, length, start and duration), so the pen tip and the ink
+Nuria plans every stroke itself (its path, length, start and duration), so the pen tip and the ink
 always come from the same numbers and can never drift apart.
 
 The board fills up like a real one: a chapter's title is written at the top and each new idea is drawn
@@ -47,7 +47,7 @@ def font() -> dict:
 
 
 def _math_glyphs(g: dict):
-    """Pen strokes for the maths signs quizzes need (drawn for TubePilot, in the font's units)."""
+    """Pen strokes for the maths signs quizzes need (drawn for Nuria, in the font's units)."""
     g.setdefault("\u00d7", {"adv": 446, "stem": 57, "strokes": ["M 150 -345 C 230 -265 320 -175 405 -95",
                                                                 "M 405 -345 C 320 -262 235 -178 150 -95"]})
     g.setdefault("\u00f7", {"adv": 446, "stem": 57, "strokes": ["M 130 -212 C 230 -215 340 -216 440 -214",

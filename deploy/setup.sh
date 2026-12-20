@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TubePilot server installer for a fresh Ubuntu server (made for Oracle Cloud "Always Free" Ampere A1).
+# Nuria server installer for a fresh Ubuntu server (made for Oracle Cloud "Always Free" Ampere A1).
 #
 # Run it once from the copy of the repository you cloned:
 #     sudo bash ~/tubepilot/deploy/setup.sh
@@ -77,7 +77,7 @@ if [[ $MEM_GB -lt 6 && ! -f /swapfile ]]; then
 fi
 
 # ------------------------------------------------------------------ app user + code
-say "Setting up the TubePilot app"
+say "Setting up the Nuria app"
 id "$APP_USER" >/dev/null 2>&1 || useradd --system --home-dir "$BASE" --shell /usr/sbin/nologin "$APP_USER"
 mkdir -p "$BASE/.ssh" "$DATA"
 
@@ -122,10 +122,10 @@ say "Installing motion graphics (HyperFrames)"
 bash "$APP/deploy/motion.sh" || warn "Motion graphics did not install; videos will use the simpler built-in graphics. Try again later: sudo bash $APP/deploy/motion.sh"
 
 # ------------------------------------------------------------------ service
-say "Starting TubePilot as a background service"
+say "Starting Nuria as a background service"
 cat > /etc/systemd/system/tubepilot.service <<EOF
 [Unit]
-Description=TubePilot dashboard and video renderer
+Description=Nuria dashboard and video renderer
 After=network-online.target
 Wants=network-online.target
 
@@ -152,7 +152,7 @@ EOF
 # Daily update from GitHub (04:00 server time). Restarting mid-render is safe: the video resumes.
 cat > /etc/systemd/system/tubepilot-update.service <<EOF
 [Unit]
-Description=Update TubePilot from GitHub
+Description=Update Nuria from GitHub
 
 [Service]
 Type=oneshot
@@ -160,7 +160,7 @@ ExecStart=/bin/bash $APP/deploy/update.sh
 EOF
 cat > /etc/systemd/system/tubepilot-update.timer <<EOF
 [Unit]
-Description=Daily TubePilot update
+Description=Daily Nuria update
 
 [Timer]
 OnCalendar=*-*-* 04:00:00
@@ -180,7 +180,7 @@ else
   warn "No address given: the dashboard will be on http://<server-ip> without HTTPS. Run this script again later with an address."
 fi
 cat > /etc/caddy/Caddyfile <<EOF
-# Managed by TubePilot setup.sh
+# Managed by Nuria setup.sh
 $SITE {
 	encode gzip
 	request_body {
@@ -238,7 +238,7 @@ systemctl restart caddy
 # ------------------------------------------------------------------ checks
 say "Checking"
 sleep 4
-systemctl is-active --quiet tubepilot && echo "TubePilot service: running" || { warn "TubePilot did not start:"; journalctl -u tubepilot -n 30 --no-pager; }
+systemctl is-active --quiet tubepilot && echo "Nuria service: running" || { warn "Nuria did not start:"; journalctl -u tubepilot -n 30 --no-pager; }
 curl -fsS "http://127.0.0.1:$PORT/api/auth" >/dev/null && echo "Dashboard answers locally: yes" || warn "Dashboard does not answer on port $PORT"
 PUBLIC_IP="$(curl -fsS https://api.ipify.org 2>/dev/null || echo unknown)"
 if [[ -n "$DOMAIN" ]]; then

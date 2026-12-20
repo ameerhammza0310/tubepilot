@@ -1,7 +1,7 @@
 {
   "name": "tubepilot-motion",
   "private": true,
-  "description": "Motion graphics renderer for TubePilot (HyperFrames, HTML + GSAP to transparent video).",
+  "description": "Motion graphics renderer for Nuria (HyperFrames, HTML + GSAP to transparent video).",
   "license": "UNLICENSED",
   "engines": { "node": ">=22.19.0" },
   "dependencies": {

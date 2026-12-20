@@ -4,7 +4,7 @@ Uses the "Instagram API with Instagram Login" (no Facebook Page needed). The acc
 creates a free Meta app once and pastes its Instagram app ID and secret in Settings
 (see docs/CONNECT-ACCOUNTS.md).
 
-Instagram downloads the video itself from a web address, so TubePilot gives it a private,
+Instagram downloads the video itself from a web address, so Nuria gives it a private,
 temporary link to the file on this server (see server.py: /pub/...).
 """
 from __future__ import annotations

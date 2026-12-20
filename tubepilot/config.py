@@ -194,7 +194,7 @@ def migrate_legacy_layout():
 
 
 LOOKS = ("footage", "motion", "whiteboard")  # what a normal channel's video can be made of
-CHANNEL_LOOKS = ("auto", *LOOKS)  # "auto": TubePilot picks the look that suits each topic
+CHANNEL_LOOKS = ("auto", *LOOKS)  # "auto": Nuria picks the look that suits each topic
 KINDS = ("general", "quiz", "stories")  # normal channel | quiz channel | kids story channel
 QUIZ_TOPICS = ("math", "geography")
 
@@ -313,7 +313,7 @@ class Channel:
     thumb_text_look: str = ""
     thumb_look: dict = field(default_factory=dict)
     # With Gemini pictures: let Gemini write the words into the picture (looks the most professional)
-    # instead of TubePilot placing them on top
+    # instead of Nuria placing them on top
     thumb_ai_words: bool = True
     music_dir: str = ""  # folder with royalty-free music you own the rights to
     music_volume: float = 0.08

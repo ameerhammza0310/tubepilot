@@ -16,6 +16,6 @@
 - Not GitHub Actions: its terms limit it to software development work.
 
 ## Known limits
-- YouTube can still keep an upload private (channel restrictions); TubePilot checks each upload and says so.
+- YouTube can still keep an upload private (channel restrictions); Nuria checks each upload and says so.
 - Free AI tiers have daily limits; Groq is the automatic backup.
 - True AI-generated video is not free; stock footage is used instead (plug-in point kept in `stock.py`).

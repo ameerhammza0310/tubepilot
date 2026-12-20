@@ -1,2 +1,2 @@
-"""TubePilot: free YouTube automation engine."""
-__version__ = "3.0.0"
+"""by Nuria (formerly TubePilot): a free, self-running YouTube studio. The package keeps its old name."""
+__version__ = "3.1.0"

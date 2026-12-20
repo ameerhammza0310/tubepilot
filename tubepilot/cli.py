@@ -50,7 +50,7 @@ def cmd_doctor(a):
     migrate_legacy_layout()
     s = Settings.load(a.account)
     ok = lambda b: "OK " if b else "-- "  # noqa: E731
-    print("TubePilot check\n")
+    print("by Nuria check\n")
     print(ok(shutil.which("ffmpeg")), "FFmpeg installed")
     try:
         import edge_tts  # noqa: F401
@@ -115,7 +115,7 @@ def cmd_accounts(a):
 def cmd_serve(a):
     import uvicorn
 
-    print(f"TubePilot dashboard on http://{a.host}:{a.port}  (Ctrl+C to stop)")
+    print(f"by Nuria dashboard on http://{a.host}:{a.port}  (Ctrl+C to stop)")
     uvicorn.run("tubepilot.server:app", host=a.host, port=a.port, proxy_headers=True, forwarded_allow_ips="127.0.0.1", log_level="warning")
 
 
@@ -138,12 +138,12 @@ def cmd_motion_test(a):
     run(["-f", "lavfi", "-i", "color=c=0x334455:s=1280x720:d=2:r=30", "-c:v", "libvpx-vp9", "-i", ov.path,
          "-filter_complex", f"[1:v]setpts='{ov.setpts}'[o];[0:v][o]overlay=eof_action=pass", "-frames:v", "40", wd / "check.mp4"])
     print("Motion graphics OK: HyperFrames rendered and overlaid a test graphic.")
-    # TubePilot 2.0 looks: a 3-second whiteboard page and a 3-second premium motion shot
+    # The animated looks: a 3-second whiteboard page and a 3-second premium motion shot
     from .animate import render as anim
     from .animate.timeline import Clock, Shot
 
     tests = {
-        "whiteboard": Shot(0, "person", {"shape": "person", "mood": "happy", "say": "TubePilot 2.0", "bubble": "say"}, 0.0, 3.0, [0.4, 1.6]),
+        "whiteboard": Shot(0, "person", {"shape": "person", "mood": "happy", "say": "by Nuria", "bubble": "say"}, 0.0, 3.0, [0.4, 1.6]),
         "motion": Shot(0, "number", {"shape": "number", "value": "73%", "label": "motion test", "icon": "chart-bar", "at": ""}, 0.0, 3.0, [0.45]),
     }
     ok = True
