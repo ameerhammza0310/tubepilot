@@ -25,8 +25,9 @@ from pydantic import BaseModel
 from . import __version__, publish, store
 from .config import (
     CHANNEL_LOOKS, EDITABLE_KEYS, OWNER, VOICE_PRESETS, Settings, account_dir, account_exists, check_voice, data_root,
-    list_accounts, migrate_legacy_layout, read_account, read_system, slugify, write_account, write_system,
+    list_accounts, migrate_legacy_layout, read_account, read_system, slugify, voice_language, write_account, write_system,
 )
+from .languages import LANGUAGES
 from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available, write_teleprompter
 from . import assistant, motion
 from .pipeline import Project, new_project
@@ -693,6 +694,7 @@ def channels(aid: str = Depends(account)):
 
     return {"channels": [{**c.to_dict(), "connections": publish.connection_summary(aid, c.id)} for c in store.list_channels(aid)],
             "styles": list(STYLES), "publish_keys": _publish_keys(aid), "voices": VOICE_PRESETS,
+            "languages": [[k, v["label"]] for k, v in LANGUAGES.items()],
             "quiz_themes": {k: [list(t) for t in v] for k, v in quiz_themes().items()}}
 
 
@@ -710,13 +712,30 @@ VOICE_SAMPLES = {
     "general": "Every year, the money in your savings account buys a little less. Here is why that happens, "
                "and what you can do about it.",
 }
+# Hindi and Urdu samples: everyday speech with English words, written in the voice's own script (see languages.py)
+VOICE_SAMPLES_MIXED = {
+    "hi": {
+        "general": "हर साल आपके सेविंग्स अकाउंट का पैसा थोड़ी कम चीज़ें ख़रीद पाता है। चलिए समझते हैं कि ऐसा क्यों होता है, "
+                   "और आप इसके बारे में क्या कर सकते हैं।",
+        "stories": "समंदर के किनारे एक छोटे से घर में, पिप नाम का एक बहुत क्यूरियस पेंगुइन रहता था। "
+                   "हर रात पिप तारों को देखता, और एक विश माँगता।",
+    },
+    "ur": {
+        "general": "ہر سال آپ کے سیونگز اکاؤنٹ کا پیسہ تھوڑی کم چیزیں خرید پاتا ہے۔ چلیے سمجھتے ہیں کہ ایسا کیوں ہوتا ہے، "
+                   "اور آپ اس کے بارے میں کیا کر سکتے ہیں۔",
+        "stories": "سمندر کے کنارے ایک چھوٹے سے گھر میں، پِپ نام کا ایک بہت کیوریس پینگوئن رہتا تھا۔ "
+                   "ہر رات پِپ تاروں کو دیکھتا، اور ایک وِش مانگتا۔",
+    },
+}
 
 
 @app.get("/api/voice-sample")
-def voice_sample(voice: str, rate: str = "+0%", pitch: str = "+0Hz", kind: str = "general", aid: str = Depends(account)):
-    """A few seconds of a voice reading a line made for the channel type, to hear it before choosing."""
+def voice_sample(voice: str, rate: str = "+0%", pitch: str = "+0Hz", kind: str = "general", lang: str = "",
+                 aid: str = Depends(account)):
+    """A few seconds of a voice reading a line made for the channel type (and language), to hear it before choosing."""
     import hashlib
 
+    from .languages import normalize
     from .tts import NATURAL, synthesize
 
     try:
@@ -724,15 +743,18 @@ def voice_sample(voice: str, rate: str = "+0%", pitch: str = "+0Hz", kind: str =
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     kind = kind if kind in VOICE_SAMPLES else "general"
+    lang = normalize(lang) if lang else voice_language(voice)
+    mixed = VOICE_SAMPLES_MIXED.get(lang, {})
+    line = mixed.get(kind) or mixed.get("general") or VOICE_SAMPLES[kind]
     folder = account_dir(aid) / "cache" / "voice_samples"
     folder.mkdir(parents=True, exist_ok=True)
-    wav = folder / (hashlib.sha1(f"{voice}|{rate}|{pitch}|{kind}".encode()).hexdigest()[:16] + ".wav")
+    wav = folder / (hashlib.sha1(f"{voice}|{rate}|{pitch}|{kind}|{lang}".encode()).hexdigest()[:16] + ".wav")
     if not wav.exists():
         old = sorted(folder.glob("*.wav"), key=lambda f: f.stat().st_mtime)
         for f in old[:-40]:  # keep the folder small
             f.unlink(missing_ok=True)
         try:
-            sp = synthesize(VOICE_SAMPLES[kind], wav, voice, rate, pitch=pitch, tries=2)
+            sp = synthesize(line, wav, voice, rate, pitch=pitch, tries=2)
         except Exception as e:  # noqa: BLE001
             wav.unlink(missing_ok=True)
             log.warning("Voice sample failed for %s: %s", voice, e)
@@ -1314,15 +1336,15 @@ app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 _PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · by Nuria</title><link rel="icon" href="/assets/favicon.svg?v=4" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Instrument+Serif&display=swap" rel="stylesheet">
-<style>body{{font:16px/1.65 Inter,system-ui,sans-serif;max-width:720px;margin:56px auto;padding:0 22px;color:#1d1c1a;background:#f7f6f3;-webkit-font-smoothing:antialiased}}
-h1,h2{{font-family:"Instrument Serif",Georgia,serif;font-weight:400;letter-spacing:-.01em;line-height:1.1}}h1{{font-size:44px;margin:26px 0 18px}}h2{{font-size:26px;margin:36px 0 8px}}
-a{{color:#1d1c1a;text-decoration:underline;text-decoration-color:#c9c4ba;text-underline-offset:3px}}a:hover{{text-decoration-color:#1d1c1a}}
-.mark{{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:#1d1c1a}}.mark img{{width:28px;height:28px;border-radius:8px}}
-.mark i{{font-style:normal;font-size:12px;color:#8b867e}}.mark b{{font:400 24px "Instrument Serif",Georgia,serif}}
-.yt{{display:flex;gap:14px;align-items:flex-start;padding:18px 20px;margin:28px 0;border:1px solid #e8e5df;border-radius:12px;background:#fff;box-shadow:0 1px 2px rgba(29,28,26,.04)}}
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap" rel="stylesheet">
+<style>body{{font:16px/1.7 Geist,Inter,system-ui,sans-serif;max-width:720px;margin:56px auto;padding:0 22px;color:#17150f;background:#efede8;-webkit-font-smoothing:antialiased}}
+h1,h2{{font-weight:620;letter-spacing:-.035em;line-height:1.12}}h1{{font-size:40px;margin:30px 0 18px}}h2{{font-size:22px;margin:38px 0 8px}}
+a{{color:#17150f;text-decoration:underline;text-decoration-color:rgba(45,33,14,.25);text-underline-offset:3px}}a:hover{{text-decoration-color:#b8852c}}
+.mark{{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:#17150f}}.mark img{{width:30px;height:30px;border-radius:8px}}
+.mark i{{font:12px "Geist Mono",monospace;font-style:normal;color:#8a8479}}.mark b{{font-weight:620;font-size:19px;letter-spacing:-.035em}}
+.yt{{display:flex;gap:14px;align-items:flex-start;padding:18px 20px;margin:28px 0;border:1px solid rgba(45,33,14,.1);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(45,33,14,.06)}}
 .yt-badge{{flex:none;width:44px;height:30px;border-radius:8px;background:#ff0000;color:#fff;display:grid;place-items:center;font-size:14px}}
-footer{{margin-top:48px;padding-top:18px;border-top:1px solid #e8e5df;color:#8b867e;font-size:14px}}</style></head>
+footer{{margin-top:48px;padding-top:18px;border-top:1px solid rgba(45,33,14,.12);color:#8a8479;font-size:14px}}</style></head>
 <body><a class="mark" href="/"><img src="/assets/favicon.svg?v=4" alt=""><span><i>by</i> <b>Nuria</b></span></a>{body}<footer><a href="/about">About</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms</a></footer></body></html>"""
 
 _ABOUT = """<h1>About</h1>

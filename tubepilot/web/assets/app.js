@@ -38,9 +38,19 @@ async function request(path, opts) {
 function toast(msg, err = false) {
   const t = document.createElement("div");
   t.className = "toast" + (err ? " err" : "");
-  t.textContent = msg;
-  $("#toasts").appendChild(t);
-  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, 4200);
+  t.innerHTML = `<span class="toast-ic">${icon(err ? "x" : "check")}</span><span class="toast-msg"></span><i class="toast-line"></i>`;
+  t.querySelector(".toast-msg").textContent = msg;
+  const box = $("#toasts");
+  box.appendChild(t);
+  while (box.children.length > 4) box.firstElementChild.remove();
+  let left = err ? 6000 : 4200, t0 = Date.now(), timer;
+  const out = () => { t.classList.add("out"); setTimeout(() => t.remove(), 300); };
+  const run = () => { t0 = Date.now(); timer = setTimeout(out, left); };
+  t.querySelector(".toast-line").style.animationDuration = left + "ms";
+  t.addEventListener("pointerenter", () => { clearTimeout(timer); left -= Date.now() - t0; t.querySelector(".toast-line").style.animationPlayState = "paused"; });
+  t.addEventListener("pointerleave", () => { t.querySelector(".toast-line").style.animationPlayState = "running"; run(); });
+  t.addEventListener("click", out);
+  run();
 }
 
 const ago = (iso) => {
@@ -85,6 +95,9 @@ const I = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   yt: '<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>',
   chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   ig: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>',
 };
 const icon = (n, extra = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n] || ""}</svg>`;
@@ -98,10 +111,25 @@ const STATUS = {
 const LOOKS = [["footage", "Stock footage + graphics"], ["motion", "Premium motion graphics"], ["whiteboard", "Whiteboard drawing"]];
 const CHANNEL_LOOKS = [["auto", "Auto: the look that suits each topic"], ...LOOKS];
 const ALL_LOOKS = [...CHANNEL_LOOKS, ["quiz", "Whiteboard quiz"], ["storybook", "Storybook"]];
-const BRAND = `<span class="brand-mark"><img src="/assets/favicon.svg?v=4" alt="" width="28" height="28"></span><span class="brand-name"><i>by</i><b>Nuria</b></span>`;
+const MARK = `<span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><rect class="bm-tile" x="0.75" y="0.75" width="62.5" height="62.5" rx="15"/><path class="bm-n" pathLength="1" d="M18 44.5V19.5L38 44.5V19.5"/><circle class="bm-halo" cx="45.1" cy="40.6" r="3.6"/><circle class="bm-dot" cx="45.1" cy="40.6" r="3.6"/></svg></span>`;
+const BRAND = `${MARK}<span class="brand-name"><i>by</i><b>Nuria</b></span>`;
 const lookName = (v) => (ALL_LOOKS.find((x) => x[0] === v) || LOOKS[0])[1];
 const realLook = (p) => (p.look === "auto" ? p.auto_look || "auto" : p.look || "footage");  // what an Auto video turned out as
 const lookLabel = (p) => (p.look === "auto" && p.auto_look ? `Auto: ${lookName(p.auto_look)}` : lookName(p.look));
+// Channel languages. Hindi and Urdu are written the way people really talk (with everyday English words);
+// captions are in Roman letters and the voice reads its own script (see tubepilot/languages.py).
+const LANGS = () => state.languages || [["en", "English"], ["hi", "Hindi (everyday Hinglish)"], ["ur", "Urdu (everyday Urdu with English)"]];
+const LANG_HINT = {
+  en: "natural spoken English",
+  hi: "Hindi as people really speak it, with everyday English words. Captions in Roman letters (Hinglish)",
+  ur: "Urdu as people really speak it, with everyday English words. Captions in Roman Urdu",
+};
+const normLang = (v) => {
+  v = String(v || "en").trim().toLowerCase();
+  const alias = { english: "en", hindi: "hi", hinglish: "hi", urdu: "ur" }[v];
+  return alias || (["en", "hi", "ur"].includes(v.slice(0, 2)) ? v.slice(0, 2) : "en");
+};
+const voiceLang = (v) => ({ hi: "hi", ur: "ur" })[String(v || "").split("-")[0].toLowerCase()] || "en";
 const KIND_ICON = { general: "wand", quiz: "quiz", stories: "book" };
 const KINDS = [["general", "Normal channel", "Any topic. Each video in the look that suits it: stock footage, motion graphics or whiteboard."],
   ["quiz", "Quiz channel", "Math and geography quizzes on the whiteboard: countdown, the answer turns green, viewers score themselves."],
@@ -181,6 +209,8 @@ const currentChannel = () => state.channels.find((c) => c.id === state.channel) 
 function poll(fn, ms = 4000) { clearInterval(state.timer); state.timer = setInterval(fn, ms); }
 function stopPoll() { clearInterval(state.timer); state.timer = null; }
 
+const NAV = [["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Videos"], ["#/analytics", "chart", "Analytics"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]];
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl";
 const routes = [
   [/^#?\/?$/, viewStudio, "home"],
   [/^#\/ideas$/, viewIdeas, "idea"],
@@ -203,9 +233,11 @@ async function route() {
     const m = hash.match(re);
     if (m) {
       const me = state.view, old = $("#main");
+      [...glideMem.keys()].forEach((k) => k !== "dock" && glideMem.delete(k));
       if (old && old.childElementCount && !reduced) { old.classList.add("leaving"); await sleep(130); if (me !== state.view) return; }
       frame(tab);
       window.scrollTo({ top: 0 });
+      const panel = $(".main"); if (panel) { panel.style.scrollBehavior = "auto"; panel.scrollTop = 0; panel.style.scrollBehavior = ""; }
       const done = enter($("#main"));
       try { await view(...m.slice(1)); } catch (e) { if (e.message !== "Please log in") $("#main").innerHTML = emptyState("info", "Something went wrong", esc(e.message)); }
       done();
@@ -221,29 +253,43 @@ function frame(tab) {
     const mark = BRAND;
     app.innerHTML = `
       <aside class="side">
-        <a href="#/" class="brand">${mark}</a>
+        <a href="#/" class="brand" aria-label="by Nuria, Studio">${mark}</a>
+        <a href="#/" class="btn btn-primary side-new" data-new>${icon("plus")}New video<kbd>N</kbd></a>
         <div class="side-label">Workspace</div>
         <nav class="dock" aria-label="Main">
-          ${[["#/", "home", "Studio"], ["#/ideas", "idea", "Ideas"], ["#/review", "review", "Videos"], ["#/analytics", "chart", "Analytics"], ["#/channels", "channels", "Channels"], ["#/settings", "settings", "Settings"]]
-            .map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}">${icon(ic)}<span class="lbl">${t}</span></a>`).join("")}
+          ${NAV.map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}">${icon(ic)}<span class="lbl">${t}</span></a>`).join("")}
         </nav>
-        <div class="side-foot">Autopilot studio for YouTube</div>
+        <div class="side-foot"><span class="cmdk-hint"><kbd>${MOD}</kbd><kbd>K</kbd> search and shortcuts</span><span>Autopilot studio for YouTube</span></div>
       </aside>
       <div class="main">
         <header class="topbar">
-          <a href="#/" class="brand">${mark}</a>
-          <label class="chan-pick"><span>Channel</span><select id="chan" class="select" aria-label="Channel"></select></label>
+          <a href="#/" class="brand" aria-label="by Nuria">${mark}</a>
+          <label class="chan-pick" title="Switch channel"><span class="chan-av" id="chan-av"></span><span class="chan-name" id="chan-name"></span><select id="chan" class="select" aria-label="Channel"></select></label>
+          <div class="crumb" id="crumb"></div>
           <div class="topbar-right">
-            <a href="#/" class="btn btn-primary btn-sm new-video">${icon("plus")}New video</a>
+            <button class="cmdk-btn" id="cmdk-open" type="button" aria-label="Search">${icon("search")}<span class="lbl">Search or jump to…</span><kbd>${MOD}K</kbd></button>
+            <button class="icon-btn theme-btn" id="theme" type="button" aria-label="Switch between night and day">${icon("moon", 'class="i-moon"')}${icon("sun", 'class="i-sun"')}</button>
           </div>
         </header>
         <main id="main" class="shell"></main>
       </div>`;
     $("#chan").addEventListener("change", (e) => { state.channel = e.target.value; localStorage.setItem("tp_channel", state.channel); route(); });
+    $("#theme").addEventListener("click", (e) => setTheme(theme() === "day" ? "night" : "day", e));
+    $("#cmdk-open").addEventListener("click", () => palette(true));
+    $(".main").addEventListener("scroll", (e) => $(".topbar").classList.toggle("scrolled", e.target.scrollTop > 4), { passive: true });
+    addEventListener("scroll", () => $(".topbar")?.classList.toggle("scrolled", scrollY > 4), { passive: true });
     mountAssistant();
   }
-  $("#chan").innerHTML = state.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === currentChannel()?.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  const cc = currentChannel();
+  $("#chan").innerHTML = state.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === cc?.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  $("#chan-name").textContent = cc ? cc.name : "No channel";
+  $("#chan-av").textContent = (cc?.name || "N").trim().charAt(0).toUpperCase();
+  $("#chan-av").style.background = cc?.accent_color || "";
+  const page = NAV.find((x) => x[1] === tab);
+  $("#crumb").innerHTML = page ? `<span class="sep">/</span><b>${page[2]}</b>` : "";
   $$(".dock a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+  if (!$(".dock > .hover-pill")) $(".dock").insertAdjacentHTML("afterbegin", '<i class="hover-pill" aria-hidden="true"></i>');
+  placeGlide($(".dock"));
   $("#main").classList.remove("leaving");
   $("#main").innerHTML = `<div class="page-skel"><div class="skeleton" style="height:14px;width:160px"></div><div class="skeleton" style="height:30px;width:min(420px,80%);margin-top:12px"></div>
     <div class="grid grid-3" style="margin-top:28px"><div class="skeleton" style="height:150px"></div><div class="skeleton" style="height:150px"></div><div class="skeleton" style="height:150px"></div></div></div>`;
@@ -270,11 +316,283 @@ function setBadge(n) {
 
 const emptyState = (ic, title, text, action = "") => `<div class="card empty fade-up">${icon(ic)}<h3>${title}</h3><p>${text}</p>${action ? `<div style="margin-top:16px">${action}</div>` : ""}</div>`;
 
+// ---------------------------------------------------------------- feel: themes, gliding indicators, lit edges,
+// tips, search (Ctrl K), motes of light, typed suggestions. Everything here is decoration on top of the views:
+// it reads the page and never changes what a view does.
+const theme = () => (document.documentElement.dataset.theme === "day" ? "day" : "night");
+function setTheme(t, ev) {
+  const apply = () => {
+    document.documentElement.dataset.theme = t;
+    localStorage.setItem("nuria_theme", t);
+    $('meta[name="theme-color"]')?.setAttribute("content", t === "day" ? "#efede8" : "#0b0a09");
+  };
+  if (!document.startViewTransition || reduced) return apply();
+  const x = ev?.clientX ?? innerWidth - 40, y = ev?.clientY ?? 28;
+  const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const vt = document.startViewTransition(apply);
+  vt.ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+    { duration: 700, easing: "cubic-bezier(.22,1,.36,1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
+}
+
+// One pill glides to the chosen item of the nav, of tabs and of segmented buttons.
+const glideMem = new Map();
+function glideKey(box) {
+  if (box.classList.contains("dock")) return "dock";
+  if (box.id) return "#" + box.id;
+  const kind = box.classList.contains("tabs") ? "tabs" : "seg";
+  return kind + ":" + $$(kind === "tabs" ? ".tabs" : ".segmented").indexOf(box);
+}
+function placeGlide(box) {
+  const on = [...box.children].find((x) => x.classList.contains("on") && !x.classList.contains("glide"));
+  let g = [...box.children].find((x) => x.classList.contains("glide"));
+  if (!on || !on.offsetWidth) { if (g) g.style.opacity = "0"; return; }
+  const key = glideKey(box), pos = [on.offsetLeft, on.offsetTop, on.offsetWidth, on.offsetHeight];
+  const put = (el, [x, y, w, h]) => { el.style.setProperty("--gx", x + "px"); el.style.setProperty("--gy", y + "px"); el.style.setProperty("--gw", w + "px"); el.style.setProperty("--gh", h + "px"); };
+  if (!g) {
+    g = document.createElement("i");
+    g.className = "glide still";
+    g.setAttribute("aria-hidden", "true");
+    box.prepend(g);
+    box.classList.add("has-glide");
+    put(g, glideMem.get(key) || pos);
+    void g.offsetWidth;
+    g.classList.remove("still");
+  }
+  g.style.opacity = "";
+  const tone = [...on.classList].find((c) => c.startsWith("ap-"));
+  g.classList.toggle("tone-review", tone === "ap-review");
+  g.classList.toggle("tone-auto", tone === "ap-auto");
+  const last = glideMem.get(key);
+  if (!last || last.join() !== pos.join() || g.style.getPropertyValue("--gw") !== pos[2] + "px") put(g, pos);
+  glideMem.set(key, pos);
+}
+const glideAll = () => $$(".dock, .tabs, .segmented").forEach(placeGlide);
+
+// Short hints turn into an (i) next to the field's name; the text shows on hover, focus or tap.
+function tidyHints(root) {
+  if (!root) return;
+  root.querySelectorAll(".field > .hint:not([id]), .check .hint:not([id])").forEach((h) => {
+    const text = h.textContent.trim().replace(/\s+/g, " ");
+    if (text.length <= 34) return;
+    const tip = document.createElement("button");
+    tip.type = "button"; tip.className = "tip"; tip.dataset.tip = text[0].toUpperCase() + text.slice(1); tip.setAttribute("aria-label", text);
+    const host = h.parentElement, label = h.closest(".field, .check");
+    const b = host.querySelector(":scope > b");
+    const span = [...label.children].find((x) => x.tagName === "SPAN" && !x.className);
+    const textNode = [...label.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (b) b.after(tip);
+    else if (textNode) {
+      const t = document.createElement("span");
+      t.className = "field-title";
+      textNode.replaceWith(t);
+      t.append(textNode.textContent.trim(), tip);
+    } else if (span) span.append(tip);
+    else h.before(tip);
+    h.remove();
+  });
+}
+function tipBox() { let b = $("#tipbox"); if (!b) { document.body.insertAdjacentHTML("beforeend", '<div id="tipbox" role="tooltip"></div>'); b = $("#tipbox"); } return b; }
+function showTip(el) {
+  const b = tipBox();
+  b.textContent = el.dataset.tip;
+  b.style.left = "0px"; b.style.top = "0px";
+  const r = el.getBoundingClientRect(), bw = b.offsetWidth, bh = b.offsetHeight;
+  const x = Math.max(8, Math.min(innerWidth - bw - 8, r.left + r.width / 2 - bw / 2));
+  const y = r.top - bh - 8 > 8 ? r.top - bh - 8 : r.bottom + 8;
+  b.style.left = x + "px"; b.style.top = y + "px";
+  b.classList.add("on"); el.classList.add("on");
+}
+function hideTip() { $("#tipbox")?.classList.remove("on"); $$(".tip.on").forEach((t) => t.classList.remove("on")); }
+
+// The lit edge follows the pointer over cards.
+document.addEventListener("pointermove", (e) => {
+  const c = e.target.closest?.(".card-link, .stat, .kind-card, .studio-form");
+  if (!c) return;
+  const r = c.getBoundingClientRect(), st = styleOf(c);
+  st.setProperty("--mx", `${e.clientX - r.left}px`);
+  st.setProperty("--my", `${e.clientY - r.top}px`);
+}, { passive: true });
+document.addEventListener("pointerover", (e) => {
+  const t = e.target.closest?.(".tip");
+  if (t && e.pointerType === "mouse") showTip(t);
+  const a = e.target.closest?.(".dock a");
+  const pill = a && a.parentElement.querySelector(":scope > .hover-pill");
+  if (pill) pill.style.top = a.offsetTop + "px";
+});
+document.addEventListener("pointerout", (e) => { if (e.target.closest?.(".tip") && e.pointerType === "mouse") hideTip(); });
+document.addEventListener("click", (e) => {
+  const t = e.target.closest(".tip");
+  if (t) { e.preventDefault(); t.classList.contains("on") ? hideTip() : (hideTip(), showTip(t)); return; }
+  hideTip();
+});
+document.addEventListener("focusin", (e) => { if (e.target.classList?.contains("tip")) showTip(e.target); });
+document.addEventListener("focusout", (e) => { if (e.target.classList?.contains("tip")) hideTip(); });
+addEventListener("scroll", hideTip, { passive: true, capture: true });
+
+// Watch the page: new content gets its tips and its gliding indicators.
+let tidyQueued = false;
+new MutationObserver((ms) => {
+  if (ms.every((m) => m.target.classList?.contains("glide") || m.target.id === "tipbox")) return;
+  if (tidyQueued) return;
+  tidyQueued = true;
+  requestAnimationFrame(() => { tidyQueued = false; tidyHints($("#main")); glideAll(); });
+}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+addEventListener("resize", () => requestAnimationFrame(glideAll));
+document.fonts?.ready.then(glideAll);
+
+// Motes of light drift up slowly and step aside for the pointer.
+function motes(canvas, n = 42) {
+  if (!canvas || !canvas.getContext) return;
+  const ctx = canvas.getContext("2d"), host = canvas.parentElement, pointer = { x: -1e4, y: -1e4 };
+  let w = 0, h = 0;
+  const size = () => {
+    const r = canvas.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    w = r.width; h = r.height; canvas.width = Math.max(1, w * dpr); canvas.height = Math.max(1, h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  size();
+  const ps = Array.from({ length: n }, () => ({ x: Math.random() * w, y: Math.random() * h, bx: (Math.random() - 0.5) * 0.12, by: -(0.04 + Math.random() * 0.16),
+    px: 0, py: 0, r: 0.5 + Math.random() * 1.5, a: 0.18 + Math.random() * 0.5, t: Math.random() * 6.3 }));
+  host.addEventListener("pointermove", (e) => { const r = canvas.getBoundingClientRect(); pointer.x = e.clientX - r.left; pointer.y = e.clientY - r.top; }, { passive: true });
+  host.addEventListener("pointerleave", () => { pointer.x = pointer.y = -1e4; });
+  const ro = new ResizeObserver(size); ro.observe(canvas);
+  let last = performance.now();
+  const draw = (dt) => {
+    ctx.clearRect(0, 0, w, h);
+    const rgb = theme() === "day" ? "176,125,37" : "240,205,132";
+    for (const p of ps) {
+      p.t += 0.018 * dt;
+      const dx = p.x - pointer.x, dy = p.y - pointer.y, d2 = dx * dx + dy * dy;
+      if (d2 < 14400 && d2 > 1) { const d = Math.sqrt(d2), f = (1 - d / 120) * 0.35; p.px += (dx / d) * f; p.py += (dy / d) * f; }
+      p.px *= 0.93; p.py *= 0.93;
+      p.x += (p.bx + p.px) * dt; p.y += (p.by + p.py) * dt;
+      if (p.y < -6) { p.y = h + 6; p.x = Math.random() * w; }
+      if (p.y > h + 6) p.y = -6;
+      if (p.x < -6) p.x = w + 6; else if (p.x > w + 6) p.x = -6;
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(${rgb},${(p.a * (0.55 + 0.45 * Math.sin(p.t))).toFixed(3)})`;
+      ctx.arc(p.x, p.y, p.r, 0, 6.2832);
+      ctx.fill();
+    }
+  };
+  if (reduced) return draw(0);
+  const tick = (now) => {
+    if (!canvas.isConnected) { ro.disconnect(); return; }
+    requestAnimationFrame(tick);
+    const dt = Math.min(3, (now - last) / 16.7); last = now;
+    if (!document.hidden) draw(dt);
+  };
+  requestAnimationFrame(tick);
+}
+
+// The topic box types out suggestions (your own ideas when there are some); Tab takes the one shown.
+function typewriter(el, phrases) {
+  if (!el || !phrases.length) return;
+  const me = state.view, hint = $("#tabhint");
+  let i = 0, j = 0, dir = 1, wait = 0;
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Tab" && !e.shiftKey && !el.value && el._tw) { e.preventDefault(); el.value = el._tw; hint?.classList.remove("on"); el.dispatchEvent(new Event("input")); }
+  });
+  const showHint = () => hint?.classList.toggle("on", document.activeElement === el && !el.value && j > 6);
+  el.addEventListener("focus", showHint); el.addEventListener("blur", showHint); el.addEventListener("input", showHint);
+  if (reduced) { el.placeholder = "e.g. " + phrases[0]; el._tw = phrases[0]; return; }
+  const step = () => {
+    if (!el.isConnected || me !== state.view) return;
+    const p = phrases[i];
+    if (wait > 0) wait--;
+    else if (dir > 0) { j++; if (j >= p.length) { dir = -1; wait = 60; } }
+    else { j = Math.max(0, j - 3); if (j === 0) { dir = 1; i = (i + 1) % phrases.length; wait = 8; } }
+    el.placeholder = p.slice(0, j);
+    el._tw = p;
+    showHint();
+    setTimeout(step, wait ? 40 : dir > 0 ? 38 + Math.random() * 46 : 16);
+  };
+  step();
+}
+
+// Search and shortcuts: Ctrl K (Cmd K on a Mac) opens it; "N" starts a new video; "/" searches.
+const pal = { sel: 0, items: [] };
+function paletteItems(q) {
+  const ch = currentChannel(), out = [];
+  const add = (group, ic, label, run, sub = "") => out.push({ group, ic, label, run, sub });
+  NAV.forEach(([h, ic, t]) => add("Go to", ic, t, () => (location.hash = h)));
+  add("Actions", "plus", "New video", () => newVideo());
+  add("Actions", "channels", "New channel", () => (location.hash = "#/channels/new"));
+  add("Actions", "bot", "Ask Nuria", () => toggleAssistant(true));
+  add("Actions", theme() === "day" ? "moon" : "sun", theme() === "day" ? "Switch to Night" : "Switch to Day", () => setTheme(theme() === "day" ? "night" : "day"));
+  if (ch) add("Actions", "settings", `Edit channel “${ch.name}”`, () => (location.hash = `#/channels/${ch.id}`));
+  state.channels.filter((c) => c.id !== ch?.id).forEach((c) => add("Channels", "channels", `Switch to ${c.name}`, () => {
+    state.channel = c.id; localStorage.setItem("tp_channel", c.id); location.hash === "#/" || !location.hash ? route() : (location.hash = "#/");
+  }));
+  (state.recent || []).slice(0, 30).forEach((p) => add("Videos", BUSY.has(p.status) ? "film" : "review", p.title || p.topic, () => (location.hash = `#/p/${p.channel}/${p.id}`), (STATUS[p.status] || [p.status])[0]));
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return words.length ? out.filter((x) => words.every((w) => (x.label + " " + x.group).toLowerCase().includes(w))) : out.filter((x) => x.group !== "Videos" || out.indexOf(x) < 40);
+}
+function palette(on) {
+  let box = $("#cmdk");
+  if (!box) {
+    document.body.insertAdjacentHTML("beforeend", `<div class="cmdk" id="cmdk" hidden><div class="cmdk-back"></div>
+      <div class="cmdk-box" role="dialog" aria-label="Search"><div class="cmdk-in">${icon("search")}<input id="cmdk-q" placeholder="Search pages, videos, channels, actions…" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>
+      <div class="cmdk-list" id="cmdk-list" role="listbox"></div>
+      <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd>move</span><span><kbd>↵</kbd>open</span><span><kbd>N</kbd>new video</span></div></div></div>`);
+    box = $("#cmdk");
+    $(".cmdk-back", box).addEventListener("click", () => palette(false));
+    $("#cmdk-q").addEventListener("input", () => { pal.sel = 0; drawPalette(); });
+    $("#cmdk-q").addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pal.sel = (pal.sel + (e.key === "ArrowDown" ? 1 : -1) + pal.items.length) % Math.max(1, pal.items.length); drawPalette(true); }
+      else if (e.key === "Enter") { e.preventDefault(); runPalette(pal.sel); }
+      else if (e.key === "Escape") { e.preventDefault(); palette(false); }
+    });
+  }
+  if (on) {
+    box.hidden = false; box.classList.remove("closing");
+    $("#cmdk-q").value = ""; pal.sel = 0; drawPalette();
+    setTimeout(() => $("#cmdk-q").focus(), 10);
+    const ch = currentChannel();
+    if (!state.recent && ch) api(`/api/overview?channel=${encodeURIComponent(ch.id)}`).then((d) => { state.recent = d.projects; if (!box.hidden) drawPalette(); }).catch(() => {});
+  } else if (!box.hidden) {
+    box.classList.add("closing");
+    setTimeout(() => { box.hidden = true; box.classList.remove("closing"); }, reduced ? 0 : 170);
+  }
+}
+function drawPalette(keepScroll) {
+  pal.items = paletteItems($("#cmdk-q").value);
+  let g = "", html = "";
+  pal.items.forEach((x, i) => {
+    if (x.group !== g) { g = x.group; html += `<div class="cmdk-group">${g}</div>`; }
+    html += `<button type="button" class="cmdk-item ${i === pal.sel ? "on" : ""}" data-i="${i}" role="option">${icon(x.ic)}<span>${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</button>`;
+  });
+  const list = $("#cmdk-list");
+  list.innerHTML = html || `<div class="cmdk-empty">Nothing found</div>`;
+  $$(".cmdk-item", list).forEach((b) => {
+    b.addEventListener("click", () => runPalette(+b.dataset.i));
+    b.addEventListener("pointermove", () => { if (pal.sel !== +b.dataset.i) { pal.sel = +b.dataset.i; $$(".cmdk-item", list).forEach((x) => x.classList.toggle("on", x === b)); } });
+  });
+  if (keepScroll) $(".cmdk-item.on", list)?.scrollIntoView({ block: "nearest" });
+}
+function runPalette(i) { const x = pal.items[i]; if (!x) return; palette(false); setTimeout(x.run, 60); }
+function newVideo() {
+  const focus = () => { const f = $("#newf"), t = f && (f.quiz || f.topic); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" }); } };
+  if ((location.hash || "#/") === "#/" && $("#newf")) focus();
+  else { location.hash = "#/"; setTimeout(focus, 700); }
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-new]")) { e.preventDefault(); newVideo(); } });
+document.addEventListener("keydown", (e) => {
+  if (!state.authed) return;
+  const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palette($("#cmdk")?.hidden !== false); return; }
+  if (e.key === "Escape") { if ($("#cmdk") && !$("#cmdk").hidden) palette(false); else if (chat.open) toggleAssistant(false); return; }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "/") { e.preventDefault(); palette(true); }
+  else if (e.key === "n" || e.key === "N") { e.preventDefault(); newVideo(); }
+});
+
 // ---------------------------------------------------------------- auth
 function renderAuth(setup) {
   stopPoll();
   app.innerHTML = `
     <div class="auth">
+      <canvas class="motes" aria-hidden="true"></canvas>
       <div class="card fade-up">
         <span class="brand">${BRAND}</span>
         <h1>${setup ? "Create your password" : "Welcome back"}</h1>
@@ -289,6 +607,7 @@ function renderAuth(setup) {
         </form>
       </div>
     </div>`;
+  motes($(".auth .motes"), 70);
   $("#otheracc")?.addEventListener("click", (e) => { $("#accfield").classList.remove("hidden"); e.target.remove(); $("#authf").acc.focus(); });
   $("#authf").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -305,7 +624,7 @@ function renderAuth(setup) {
 
 async function loadChannels() {
   const d = await api("/api/channels");
-  state.channels = d.channels; state.styles = d.styles; state.publishKeys = d.publish_keys; state.voices = d.voices || []; state.quizThemes = d.quiz_themes || {};
+  state.channels = d.channels; state.styles = d.styles; state.publishKeys = d.publish_keys; state.voices = d.voices || []; state.languages = d.languages || null; state.quizThemes = d.quiz_themes || {};
   if (!state.channels.find((c) => c.id === state.channel)) state.channel = state.channels[0]?.id || "";
 }
 
@@ -351,7 +670,7 @@ function bindAutopilotSwitch(c, after) {
 // ---------------------------------------------------------------- Studio (overview)
 function projectCard(p) {
   return `
-    <a class="card card-link pcard fade-up" href="#/p/${esc(p.channel)}/${esc(p.id)}">
+    <a class="card card-link pcard fade-up${BUSY.has(p.status) ? " is-busy" : ""}" href="#/p/${esc(p.channel)}/${esc(p.id)}">
       <div class="pthumb">
         ${p.thumbnail ? `<img src="${esc(p.thumbnail)}" alt="" loading="lazy">` : `<div class="placeholder">${icon(BUSY.has(p.status) ? "film" : "mic", 'width="34" height="34"')}</div>`}
         ${statusChip(p, true)}
@@ -375,17 +694,18 @@ async function viewStudio() {
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   $("#main").innerHTML = `
+    <section class="hero">
+    <canvas class="motes" aria-hidden="true"></canvas>
     <div class="page-head fade-up">
       <div><span class="kicker">Studio · ${esc(ch.name)}</span><h1>${greet}. What are we making?</h1>
-      <p>${kind === "quiz" ? "Pick a quiz. Nuria works out every answer, draws it on the whiteboard, voices it and makes the thumbnail." : kind === "stories" ? "Give a story idea, or leave it empty for a brand-new story. Nuria writes it, paints every scene and reads it aloud." : "Type a topic. Nuria plans the story, writes it, voices it, edits it, and makes the thumbnail and Shorts."}</p></div>
+      <p>${kind === "quiz" ? "Pick a quiz. Nuria works out the answers, draws them and voices them." : kind === "stories" ? "Give an idea, or leave it empty. Nuria writes the story, paints it and reads it." : "Type a topic. Nuria writes, voices, edits and posts it."}</p></div>
     </div>
-    ${autopilotSwitch(ch)}
     <form class="card pad fade-up studio-form" id="newf">
-      <div class="studio-kind"><span class="kind-badge kind-${kind}">${icon(KIND_ICON[kind])}${esc(KINDS.find((k) => k[0] === kind)[1])}</span>${ch.for_kids ? `<span class="chip chip-ok">Made for kids</span>` : ""}<span class="muted small">${ch.format === "shorts" ? "Shorts-only channel" : "Long videos + Shorts"}</span></div>
+      <div class="studio-kind"><span class="kind-badge kind-${kind}">${icon(KIND_ICON[kind])}${esc(KINDS.find((k) => k[0] === kind)[1])}</span>${ch.for_kids ? `<span class="chip chip-ok">Made for kids</span>` : ""}${ch.language === "hi" ? `<span class="chip chip-muted">Hinglish</span>` : ch.language === "ur" ? `<span class="chip chip-muted">Urdu</span>` : ""}<span class="muted small">${ch.format === "shorts" ? "Shorts-only channel" : "Long videos + Shorts"}</span><span class="spacer"></span><span class="tab-hint" id="tabhint"><kbd>Tab</kbd>use this idea</span></div>
       ${kind === "quiz"
         ? `<select class="select topic-input" name="quiz" aria-label="Which quiz">${quizOptions}</select><input type="hidden" name="topic" value="">`
         : `<textarea class="textarea topic-input" name="topic" rows="2" maxlength="200" placeholder="${kind === "stories" ? "Optional: e.g. a shy little turtle learns to make friends at the pond" : "e.g. Why your savings lose value every year"}" ${kind === "stories" ? "" : "required"}></textarea>`}
-      <div class="row" style="margin-top:14px">
+      <div class="row composer-foot">
         ${kind === "general" ? `<div class="segmented" role="group" aria-label="Voice">
           <button type="button" data-v="ai" class="${ch.voice_mode !== "human" ? "on" : ""}">${icon("bot")}AI voice</button>
           <button type="button" data-v="human" class="${ch.voice_mode === "human" ? "on" : ""}">${icon("mic")}My voice</button>
@@ -394,12 +714,12 @@ async function viewStudio() {
           ${shortsOnly ? "" : `<button type="button" data-f="long" class="on">${icon("play")}${kind === "quiz" ? "Long quiz" : kind === "stories" ? "Long story" : "Long video"}</button>`}
           <button type="button" data-f="short" class="${shortsOnly ? "on" : ""}">${icon("film")}${kind === "quiz" ? "Quick-fire Short" : kind === "stories" ? "Story Short" : "One Short"}</button>
         </div>
-        ${kind === "general" ? `<select class="select" name="look" aria-label="Video look" title="What the video is made of" style="width:auto;min-width:210px">${CHANNEL_LOOKS.map(([v, l]) => `<option value="${v}" ${v === (ch.video_look || "auto") ? "selected" : ""}>${l}</option>`).join("")}</select>` : `<input type="hidden" name="look" value="">`}
+        ${kind === "general" ? `<select class="select look-pick" name="look" aria-label="Video look" title="What the video is made of. Auto picks the look that suits each topic.">${CHANNEL_LOOKS.map(([v, l]) => `<option value="${v}" title="${l}" ${v === (ch.video_look || "auto") ? "selected" : ""}>${{ auto: "Auto look", footage: "Stock footage", motion: "Motion graphics", whiteboard: "Whiteboard" }[v] || l}</option>`).join("")}</select>` : `<input type="hidden" name="look" value="">`}
         <label class="check" id="mkshorts" ${shortsOnly ? 'style="display:none"' : ""}><input type="checkbox" name="shorts" ${ch.shorts_per_video ? "checked" : ""}> ${kind === "quiz" ? `Make ${ch.shorts_per_video} quick-fire Shorts too` : `Make ${ch.shorts_per_video} Shorts from it`}</label>
         <span class="spacer"></span>
         <button class="btn btn-primary" type="submit">${icon("spark")}${kind === "quiz" ? "Make quiz" : kind === "stories" ? "Make story" : "Make video"}</button>
       </div>
-      <details class="thumb-ask" ${kind === "general" ? "" : 'style="display:none"'}><summary>${icon("film")}Thumbnail <span class="muted small">optional: your idea, your words, your style</span></summary>
+      <details class="thumb-ask" ${kind === "general" ? "" : 'style="display:none"'}><summary>${icon("film")}Thumbnail <span class="muted small hide-sm">optional: your idea, your words, your style</span></summary>
         <div class="form-grid" style="margin-top:12px">
           <label class="field full">What should the picture show? <textarea class="textarea" name="thumb_idea" rows="2" maxlength="400" placeholder="e.g. a giant melting dollar bill over a city at night"></textarea></label>
           <label class="field">Words on it <span class="hint">*stars* highlight a word</span><textarea class="textarea" name="thumb_text" rows="2" maxlength="200" placeholder="e.g. Your money is *melting*"></textarea></label>
@@ -408,11 +728,24 @@ async function viewStudio() {
         <p class="hint small muted" style="margin-top:6px">Leave any of these empty and Nuria decides, following your channel's thumbnail style.</p>
       </details>
     </form>
-    <div class="grid grid-4 section" id="stats"></div>
+    </section>
+    <div style="margin-top:16px">${autopilotSwitch(ch)}</div>
+    <div class="grid grid-4 section" id="stats" style="margin-top:16px"></div>
     <div id="workerline" class="muted small" style="margin-top:12px"></div>
     <section class="section"><div class="section-title">Recent videos <a class="link small" href="#/review">See all</a></div><div class="grid grid-3" id="plist"></div></section>`;
 
   bindAutopilotSwitch(ch);
+  motes($(".hero .motes"));
+  const topicBox = $("#newf").topic;
+  if (topicBox && topicBox.tagName === "TEXTAREA") {
+    const fallback = kind === "stories"
+      ? ["a shy little turtle learns to make friends at the pond", "a brave little cloud who is afraid of thunder", "two squirrels learn to share their acorns"]
+      : ["Why your savings lose value every year", "How credit cards really make money", "Why some countries are rich and others are not", "What happens when a country prints too much money"];
+    api(`/api/ideas/${ch.id}`).then((r) => {
+      const mine = (r.ideas || []).filter((i) => i.status !== "used").map((i) => i.topic).slice(0, 6);
+      typewriter(topicBox, mine.length >= 2 ? mine : fallback);
+    }).catch(() => typewriter(topicBox, fallback));
+  }
   let voice = kind === "general" && ch.voice_mode === "human" ? "human" : "ai";
   let fmt = shortsOnly ? "short" : "long";
   $$("#newf [data-v]").forEach((b) => b.addEventListener("click", () => { voice = b.dataset.v; $$("#newf [data-v]").forEach((x) => x.classList.toggle("on", x === b)); }));
@@ -443,9 +776,11 @@ async function viewStudio() {
     if (me !== state.view) return;
     const c = d.counts;
     setBadge(c.ready + c.needs_voice);
-    const nums = [["Ready to review", c.ready], ["In progress", c.working], ["Need your voice", c.needs_voice], ["Approved", c.approved]];
-    if (!$("#stats .stat")) $("#stats").innerHTML = nums.map(([l]) => `<div class="card stat fade-up"><span class="mini-bar"></span><div class="num">0</div><div class="label">${l}</div></div>`).join("");
+    const nums = [["Ready to review", c.ready, "review"], ["In progress", c.working, "film"], ["Need your voice", c.needs_voice, "mic"], ["Approved", c.approved, "check"]];
+    if (!$("#stats .stat")) $("#stats").innerHTML = nums.map(([l, , ic]) => `<a class="card stat fade-up" href="#/review"><div class="num" data-n="0">0</div><div class="label">${l}</div><span class="stat-ic">${icon(ic)}</span></a>`).join("");
     $$("#stats .num").forEach((el, i) => countUp(el, nums[i][1]));
+    $$("#stats .stat").forEach((el, i) => el.classList.toggle("lit", (i === 0 || i === 2) && nums[i][1] > 0));
+    state.recent = d.projects;
     const w = d.worker;
     $("#workerline").textContent = w.rendering_mine ? `Rendering one of your videos now${w.queued ? ` · ${w.queued} more waiting` : ""}` : w.queued ? `${w.queued} waiting in queue` : "";
     const html = d.projects.length ? d.projects.slice(0, 9).map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("film", "No videos yet", "Type a topic above, or pick one from Ideas.")}</div>`;
@@ -517,6 +852,7 @@ async function viewReview() {
     <div class="page-head fade-up"><div><span class="kicker">Review · ${esc(ch?.name || "")}</span><h1>Your videos</h1><p>Nothing goes public until you approve it.</p></div></div>
     <div class="tabs" id="ftabs"></div><div class="grid grid-3" id="rlist"></div>`;
   const d = await api(`/api/overview?channel=${encodeURIComponent(ch?.id || "")}`);
+  state.recent = d.projects;
   const groups = {
     todo: ["To review", (p) => (p.status === "ready" && p.review === "pending") || p.status === "needs_voice"],
     working: ["In progress", (p) => BUSY.has(p.status)],
@@ -678,7 +1014,7 @@ async function viewProject(cid, pid) {
         <div class="card fade-up">${sc.scenes.map((x, i) => `
           <div class="scene"><div class="scene-n">${i + 1}</div><div>
             ${x.chapter ? `<div class="kicker" style="margin-bottom:4px">${esc(x.chapter)}</div>` : ""}
-            <div class="scene-text">${esc(x.narration)}</div>
+            <div class="scene-text">${esc(x.narration)}</div>${x.say ? `<div class="scene-say" dir="auto" title="What the voice reads">${esc(x.say)}</div>` : ""}
             <div class="scene-meta">${x.beat ? `<span class="chip">${esc(x.beat)}</span>` : ""}${x.graphic?.type ? `<span class="chip chip-gold">${esc(x.graphic.type)}${x.graphic.value ? ": " + esc(x.graphic.value) : ""}</span>` : ""}${(x.visuals || []).map((v) => `<span class="chip chip-muted">${esc(v)}</span>`).join("")}</div>
           </div></div>`).join("")}</div>`;
     }
@@ -1182,7 +1518,7 @@ async function viewChannels() {
       <a class="card card-link pad fade-up" href="#/channels/${esc(c.id)}">
         <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${esc(c.accent_color)}"></span><span class="kind-badge kind-${c.kind || "general"}">${icon(KIND_ICON[c.kind || "general"])}${esc(c.kind === "quiz" ? "Quiz" : c.kind === "stories" ? "Stories" : lookName(c.video_look || "auto").split(":")[0])}</span>${c.format === "shorts" ? `<span class="chip chip-light">Shorts only</span>` : ""}${c.for_kids ? `<span class="chip chip-ok">Kids</span>` : ""}<span class="chip chip-muted">${c.voice_mode === "human" ? "your voice" : "AI voice"}</span>${c.autopilot ? `<span class="chip chip-ok"><span class="dot pulse"></span>Autopilot</span>` : ""}${c.connections?.youtube.connected ? `<span class="chip" title="YouTube connected">${icon("yt", 'width="13" height="13"')}</span>` : ""}${c.connections?.instagram.connected ? `<span class="chip" title="Instagram connected">${icon("ig", 'width="13" height="13"')}</span>` : ""}</div>
         <h3>${esc(c.name)}</h3><p class="muted small" style="margin-top:4px">${esc(c.niche)}</p>
-        <p class="small" style="margin-top:12px;color:var(--text-2)">${{ general: "Normal", quiz: "Quiz", stories: "Kids stories" }[c.kind || "general"]}${c.for_kids ? " · made for kids" : ""} · ${c.format === "shorts" ? `Shorts only, ${c.daily_shorts}/day` : `${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each${c.daily_shorts ? ` + ${c.daily_shorts} separate/day` : ""}`}${c.autopilot ? ` · autopilot at ${esc(c.auto_time)}` : ""}</p>
+        <p class="small" style="margin-top:12px;color:var(--text-2)">${{ general: "Normal", quiz: "Quiz", stories: "Kids stories" }[c.kind || "general"]}${c.for_kids ? " · made for kids" : ""}${c.language === "hi" ? " · Hinglish" : c.language === "ur" ? " · Urdu" : ""} · ${c.format === "shorts" ? `Shorts only, ${c.daily_shorts}/day` : `${c.target_minutes} min videos · ${c.shorts_per_video} Shorts each${c.daily_shorts ? ` + ${c.daily_shorts} separate/day` : ""}`}${c.autopilot ? ` · autopilot at ${esc(c.auto_time)}` : ""}</p>
       </a>`).join("")}</div>`;
 }
 
@@ -1207,7 +1543,7 @@ async function viewChannelEdit(cid) {
       </div>
       <div class="form-grid">
         <label class="field">Channel name<input class="input" name="name" value="${esc(c.name)}" required maxlength="60"></label>
-        <label class="field">Language<input class="input" name="language" value="${esc(c.language)}" maxlength="10"><span class="hint">e.g. en, hi, ur</span></label>
+        <label class="field">Language<select class="select" name="language">${opt(LANGS(), normLang(c.language))}</select><span class="hint" id="langhint"></span></label>
         <label class="field full">Niche<input class="input" name="niche" value="${esc(c.niche)}" required placeholder="e.g. Money, economics and financial history explained simply"></label>
         <label class="field full">Audience<input class="input" name="audience" value="${esc(c.audience)}" placeholder="Who watches, and what they want"></label>
         <label class="field full">Tone<textarea class="textarea" name="tone" rows="3">${esc(c.tone)}</textarea></label>
@@ -1294,7 +1630,9 @@ async function viewChannelEdit(cid) {
   // ---- narrator voice: presets made for each channel type, or any voice by name
   const VGROUPS = [["stories", "Storytellers (kids stories)"], ["quiz", "Quiz hosts"], ["general", "Explainers"]];
   const kindNow = () => ($("#chf").querySelector('input[name="kind"]:checked') || {}).value || "general";
+  const langNow = () => (kindNow() === "quiz" ? "en" : $("#chf").language.value);
   const presets = () => state.voices || [];
+  const pLang = (x) => x.lang || "en";
   const matchPreset = (kind) => {
     const f = $("#chf"), v = f.voice.value.trim(), r = f.voice_rate.value.trim(), p = f.voice_pitch.value.trim() || "+0Hz";
     const same = presets().filter((x) => x.voice === v);
@@ -1302,9 +1640,11 @@ async function viewChannelEdit(cid) {
   };
   const fillVoices = () => {
     const f = $("#chf"), kind = kindNow(), cur = matchPreset(kind);
-    const order = [...VGROUPS].sort((a, b) => (b[0] === kind) - (a[0] === kind));
-    f.voice_pick.innerHTML = order.map(([k, l]) => `<optgroup label="${l}${k === kind ? ": made for this channel" : ""}">${presets().filter((x) => x.kinds.includes(k)).map((x) => `<option value="${x.id}" ${cur && cur.id === x.id ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</optgroup>`).join("")
-      + `<option value="custom" ${cur ? "" : "selected"}>Another voice (type its name)</option>`;
+    const order = [...VGROUPS].sort((a, b) => (b[0] === kind) - (a[0] === kind)), lang = langNow();
+    const sel = cur && pLang(cur) === lang ? cur : null;
+    f.voice_pick.innerHTML = order.map(([k, l]) => [k, l, presets().filter((x) => pLang(x) === lang && x.kinds.includes(k))]).filter(([, , xs]) => xs.length)
+      .map(([k, l, xs]) => `<optgroup label="${l}${k === kind ? ": made for this channel" : ""}">${xs.map((x) => `<option value="${x.id}" ${sel && sel.id === x.id ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</optgroup>`).join("")
+      + `<option value="custom" ${sel ? "" : "selected"}>Another voice (type its name)</option>`;
     showVoice();
   };
   const showVoice = () => {
@@ -1313,11 +1653,27 @@ async function viewChannelEdit(cid) {
     $("[data-custom-voice]", f).style.display = ai && f.voice_pick.value === "custom" ? "" : "none";
   };
   const usePreset = (x) => { const f = $("#chf"); f.voice.value = x.voice; f.voice_rate.value = x.rate; f.voice_pitch.value = x.pitch; };
+  // the voice always speaks the channel's language (and suits its type); a typed voice in that language is kept
+  const ensureVoice = (announce) => {
+    const f = $("#chf"), kind = kindNow(), lang = langNow(), cur = matchPreset(kind);
+    if (cur ? (cur.kinds.includes(kind) && pLang(cur) === lang) : voiceLang(f.voice.value) === lang) return;
+    const best = presets().find((p) => pLang(p) === lang && p.kinds.includes(kind)) || presets().find((p) => pLang(p) === lang);
+    if (!best) return;
+    usePreset(best);
+    if (announce) toast(`Voice set to ${best.label.split(":")[0]}. Press Listen to hear it.`);
+  };
+  const langHint = () => {
+    const f = $("#chf"), quiz = kindNow() === "quiz";
+    if (quiz) f.language.value = "en";
+    f.language.disabled = quiz;
+    $("#langhint").textContent = quiz ? "quizzes are made in English for now" : LANG_HINT[f.language.value] || "";
+  };
+  $("#chf").language.addEventListener("change", () => { ensureVoice(true); fillVoices(); langHint(); });
   $("#chf").voice_pick.addEventListener("change", (e) => { const x = presets().find((p) => p.id === e.target.value); if (x) usePreset(x); showVoice(); });
   $("#chf").voice_mode.addEventListener("change", showVoice);
   $("#vplay").addEventListener("click", async (e) => {
     const f = $("#chf"), btn = e.currentTarget;
-    const q = new URLSearchParams({ voice: f.voice.value.trim(), rate: f.voice_rate.value.trim(), pitch: f.voice_pitch.value.trim() || "+0Hz", kind: kindNow() });
+    const q = new URLSearchParams({ voice: f.voice.value.trim(), rate: f.voice_rate.value.trim(), pitch: f.voice_pitch.value.trim() || "+0Hz", kind: kindNow(), lang: langNow() });
     busyBtn(btn, "Loading…");
     try {
       const r = await fetch(`/api/voice-sample?${q}`, { credentials: "same-origin" });
@@ -1328,15 +1684,11 @@ async function viewChannelEdit(cid) {
   });
   $$('#chf input[name="kind"]').forEach((x) => x.addEventListener("change", () => {
     if (x.value === "stories" && isNew) $("#chf").for_kids.checked = true;
-    const cur = matchPreset(x.value);  // a voice made for another type of channel switches to this type's voice
-    if (!cur || !cur.kinds.includes(x.value)) {
-      const best = presets().find((p) => p.kinds.includes(x.value));
-      if (best && (cur || isNew)) { usePreset(best); toast(`Voice set to ${best.label.split(":")[0]}, made for ${x.value === "general" ? "explainer" : x.value === "quiz" ? "quiz" : "story"} channels. Press Listen to hear it.`); }
-    }
+    langHint(); ensureVoice(true);  // a voice made for another type of channel (or language) switches
     showKind(); fillVoices();
   }));
   $("#chf").format.addEventListener("change", () => { showKind(); respread(); });
-  showKind(); fillVoices();
+  langHint(); showKind(); fillVoices();
   $$('#chf input[name="day"]').forEach((x) => x.addEventListener("change", () => { x.parentElement.classList.toggle("chip-muted", !x.checked); x.parentElement.classList.toggle("chip-solid", x.checked); respread(); }));
   ["shorts_per_video", "daily_shorts"].forEach((n) => $("#chf")[n].addEventListener("input", respread));
   $("#everyday").addEventListener("click", () => $$('#chf input[name="day"]').forEach((x) => { x.checked = true; x.dispatchEvent(new Event("change")); }));
@@ -1345,7 +1697,7 @@ async function viewChannelEdit(cid) {
     e.preventDefault();
     const f = e.target, lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
     const body = {
-      ...c, name: f.name.value, language: f.language.value, niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
+      ...c, name: f.name.value, language: langNow(), niche: f.niche.value, audience: f.audience.value, tone: f.tone.value,
       kind: (f.querySelector('input[name="kind"]:checked') || {}).value || "general", format: f.format.value, for_kids: f.for_kids.checked,
       daily_shorts: Math.max(0, Math.min(8, +f.daily_shorts.value || 0)), quiz_topics: $$('input[name="quiz_topic"]:checked', f).map((x) => x.value),
       story_age: f.story_age.value, story_style: f.story_style.value.trim(),

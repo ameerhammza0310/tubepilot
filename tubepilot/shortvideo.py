@@ -51,7 +51,8 @@ def run(project, settings: Settings, channel: Channel):
         speeches = []
         for i, sc in enumerate(script.scenes):
             project.status("voice", f"scene {i + 1}/{len(script.scenes)}")
-            speeches.append(_cached_speech(sc.narration, work / "voice" / f"scene_{i:03d}.wav", channel, allow_robot=test_mode))
+            speeches.append(_cached_speech(sc.narration, work / "voice" / f"scene_{i:03d}.wav", channel, allow_robot=test_mode,
+                                           say=sc.say))
         if any(sp.engine != NATURAL for sp in speeches) and not test_mode:
             raise RuntimeError("Some scenes do not have the natural voice")
         keep = shorts.fit(script.scenes, speeches, LIMIT, SCENE_PAUSE)

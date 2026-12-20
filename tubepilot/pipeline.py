@@ -139,7 +139,8 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             test_mode = not (settings.gemini_api_key or settings.groq_api_key)
             for i, sc in enumerate(script.scenes):
                 project.status("voice", f"scene {i + 1}/{len(script.scenes)}")
-                speeches.append(_cached_speech(sc.narration, work / "voice" / f"scene_{i:03d}.wav", channel, allow_robot=test_mode))
+                speeches.append(_cached_speech(sc.narration, work / "voice" / f"scene_{i:03d}.wav", channel, allow_robot=test_mode,
+                                               say=sc.say))
             robotic = [i + 1 for i, sp in enumerate(speeches) if sp.engine != NATURAL]
             if robotic and not test_mode:  # quality gate: never mix voices in a real video
                 raise RuntimeError(f"Scenes {robotic} do not have the natural voice")
@@ -248,7 +249,7 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
                     for i, sc in enumerate(plan.scenes):
                         project.status("shorts", f"short {k + 1}: voice {i + 1}/{len(plan.scenes)}")
                         s_speeches.append(_cached_speech(sc.narration, work / f"voice_short_{k + 1}" / f"scene_{i:03d}.wav", channel,
-                                                         allow_robot=test_mode))
+                                                         allow_robot=test_mode, say=sc.say))
                     keep = shorts.fit(plan.scenes, s_speeches, SHORT_MAX_SECONDS - outro.SECONDS, SCENE_PAUSE)
                     s_script = VideoScript(script.topic, title, "", "", [], [plan.scenes[i] for i in keep])
                     s_speeches = [s_speeches[i] for i in keep]
@@ -334,19 +335,28 @@ def resolve_look(project: Project, settings: Settings, channel: Channel, script:
     return look
 
 
-def _cached_speech(text: str, wav: Path, ch: Channel, allow_robot: bool = False) -> Speech:
+def _cached_speech(text: str, wav: Path, ch: Channel, allow_robot: bool = False, say: str = "") -> Speech:
+    """The voice of one scene. `say` (Hindi/Urdu): the same words in the language's own script, which the voice
+    reads; the word timings then go back onto the Roman words of `text`, which the captions show."""
+    from .languages import remap_words
+
     meta = wav.with_suffix(".json")
     if wav.exists() and meta.exists():
         m = json.loads(meta.read_text(encoding="utf-8"))
         # Reuse only if it is the same text and voice; a robot-voice take is always redone.
-        same = (m.get("text") == text and m.get("voice", ch.voice) == ch.voice and m.get("rate", ch.voice_rate) == ch.voice_rate
-                and m.get("pitch", "+0Hz") == ch.voice_pitch)
+        same = (m.get("text") == text and m.get("say", "") == say and m.get("voice", ch.voice) == ch.voice
+                and m.get("rate", ch.voice_rate) == ch.voice_rate and m.get("pitch", "+0Hz") == ch.voice_pitch)
         if same and (m["engine"] == NATURAL or allow_robot):
             return Speech(wav, m["duration"], [Word(**w) for w in m["words"]], m["engine"])
-    sp = synthesize(text, wav, ch.voice, ch.voice_rate, allow_robot=allow_robot, pitch=ch.voice_pitch)
+    if say:
+        sp = synthesize(say, wav, ch.voice, ch.voice_rate, allow_robot=allow_robot, pitch=ch.voice_pitch)
+        sp = Speech(sp.path, sp.duration, remap_words(text, sp.words, sp.duration, Word), sp.engine)
+    else:
+        sp = synthesize(text, wav, ch.voice, ch.voice_rate, allow_robot=allow_robot, pitch=ch.voice_pitch)
     meta.write_text(
-        json.dumps({"text": text, "voice": ch.voice, "rate": ch.voice_rate, "pitch": ch.voice_pitch, "duration": sp.duration,
-                    "engine": sp.engine, "words": [w.__dict__ for w in sp.words]}),
+        json.dumps({"text": text, **({"say": say} if say else {}), "voice": ch.voice, "rate": ch.voice_rate,
+                    "pitch": ch.voice_pitch, "duration": sp.duration, "engine": sp.engine,
+                    "words": [w.__dict__ for w in sp.words]}, ensure_ascii=False),
         encoding="utf-8",
     )
     return sp

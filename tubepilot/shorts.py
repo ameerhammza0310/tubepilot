@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import languages
 from .script import Scene, ShortPick, VideoScript, strip_cta
 
 log = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ MIN_WORDS, MAX_WORDS = 60, 140  # about 25-50 seconds of voice
 PROMPT = """Write the narration of a YouTube Short (vertical video, 25-50 seconds) made from a long video.
 
 LONG VIDEO TITLE: {title}
-LANGUAGE: {language}
+{language}
 
 WHAT THE LONG VIDEO SAYS, scene by scene (first sentence of each):
 {summary}
@@ -39,14 +40,14 @@ The Short must work for a viewer who has NEVER seen the long video. Write a NEW 
 4. The last sentence opens a curiosity gap that makes them want the full story (for example "But that is only
    half of the story."). No "subscribe", "like", "comment", "link" or "follow".
 Rules: only facts that are in the long video, never invent numbers; short spoken sentences; "you" language;
-same language as the long video.
+same language and the same way of speaking as the long video.
 
 Split it into 3-6 scenes of 1-2 sentences. For each scene give 1-2 "visuals": literal stock-footage search phrases
 (2-4 words, things a camera can film) and up to 2 "emphasis" words copied from its narration.
 Also give "title" (under 60 characters, may end with one #hashtag) and "hook" (2-5 words of on-screen text for
 the first seconds).
 
-Reply with JSON only: {{"title": "", "hook": "", "scenes": [{{"narration": "", "visuals": [""], "emphasis": [""]}}]}}"""
+Reply with JSON only: {{"title": "", "hook": "", "scenes": [{{"narration": ""{say}, "visuals": [""], "emphasis": [""]}}]}}"""
 
 
 @dataclass
@@ -60,12 +61,14 @@ class ShortScript:
 
     def to_dict(self) -> dict:
         return {"title": self.title, "hook": self.hook,
-                "scenes": [{"narration": s.narration, "visuals": s.visuals, "emphasis": s.emphasis} for s in self.scenes]}
+                "scenes": [{"narration": s.narration, "visuals": s.visuals, "emphasis": s.emphasis, **({"say": s.say} if s.say else {})}
+                           for s in self.scenes]}
 
     @classmethod
     def from_dict(cls, d: dict) -> "ShortScript":
         return cls(d.get("title", ""), d.get("hook", ""),
-                   [Scene(narration=s["narration"], visuals=list(s.get("visuals") or []), emphasis=list(s.get("emphasis") or []))
+                   [Scene(narration=s["narration"], visuals=list(s.get("visuals") or []), emphasis=list(s.get("emphasis") or []),
+                          say=str(s.get("say") or ""))
                     for s in d.get("scenes", [])])
 
 
@@ -74,7 +77,7 @@ def _first_sentence(text: str, n: int = 160) -> str:
     return (m.group(0) if m else text).strip()[:n]
 
 
-def _parse(data: dict, script: VideoScript, pick: ShortPick) -> ShortScript | None:
+def _parse(data: dict, script: VideoScript, pick: ShortPick, lang: str = "en") -> ShortScript | None:
     if not isinstance(data, dict):
         return None
     scenes = []
@@ -89,7 +92,8 @@ def _parse(data: dict, script: VideoScript, pick: ShortPick) -> ShortScript | No
         if isinstance(vis, str):
             vis = [vis]
         emph = [str(w) for w in (s.get("emphasis") or []) if str(w).strip()][:2]
-        scenes.append(Scene(narration=text, visuals=[str(v)[:60] for v in vis][:2] or fallback_visuals[:1], emphasis=emph))
+        scenes.append(Scene(narration=text, visuals=[str(v)[:60] for v in vis][:2] or fallback_visuals[:1], emphasis=emph,
+                            say=languages.clean_say(lang, s.get("say"), text)))
     words = sum(len(s.narration.split()) for s in scenes)
     if len(scenes) < 2 or not (MIN_WORDS * 0.75 <= words <= MAX_WORDS * 1.3):
         log.warning("Short script rejected (%d scenes, %d words)", len(scenes), words)
@@ -105,11 +109,14 @@ def write(llm, script: VideoScript, pick: ShortPick, language: str = "en") -> Sh
         return None
     summary = "\n".join(f"{i + 1}. {_first_sentence(s.narration)}" for i, s in enumerate(script.scenes[:40]))
     focus = "\n".join(s.narration for s in script.scenes[pick.start: pick.end + 1])
-    prompt = PROMPT.format(title=script.title, language=language, summary=summary, focus=focus, min_w=MIN_WORDS, max_w=MAX_WORDS)
+    language = languages.normalize(language)
+    prompt = PROMPT.format(title=script.title, language=languages.rules(language), summary=summary, focus=focus,
+                           min_w=MIN_WORDS, max_w=MAX_WORDS, say=languages.say_field(language))
     for attempt in range(2):
         try:
-            out = _parse(llm.complete_json(prompt, temperature=0.8), script, pick)
+            out = _parse(llm.complete_json(prompt, temperature=0.8), script, pick, language)
             if out:
+                languages.fill_say(llm, language, out.scenes)
                 return out
         except Exception as e:  # noqa: BLE001 - the Short is then cut from the long video instead
             log.warning("Short script attempt %d failed: %s", attempt + 1, e)
@@ -147,7 +154,7 @@ SOLO_PROMPT = """Write a YouTube Short (vertical video, 25-50 seconds) for this 
 CHANNEL: {niche}
 AUDIENCE: {audience}
 TONE: {tone}
-LANGUAGE: {language}
+{language}
 TOPIC: {topic}
 {rules}{lessons}
 Write ONE Short of {min_w}-{max_w} words that stands completely on its own:
@@ -164,7 +171,7 @@ Split it into 3-6 scenes of 1-2 sentences. For each scene give 1-2 "visuals": li
 Also give "title" (under 60 characters, may end with one #hashtag), "hook" (2-5 words of on-screen text for the
 first seconds), "description" (1-2 sentences) and "tags" (5-8 search phrases).
 
-Reply with JSON only: {{"title": "", "hook": "", "description": "", "tags": [""], "scenes": [{{"narration": "", "visuals": [""], "emphasis": [""]}}]}}"""
+Reply with JSON only: {{"title": "", "hook": "", "description": "", "tags": [""], "scenes": [{{"narration": ""{say}, "visuals": [""], "emphasis": [""]}}]}}"""
 
 
 def write_solo(llm, topic: str, ch, lessons: list[str] | None = None) -> tuple[ShortScript, dict] | None:
@@ -173,15 +180,17 @@ def write_solo(llm, topic: str, ch, lessons: list[str] | None = None) -> tuple[S
         return None
     rules = ("RULES:\n" + "\n".join(f"- {r}" for r in ch.rules + ch.guidelines) + "\n") if (ch.rules or ch.guidelines) else ""
     learned = ("WHAT WORKED BEFORE:\n" + "\n".join(f"- {x}" for x in lessons[:6]) + "\n") if lessons else ""
-    prompt = SOLO_PROMPT.format(niche=ch.niche, audience=ch.audience, tone=ch.tone, language=ch.language, topic=topic,
-                                rules=rules, lessons=learned, min_w=MIN_WORDS, max_w=MAX_WORDS)
+    prompt = SOLO_PROMPT.format(niche=ch.niche, audience=ch.audience, tone=ch.tone, language=languages.rules(ch.language),
+                                topic=topic, rules=rules, lessons=learned, min_w=MIN_WORDS, max_w=MAX_WORDS,
+                                say=languages.say_field(ch.language))
     pick = ShortPick(topic[:60], 0, 0, "")
     base = VideoScript(topic, topic, "", "", [], [Scene(narration=topic, visuals=[topic[:40]])])
     for attempt in range(2):
         try:
             data = llm.complete_json(prompt, temperature=0.85)
-            out = _parse(data, base, pick)
+            out = _parse(data, base, pick, ch.language)
             if out:
+                languages.fill_say(llm, ch.language, out.scenes)
                 meta = {"description": re.sub(r"\s+", " ", str(data.get("description", ""))).strip()[:400],
                         "tags": [str(t)[:40] for t in (data.get("tags") or []) if str(t).strip()][:10]}
                 return out, meta

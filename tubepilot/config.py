@@ -234,12 +234,42 @@ VOICE_PRESETS = (
      "rate": "+2%", "pitch": "+0Hz", "kinds": ["general"]},
     {"id": "explain-neerja", "label": "Neerja: Indian English (woman)", "voice": "en-IN-NeerjaNeural",
      "rate": "+2%", "pitch": "+0Hz", "kinds": ["general"]},
+    # Hindi and Urdu: these voices read their own script (see languages.py), so the everyday mix of Hindi or
+    # Urdu with English words sounds the way people really talk.
+    {"id": "hi-madhur", "label": "Madhur: friendly explainer (man, India)", "voice": "hi-IN-MadhurNeural",
+     "rate": "+4%", "pitch": "+0Hz", "kinds": ["general"], "lang": "hi"},
+    {"id": "hi-swara", "label": "Swara: clear explainer (woman, India)", "voice": "hi-IN-SwaraNeural",
+     "rate": "+3%", "pitch": "+0Hz", "kinds": ["general"], "lang": "hi"},
+    {"id": "hi-swara-story", "label": "Swara: warm storyteller (woman, India)", "voice": "hi-IN-SwaraNeural",
+     "rate": "-8%", "pitch": "+0Hz", "kinds": ["stories"], "lang": "hi"},
+    {"id": "hi-madhur-story", "label": "Madhur: gentle storyteller (man, India)", "voice": "hi-IN-MadhurNeural",
+     "rate": "-10%", "pitch": "-2Hz", "kinds": ["stories"], "lang": "hi"},
+    {"id": "ur-asad", "label": "Asad: confident explainer (man, Pakistan)", "voice": "ur-PK-AsadNeural",
+     "rate": "+3%", "pitch": "+0Hz", "kinds": ["general"], "lang": "ur"},
+    {"id": "ur-uzma", "label": "Uzma: clear explainer (woman, Pakistan)", "voice": "ur-PK-UzmaNeural",
+     "rate": "+2%", "pitch": "+0Hz", "kinds": ["general"], "lang": "ur"},
+    {"id": "ur-salman", "label": "Salman: calm explainer (man, India)", "voice": "ur-IN-SalmanNeural",
+     "rate": "+2%", "pitch": "+0Hz", "kinds": ["general"], "lang": "ur"},
+    {"id": "ur-uzma-story", "label": "Uzma: warm storyteller (woman, Pakistan)", "voice": "ur-PK-UzmaNeural",
+     "rate": "-8%", "pitch": "+0Hz", "kinds": ["stories"], "lang": "ur"},
+    {"id": "ur-gul-story", "label": "Gul: soft storyteller (woman, India)", "voice": "ur-IN-GulNeural",
+     "rate": "-8%", "pitch": "+0Hz", "kinds": ["stories"], "lang": "ur"},
+    {"id": "ur-asad-story", "label": "Asad: gentle storyteller (man, Pakistan)", "voice": "ur-PK-AsadNeural",
+     "rate": "-10%", "pitch": "-2Hz", "kinds": ["stories"], "lang": "ur"},
 )
+for _v in VOICE_PRESETS:
+    _v.setdefault("lang", "en")
 
 
-def default_voice(kind: str) -> dict:
-    """The voice a new channel of this type starts with."""
-    return next(v for v in VOICE_PRESETS if kind in v["kinds"] or kind not in KINDS)
+def default_voice(kind: str, lang: str = "en") -> dict:
+    """The voice a new channel of this type (and language) starts with."""
+    return next((v for v in VOICE_PRESETS if v["lang"] == lang and (kind in v["kinds"] or kind not in KINDS)),
+                next((v for v in VOICE_PRESETS if v["lang"] == lang), VOICE_PRESETS[0]))
+
+
+def voice_language(voice: str) -> str:
+    """en / hi / ur for an AI voice name (hi-IN-SwaraNeural -> hi)."""
+    return {"hi": "hi", "ur": "ur"}.get((voice or "").split("-")[0].lower(), "en")
 
 
 def check_voice(voice: str, rate: str, pitch: str) -> tuple[str, str, str]:
@@ -405,6 +435,13 @@ class Channel:
         if self.voice_mode not in ("ai", "human"):
             raise ValueError("voice_mode must be ai or human")
         self.voice, self.voice_rate, self.voice_pitch = check_voice(self.voice, self.voice_rate, self.voice_pitch)
+        from .languages import normalize
+
+        # Quizzes are English for now (their questions, answers and countdown lines are written in English).
+        self.language = "en" if self.kind == "quiz" else normalize(self.language)
+        if voice_language(self.voice) != self.language:  # never an English voice reading Hindi, or the other way
+            v = default_voice(self.kind, self.language)
+            self.voice, self.voice_rate, self.voice_pitch = v["voice"], v["rate"], v["pitch"]
         if not 1 <= float(self.target_minutes) <= 30:
             raise ValueError("Video length must be 1-30 minutes")
         if not 0 <= int(self.shorts_per_video) <= 6:

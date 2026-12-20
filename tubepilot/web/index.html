@@ -3,19 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f7f6f3">
+  <meta name="theme-color" content="#0b0a09">
   <meta name="robots" content="noindex, nofollow">
   <title>by Nuria</title>
+  <script>
+    // the saved theme is set before anything is drawn, so the page never flashes the other one
+    (function () { var t = localStorage.getItem("nuria_theme") === "day" ? "day" : "night"; document.documentElement.dataset.theme = t;
+      if (t === "day") document.querySelector('meta[name="theme-color"]').setAttribute("content", "#efede8"); })();
+  </script>
   <link rel="icon" href="/assets/favicon.svg?v=4" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=4">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Nuria">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Instrument+Serif&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>

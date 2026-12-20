@@ -18,6 +18,7 @@ import zlib
 from dataclasses import replace
 from pathlib import Path
 
+from . import languages
 from .config import Channel, Settings, account_dir
 from .llm import get_llm
 from .media_tools import make_preview, require_ffmpeg
@@ -104,7 +105,7 @@ CHILDREN'S AGE: {age} (use words they know; short sentences)
 LENGTH: about {words} words of reading in total, in {scenes} scenes
 RECURRING CHARACTERS (keep their names and looks exactly):
 {cast}
-LANGUAGE: {language}
+{language}
 {safe}
 
 Write it like a good bedtime story: a warm opening line, a small problem, a few tries, a happy ending, and the lesson
@@ -129,7 +130,7 @@ Also give:
   [{{"name": "", "kind": "a small blue penguin", "look": "fixed visual details: colours, clothes"}}]
 
 Reply with JSON only: {{"title": "", "thumbnail_text": "", "cover": "", "description": "", "tags": [""], "lesson": "",
-"new_characters": [], "scenes": [{{"picture": "", "text": ""}}]}}"""
+"new_characters": [], "scenes": [{{"picture": "", "text": ""{say}}}]}}"""
 
 
 def write_story(llm, topic: str, ch: Channel, b: dict, short: bool) -> dict:
@@ -137,14 +138,17 @@ def write_story(llm, topic: str, ch: Channel, b: dict, short: bool) -> dict:
     words = round(minutes * 125)
     scenes = max(4, round(minutes * 60 / 11))
     prompt = STORY_PROMPT.format(topic=topic, niche=ch.niche, age=ch.story_age, words=words, scenes=scenes,
-                                 cast=_cast_text(b), language=ch.language, safe=SAFE)
+                                 cast=_cast_text(b), language=languages.rules(ch.language, "text"), safe=SAFE,
+                                 say=languages.say_field(ch.language))
     last = None
     for attempt in range(3):
         try:
             data = llm.complete_json(prompt, temperature=0.85)
-            story = _clean(data)
+            story = _clean(data, ch.language)
             n_words = sum(len(sc["text"].split()) for sc in story["scenes"])
             if len(story["scenes"]) >= (3 if short else 6) and n_words >= words * 0.55:
+                languages.fill_say(llm, ch.language, story["scenes"], text_of=lambda sc: sc["text"],
+                                   get=lambda sc: sc.get("say"), put=lambda sc, v: sc.__setitem__("say", v))
                 return story
             last = f"too short ({len(story['scenes'])} scenes, {n_words} words)"
         except Exception as e:  # noqa: BLE001
@@ -153,7 +157,7 @@ def write_story(llm, topic: str, ch: Channel, b: dict, short: bool) -> dict:
     raise RuntimeError(f"The AI could not write the story: {last}")
 
 
-def _clean(data: dict) -> dict:
+def _clean(data: dict, lang: str = "en") -> dict:
     scenes = []
     for sc in data.get("scenes") or []:
         if not isinstance(sc, dict):
@@ -161,7 +165,11 @@ def _clean(data: dict) -> dict:
         said = sc.get("text") or " ".join(str(p.get("text", "")) for p in sc.get("parts") or [] if isinstance(p, dict))
         text = re.sub(r"\s+", " ", str(said)).strip()
         if text:
-            scenes.append({"picture": str(sc.get("picture", ""))[:400], "text": text[:700]})
+            scene = {"picture": str(sc.get("picture", ""))[:400], "text": text[:700]}
+            say = languages.clean_say(lang, sc.get("say"), scene["text"])
+            if say:
+                scene["say"] = say
+            scenes.append(scene)
     return {
         "title": re.sub(r"\s+", " ", str(data.get("title", ""))).strip()[:95] or "A Bedtime Story",
         "thumbnail_text": str(data.get("thumbnail_text", "")).strip()[:40],
@@ -261,7 +269,8 @@ def run(project, settings: Settings, channel: Channel, make_shorts: bool = True)
         speeches = []
         for i, sc in enumerate(story["scenes"]):
             project.status("voice", f"scene {i + 1}/{len(story['scenes'])}")
-            speeches.append(_cached_speech(sc["text"], work / "voice" / f"scene_{i:03d}.wav", channel, allow_robot=test_mode))
+            speeches.append(_cached_speech(sc["text"], work / "voice" / f"scene_{i:03d}.wav", channel, allow_robot=test_mode,
+                                           say=sc.get("say", "")))
         if any(sp.engine != NATURAL for sp in speeches) and not test_mode:
             raise RuntimeError("Some scenes do not have the natural voice")
 

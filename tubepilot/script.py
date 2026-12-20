@@ -6,6 +6,7 @@ import re
 import logging
 from dataclasses import asdict, dataclass, field
 
+from . import languages
 from .config import Channel
 from .llm import LLM, Offline
 
@@ -23,6 +24,7 @@ class Scene:
     graphic: dict = field(default_factory=dict)  # stat | quote | list | compare (see prompt)
     beat: str = ""  # which part of the story this scene is (hook, stakes, payoff...)
     emphasis: list[str] = field(default_factory=list)  # words to colour in captions
+    say: str = ""  # Hindi/Urdu: the same words in the language's own script, for the voice (see languages.py)
 
 
 @dataclass
@@ -140,7 +142,7 @@ CHANNEL: {ch.name}
 NICHE: {ch.niche}
 AUDIENCE: {ch.audience}
 TONE: {ch.tone}
-LANGUAGE: {ch.language}
+{languages.rules(ch.language)}
 CHANNEL RULES:
 {rules}
 {_learned_text(learned)}
@@ -177,7 +179,7 @@ Requirements:
 
 Reply with JSON only, exactly this shape:
 {{"title": "", "thumbnail_text": "", "description": "", "tags": [""],
-  "scenes": [{{"beat": "", "narration": "", "visuals": [""], "chapter": "", "graphic": {{}}, "on_screen": "", "emphasis": [""]}}],
+  "scenes": [{{"beat": "", "narration": ""{languages.say_field(ch.language)}, "visuals": [""], "chapter": "", "graphic": {{}}, "on_screen": "", "emphasis": [""]}}],
   "shorts": [{{"title": "", "start": 0, "end": 2, "hook": ""}}]}}"""
 
 
@@ -191,7 +193,12 @@ def write_script(topic: str, ch: Channel, llm: LLM, learned: list[str] | None = 
     except Exception as e:  # noqa: BLE001 - the plan helps but is not required
         log.warning("Story plan failed (%s); writing without it", e)
     data = llm.complete_json(_prompt(topic, ch, outline, learned), system=SYSTEM, temperature=0.85)
-    script = _parse(topic, data)
+    script = _parse(topic, data, ch.language)
+    if languages.is_mixed(ch.language):
+        missing = sum(1 for sc in script.scenes if not sc.say)
+        if missing:
+            log.info("Writing the %s voice text for %d scenes", languages.name(ch.language), missing)
+            languages.fill_say(llm, ch.language, script.scenes)
     script.outline = outline if isinstance(outline, dict) else {}
     try:
         better = thumbnail_words(llm, script)
@@ -280,7 +287,7 @@ Reply with JSON only: {{"options": ["...", "..."], "best": 0}}""", temperature=0
     return next((o for o in order if mentions_topic(o, script.topic)), "")
 
 
-def _parse(topic: str, d: dict) -> VideoScript:
+def _parse(topic: str, d: dict, lang: str = "en") -> VideoScript:
     scenes = []
     for s in d.get("scenes", []):
         text = strip_cta(str(s.get("narration", "")).strip())
@@ -298,6 +305,7 @@ def _parse(topic: str, d: dict) -> VideoScript:
                 graphic=_clean_graphic(s.get("graphic")),
                 emphasis=[str(w) for w in (s.get("emphasis") or []) if str(w).strip()][:4],
                 beat=str(s.get("beat", "") or "")[:20],
+                say=languages.clean_say(lang, s.get("say"), text),
             )
         )
     if not scenes:

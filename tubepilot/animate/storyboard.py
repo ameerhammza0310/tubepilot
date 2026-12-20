@@ -48,7 +48,8 @@ Rules:
 - Every "at" is 1-3 words copied EXACTLY from that scene's narration: the words that name that part.
   Parts appear in the order they are spoken.
 - Numbers, years and names only from the narration. Never invent data.
-- Labels are short (max 3-5 words), in the viewer's language, no full sentences, no full stops.
+- Labels are short (max 3-5 words), in Roman letters (the same words and language as the captions), no full
+  sentences, no full stops.
 - icon: one of these names: {vocab}; or 1-2 plain words for any other object (e.g. "salt", "printing press").
 - Vary the shapes: never the same shape 3 times in a row. Do not repeat the narration word for word on screen.
 - A scene that opens a chapter starts with a "title" shot holding the chapter name.
@@ -92,7 +93,8 @@ Rules:
 - Prefer shapes that SHOW (transfer, multiply, number, donut, trend, flow, compare, icons) over text. Never the same
   shape twice in a row; kinetic at most every other shot.
 - Numbers, years and names only from the narration. Never invent data.
-- Labels are short (max 3-5 words), in the viewer's language, no full sentences, no full stops.
+- Labels are short (max 3-5 words), in Roman letters (the same words and language as the captions), no full
+  sentences, no full stops.
 - icon / token: one of these names: {vocab}; or 1-2 plain words for any other object (e.g. "salt", "printing press").
 - A scene that opens a chapter starts with a "title" shot holding the chapter name.
 

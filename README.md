@@ -319,6 +319,11 @@ Settings per channel:
 - **Narrator voice**: free Microsoft voices with the speed and pitch that suit the channel type
   (storytellers read slowly and warmly, quiz hosts are bright, explainers are clear). Press **Listen** to
   hear a sample before choosing, or type any other voice name.
+- **Language**: English, **Hindi (everyday Hinglish)** or **Urdu (everyday Urdu with English)**. Hindi and Urdu are
+  written the way people really talk, with the English words everybody uses, never formal textbook language
+  (`tubepilot/languages.py`). Captions are in Roman letters, as people type. The Hindi or Urdu voice reads the
+  same words in its own script, so it sounds natural, and its word timings are mapped back onto the captions.
+  Quizzes are English for now.
 
 ### Thumbnail testing (every channel)
 
