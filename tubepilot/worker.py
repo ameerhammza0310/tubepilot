@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import analytics, autopost, housekeeping, learn, publish, store, thumbtest
 from .config import Settings, list_accounts
-from .imagegen import UsedUp
+from .imagegen import UsedUp, Busy
 from .pipeline import Project, new_project, run_project
 from .tts import VoiceUnavailable
 
@@ -118,7 +118,8 @@ class Worker:
                 run_project(Project(d), Settings.load(aid), ch, make_shorts=p.get("make_shorts", True))
                 pr = Project(d)
                 pr.data.pop("voice_retries", None)
-                pr.data.pop("picture_waits", None)
+                for k in ("picture_waits", "pictures_painted", "pictures_since"):
+                    pr.data.pop(k, None)
                 pr.data.pop("not_before", None)
                 pr.data.pop("cleaned", None)  # edited again: the files exist again
                 pr.save()
@@ -141,19 +142,9 @@ class Worker:
                     pr.data.update(voice_retries=tries, not_before=time.time() + wait)
                     pr.status("queued", f"The AI voice service is busy; trying again in about {wait // 60} minutes (try {tries}/6)")
                 log.warning("Voice unavailable for %s: %s", self.current, e)
-            except UsedUp as e:  # today's free AI pictures are gone: carry on after Cloudflare's reset (00:00 UTC)
-                pr = Project(d)
-                waits = pr.data.get("picture_waits", 0) + 1
-                if waits > 3:
-                    pr.status("failed", f"The free AI pictures ran out {waits} days in a row. Press 'Try again' later. ({e})")
-                else:
-                    now = datetime.now(timezone.utc)
-                    back = (now + timedelta(days=1)).replace(hour=0, minute=10, second=0, microsecond=0)
-                    hours = max(1, round((back - now).total_seconds() / 3600))
-                    pr.data.update(picture_waits=waits, not_before=back.timestamp())
-                    pr.status("queued", f"Today's free AI pictures are used up ({e}). It carries on by itself when "
-                                        f"they come back, in about {hours} hours.")
-                log.warning("Pictures used up for %s: %s", self.current, e)
+            except (UsedUp, Busy) as e:
+                _wait_for_pictures(Project(d), e)
+                log.warning("Waiting for pictures for %s: %s", self.current, e)
             except Exception as e:  # noqa: BLE001
                 log.exception("Render failed for %s: %s", self.current, e)
                 pr = Project(d)
@@ -164,13 +155,33 @@ class Worker:
             time.sleep(1)
 
 
+PICTURE_GIVE_UP = 3 * 24 * 3600  # fail only after this long with not one new picture
+
+
+def _wait_for_pictures(pr, e) -> None:
+    """Put the video back in the queue and ask again soon (the pictures already made are kept)."""
+    now = time.time()
+    painted = len(list((pr.dir / "work").glob("pics*/*.jpg")))
+    if painted != pr.data.get("pictures_painted") or not pr.data.get("pictures_since"):
+        pr.data.update(pictures_painted=painted, pictures_since=now)
+    if now - pr.data["pictures_since"] > PICTURE_GIVE_UP:
+        pr.status("failed", f"No new AI picture for 3 days. Check the Cloudflare settings, then press 'Try again'. ({e})")
+        return
+    used_up = isinstance(e, UsedUp)
+    wait = 3600 if used_up else 900
+    pr.data["not_before"] = now + wait
+    why = "Today's free AI pictures are used up" if used_up else "The picture service is busy"
+    pr.status("queued", f"{why}. Trying again by itself in {wait // 60} minutes. ({e})")
+
+
 def enqueue(d: Path, make_shorts: bool | None = None):
     pr = Project(d)
     if make_shorts is not None:
         pr.data["make_shorts"] = make_shorts
     pr.data["queued_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     pr.data.pop("voice_retries", None)
-    pr.data.pop("picture_waits", None)
+    for k in ("picture_waits", "pictures_painted", "pictures_since"):
+        pr.data.pop(k, None)
     pr.data.pop("not_before", None)
     pr.status("queued", "waiting for its turn")
 
@@ -185,6 +196,17 @@ def reset_render(d: Path):
         shutil.rmtree(sub, ignore_errors=True)
     pr.data["outputs"] = {}
     pr.save()
+
+
+def reset_all(d: Path):
+    """Start from nothing: new script, voice and pictures. Your own voice recordings (and their script) are kept."""
+    reset_render(d)
+    keep_script = Project(d).data.get("voice_mode") == "human"
+    for f in d.glob("work/*"):
+        shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
+    if not keep_script:
+        for f in [d / "story.json", d / "script.json", *d.glob("short_*_script.json")]:
+            f.unlink(missing_ok=True)
 
 
 # ------------------------------------------------------------------ autopilot

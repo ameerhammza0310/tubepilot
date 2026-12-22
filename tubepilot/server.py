@@ -32,7 +32,7 @@ from .human_voice import AUDIO_EXT, input_dir, missing_scenes, whisper_available
 from . import assistant, motion
 from .pipeline import Project, new_project
 from .script import VideoScript
-from .worker import Worker, enqueue, reset_render
+from .worker import Worker, enqueue, reset_all, reset_render
 
 PUBLISH_TARGETS = {"youtube", "instagram"}
 
@@ -430,7 +430,8 @@ def publish_on_plan(channel: str, pid: str, aid: str = Depends(account)):
 
 
 @app.post("/api/projects/{channel}/{pid}/render")
-def rerender(channel: str, pid: str, fresh: bool = False, look: str | None = None, aid: str = Depends(account)):
+def rerender(channel: str, pid: str, fresh: bool = False, look: str | None = None, scratch: bool = False,
+             aid: str = Depends(account)):
     """Continue (after recording voice / after a failure) or, with fresh=true, re-edit from scratch.
     With look=footage|motion|whiteboard the video is made again in that look."""
     d = _dir(aid, channel, pid)
@@ -453,7 +454,9 @@ def rerender(channel: str, pid: str, fresh: bool = False, look: str | None = Non
         n = len(__import__("json").loads((d / "script.json").read_text(encoding="utf-8"))["scenes"])
         if missing_scenes(d, n):
             raise HTTPException(400, "Record every scene first")
-    if fresh:
+    if scratch:
+        reset_all(d)
+    elif fresh:
         reset_render(d)
     enqueue(d)
     worker.poke()

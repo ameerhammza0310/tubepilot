@@ -943,6 +943,7 @@ async function viewProject(cid, pid) {
       ${busy ? `<div style="margin-bottom:20px">${progressCard(p)}</div>` : ""}
       ${p.cleaned ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>Video files deleted to save space</strong><span class="small">${p.cleaned.reason === "rejected" ? "This video was rejected" : "Everything was posted"}, so its big files were removed on ${esc(new Date(p.cleaned.at).toLocaleDateString())} (${p.cleaned.freed_mb} MB). The title, script, thumbnail, links and stats stay. Use “Edit again from scratch” to make the files again.</span></div></div>` : ""}
       ${p.status === "failed" ? `<div class="banner bad fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>This render failed</strong><span class="small">${esc(p.detail || "")}</span></div><button class="btn btn-primary btn-sm" id="retry">${icon("refresh")}Try again</button></div>` : ""}
+      ${p.status === "queued" ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("info")}<div class="grow"><strong>Waiting in the queue</strong><span class="small">${esc(p.detail || "")}</span></div><button class="btn btn-primary btn-sm" id="trynow">${icon("refresh")}Try now</button><button class="btn btn-outline btn-sm" id="scratch">Start from scratch</button></div>` : ""}
       ${p.status === "needs_voice" ? `<div class="banner gold fade-up" style="margin-bottom:20px">${icon("mic")}<div><strong>Your turn: record the voice-over</strong><span class="small">Record each scene below (or upload files). When every scene has a tick, press “Continue”.</span></div></div>` : ""}
       <div class="split">
         <div>
@@ -1391,6 +1392,13 @@ async function viewProject(cid, pid) {
     }));
     $("#gopub")?.addEventListener("click", () => { tab = "publish"; loadPub(); draw(); $(".tabs").scrollIntoView({ behavior: "smooth" }); });
     $("#retry")?.addEventListener("click", async () => { await api(`/api/projects/${cid}/${pid}/render`, { method: "POST" }); toast("Trying again."); refresh(); poll(refresh); });
+    $("#trynow")?.addEventListener("click", async () => {
+      try { await api(`/api/projects/${cid}/${pid}/render`, { method: "POST" }); toast("Trying now. Pictures already made are kept."); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }
+    });
+    $("#scratch")?.addEventListener("click", async () => {
+      if (!confirm("Start this video from scratch? The script, voice and pictures are made again, which uses more of today's free allowance.")) return;
+      try { await api(`/api/projects/${cid}/${pid}/render?scratch=true`, { method: "POST" }); toast("Starting from scratch."); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }
+    });
     $("#fresh")?.addEventListener("click", async () => {
       if (!confirm("Edit this video again from scratch? The script, voice and footage are kept.")) return;
       try { await api(`/api/projects/${cid}/${pid}/render?fresh=true`, { method: "POST" }); toast("Queued for a fresh edit."); refresh(); poll(refresh); } catch (x) { toast(x.message, true); }

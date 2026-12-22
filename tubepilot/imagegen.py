@@ -51,6 +51,10 @@ class UsedUp(ImageGenError):
     """Today's free pictures are used up (Cloudflare gives a new allowance every day at 00:00 UTC)."""
 
 
+class Busy(ImageGenError):
+    """The service is busy or rate limiting us for a moment. The allowance is not used up."""
+
+
 _gemini_models: dict[str, tuple[float, list[str]]] = {}  # key -> (when, image models best first)
 _gemini_paused: dict[str, tuple[float, str]] = {}  # key -> (until, why)
 
@@ -108,8 +112,11 @@ def _cf_message(r: requests.Response) -> str:
 def _cf_error(r: requests.Response) -> ImageGenError:
     msg = _cf_message(r)
     low = msg.lower()
-    if r.status_code == 429 or "daily free allocation" in low or "neurons" in low and "limit" in low:
+    # both of these arrive as HTTP 429: only the first one means today's pictures are gone
+    if "daily free allocation" in low or "neurons" in low and "limit" in low:
         return UsedUp("Cloudflare: today's free allowance is used up (it resets every day)")
+    if r.status_code == 429:
+        return Busy(f"Cloudflare is busy: {msg}")
     return ImageGenError(f"Cloudflare: {msg} (HTTP {r.status_code})")
 
 
@@ -135,7 +142,8 @@ def _cf_run(s: Settings, model: str, fields: dict, form: bool = False) -> Image.
     "seed"): a field it refuses ("Additional or unevaluated properties '/seed' at '/' not allowed") is left out
     and the picture asked for again, so one refused extra never stops the pictures."""
     fields, auth = dict(fields), {"Authorization": f"Bearer {s.cloudflare_api_token}"}
-    for _ in range(4):
+    busy = 0
+    for _ in range(7):
         if form:
             r = requests.post(_cf_url(s, model), headers=auth, timeout=TIMEOUT,
                               files={k: (None, str(v)) for k, v in fields.items()})
@@ -151,6 +159,10 @@ def _cf_run(s: Settings, model: str, fields: dict, form: bool = False) -> Image.
                 for k in refused:
                     fields.pop(k)
                 continue
+        if r.status_code == 429 and busy < 3 and isinstance(_cf_error(r), Busy):
+            busy += 1
+            time.sleep(20 * busy)
+            continue
         break
     return _cf_image(r)
 
@@ -337,7 +349,7 @@ def generate(s: Settings, prompt: str, size: tuple[int, int] = (1280, 720), seed
     if not order:
         raise ImageGenError("AI images are turned off, or the chosen service is missing its key")
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
-    errors, used_up, only_allowance = [], False, True
+    errors, used_up, only_allowance, busy = [], False, True, False
     for name in order:
         try:
             if name == "gemini":
@@ -351,9 +363,12 @@ def generate(s: Settings, prompt: str, size: tuple[int, int] = (1280, 720), seed
             log.warning("AI image from %s failed: %s", name, e)
             errors.append(str(e))
             used_up = used_up or isinstance(e, UsedUp)
+            busy = busy or isinstance(e, Busy)
             only_allowance = only_allowance and isinstance(e, (UsedUp, NoAllowance))
     if used_up and only_allowance:  # nothing is broken: today's free pictures are simply gone
         raise UsedUp(" | ".join(errors))
+    if busy:
+        raise Busy(" | ".join(errors))
     raise ImageGenError(" | ".join(errors))
 
 
