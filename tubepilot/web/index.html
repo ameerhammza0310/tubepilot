@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0a09">
+  <meta name="theme-color" content="#090e10">
   <meta name="robots" content="noindex, nofollow">
   <title>by Nuria</title>
   <script>
     // the saved theme is set before anything is drawn, so the page never flashes the other one
     (function () { var t = localStorage.getItem("nuria_theme") === "day" ? "day" : "night"; document.documentElement.dataset.theme = t;
-      if (t === "day") document.querySelector('meta[name="theme-color"]').setAttribute("content", "#efede8"); })();
+      if (t === "day") document.querySelector('meta[name="theme-color"]').setAttribute("content", "#edf5f3"); })();
   </script>
-  <link rel="icon" href="/assets/favicon.svg?v=4" type="image/svg+xml">
+  <link rel="icon" href="/assets/favicon.svg?v=5" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=4">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -21,14 +21,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="/assets/app.css?v=3.4.0">
 </head>
 <body>
   <div class="site">
     <div id="app" aria-live="polite"></div>
     <div id="toasts" class="toasts" role="status"></div>
   </div>
-  <script type="module" src="/assets/app.js"></script>
+  <script type="module" src="/assets/app.js?v=3.4.0"></script>
   <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});</script>
 </body>
 </html>

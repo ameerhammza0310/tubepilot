@@ -211,7 +211,13 @@ def change_password(body: PasswordChange, request: Request, response: Response, 
 def _summary(p: dict) -> dict:
     out = p.get("outputs", {})
     thumb = out.get("thumbnail")
+    preview = None
+    if p.get("id") and p.get("channel") and p.get("status") == "ready" and not p.get("cleaned"):
+        preview = out.get("preview") or out.get("video")
+        if not preview and p.get("format") == "short" and out.get("shorts"):
+            preview = out["shorts"][0].get("file")
     return {
+        "preview_url": f"/media/{p['channel']}/{p['id']}/{preview}?v={p.get('updated_at', '')}" if preview else None,
         "id": p.get("id"), "channel": p.get("channel"), "topic": p.get("topic"), "title": p.get("title") or p.get("topic"),
         "status": p.get("status"), "detail": p.get("detail", ""), "review": p.get("review", "pending"),
         "created_at": p.get("created_at"), "updated_at": p.get("updated_at"), "duration": p.get("duration"),

@@ -7,7 +7,7 @@
 Nuria can run on free tiers with Gemini or Groq, edge-tts, Pexels or Pixabay and FFmpeg.
 Check your provider quotas. Extra writing and review passes use more AI calls.
 
-> Status: **by Nuria**: the tool is renamed (it was TubePilot 3.0) and has a light, calm design and a new icon.
+> **3.4.0** introduces Relay, a mint and charcoal studio with a light theme available from the top bar.
 > 3.0 brought channel types (normal, quiz, kids stories), Auto look, Shorts-only channels, daily Shorts,
 > made-for-kids uploads, voices per channel type and thumbnail testing. See [docs/ROADMAP.md](docs/ROADMAP.md).
 >
@@ -66,13 +66,20 @@ installed for local tests using simulated sources and model replies.
 ## The dashboard
 
 Open your address in Chrome. On the first visit you create your password (do this right away).
-Five screens, reached from the floating dock:
+The Relay top bar keeps all six screens available. Choose a channel under the bar. In Studio,
+open **Autopilot** to check or change its mode. The existing confirmation for Full auto still applies.
+
+The left panel shows a title card for the latest available video. Play it or use the segmented
+track to seek. Video loads on demand. Before a channel has a finished video, the panel shows its
+name or a project in progress. Select a row in **Production queue** to open its review screen.
+On a phone, the production brief sits directly below the preview.
 
 | Screen | What you do there |
 |---|---|
 | **Studio** | type a topic, choose AI voice or your voice, press *Make video*; see what is rendering |
 | **Ideas** | generate 10 AI ideas with strong hooks, add your own, turn one into a video in one tap |
-| **Review** | watch the video, Shorts and thumbnail; edit title, description and tags; approve or reject; record your voice scene by scene |
+| **Videos** | watch the video, Shorts and thumbnail; edit title, description and tags; approve or reject; record your voice scene by scene |
+| **Analytics** | check views, audience retention and lessons for future videos |
 | **Channels** | create and edit channels for any niche (topic, audience, tone, rules, style, voice, colour, autopilot) |
 | **Settings** | paste your free API keys, timezone, test the AI, check the system, change password |
 
@@ -84,7 +91,7 @@ the `https://` address; on a plain `http://` address use *Upload* with your phon
 posts the video to YouTube and the Shorts to YouTube Shorts and Instagram Reels, now or at set times,
 with AI use disclosed. Posts show their links and view counts.
 
-**Ask Nuria.** The round button at the bottom right opens a chat. Tell it what you want changed,
+**Ask Nuria.** The robot button in the top bar opens a chat. Tell it what you want changed,
 like you would tell an editor ("scene 4 sounds robotic", "thumbnails with fewer words", "make the
 channel punchier"). It shows exactly what it will change (re-record scenes, rewrite a line, new
 footage, thumbnail text, title, channel settings) and does nothing until you press *Apply*. Feedback

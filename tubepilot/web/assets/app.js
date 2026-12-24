@@ -225,6 +225,7 @@ const routes = [
 async function route() {
   if (!state.authed) return;
   stopPoll();
+  state.closeMonitor?.(); state.closeMonitor = null;
   state.view++;
   const [hash, query] = (location.hash || "#/").split("?");
   state.query = new URLSearchParams(query || "");
@@ -237,8 +238,7 @@ async function route() {
       if (old && old.childElementCount && !reduced) { old.classList.add("leaving"); await sleep(130); if (me !== state.view) return; }
       frame(tab);
       window.scrollTo({ top: 0 });
-      const panel = $(".main"); if (panel) { panel.style.scrollBehavior = "auto"; panel.scrollTop = 0; panel.style.scrollBehavior = ""; }
-      const done = enter($("#main"));
+    const done = enter($("#main"));
       try { await view(...m.slice(1)); } catch (e) { if (e.message !== "Please log in") $("#main").innerHTML = emptyState("info", "Something went wrong", esc(e.message)); }
       done();
       return;
@@ -250,45 +250,50 @@ window.addEventListener("hashchange", route);
 
 function frame(tab) {
   if (!$("#main")) {
-    const mark = BRAND;
+    const owner = state.account?.name || state.account?.id || "Owner";
+    const initials = owner.trim().split(/\s+/).slice(0, 2).map(s => s[0]).join("").toUpperCase();
     app.innerHTML = `
-      <aside class="side">
-        <a href="#/" class="brand" aria-label="by Nuria, Studio">${mark}</a>
-        <a href="#/" class="btn btn-primary side-new" data-new>${icon("plus")}New video<kbd>N</kbd></a>
-        <div class="side-label">Workspace</div>
-        <nav class="dock" aria-label="Main">
-          ${NAV.map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}">${icon(ic)}<span class="lbl">${t}</span></a>`).join("")}
-        </nav>
-        <div class="side-foot"><span class="cmdk-hint"><kbd>${MOD}</kbd><kbd>K</kbd> search and shortcuts</span><span>Autopilot studio for YouTube</span></div>
-      </aside>
-      <div class="main">
-        <header class="topbar">
-          <a href="#/" class="brand" aria-label="by Nuria">${mark}</a>
-          <label class="chan-pick" title="Switch channel"><span class="chan-av" id="chan-av"></span><span class="chan-name" id="chan-name"></span><select id="chan" class="select" aria-label="Channel"></select></label>
-          <div class="crumb" id="crumb"></div>
+      <header class="topbar">
+        <div class="relay-header">
+          <a href="#/" class="brand" aria-label="by Nuria, Studio">${BRAND}</a>
+          <nav class="dock" aria-label="Main">
+            ${NAV.map(([h, ic, t]) => `<a href="${h}" data-tab="${ic}">${t}</a>`).join("")}
+          </nav>
           <div class="topbar-right">
-            <button class="cmdk-btn" id="cmdk-open" type="button" aria-label="Search">${icon("search")}<span class="lbl">Search or jump to…</span><kbd>${MOD}K</kbd></button>
+            <button class="icon-btn" type="button" data-new title="New video (N)" aria-label="New video">${icon("plus")}</button>
+            <button class="icon-btn" id="cmdk-open" type="button" title="Search (${MOD} K)" aria-label="Search">${icon("search")}</button>
+            <button class="icon-btn" id="asst-fab" type="button" title="Ask Nuria" aria-label="Ask Nuria" aria-controls="asst" aria-expanded="false">${icon("bot")}</button>
             <button class="icon-btn theme-btn" id="theme" type="button" aria-label="Switch between night and day">${icon("moon", 'class="i-moon"')}${icon("sun", 'class="i-sun"')}</button>
+            <a class="relay-avatar" href="#/settings" title="${esc(owner)}" aria-label="Account settings">${esc(initials)}</a>
           </div>
-        </header>
+        </div>
+      </header>
+      <div class="main">
+        <div class="relay-tools">
+          <label class="chan-pick" title="Switch channel"><span class="chan-av"></span><span class="chan-name" id="chan-name"></span><select id="chan" class="select" aria-label="Channel"></select></label>
+          <div class="crumb" id="crumb"></div>
+          <div id="relay-actions"></div>
+        </div>
         <main id="main" class="shell"></main>
       </div>`;
     $("#chan").addEventListener("change", (e) => { state.channel = e.target.value; localStorage.setItem("tp_channel", state.channel); route(); });
     $("#theme").addEventListener("click", (e) => setTheme(theme() === "day" ? "night" : "day", e));
     $("#cmdk-open").addEventListener("click", () => palette(true));
-    $(".main").addEventListener("scroll", (e) => $(".topbar").classList.toggle("scrolled", e.target.scrollTop > 4), { passive: true });
-    addEventListener("scroll", () => $(".topbar")?.classList.toggle("scrolled", scrollY > 4), { passive: true });
     mountAssistant();
+    $("#asst-fab").addEventListener("click", () => toggleAssistant(!chat.open));
   }
   const cc = currentChannel();
+  $("#chan").disabled = !cc;
   $("#chan").innerHTML = state.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === cc?.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
   $("#chan-name").textContent = cc ? cc.name : "No channel";
-  $("#chan-av").textContent = (cc?.name || "N").trim().charAt(0).toUpperCase();
-  $("#chan-av").style.background = cc?.accent_color || "";
   const page = NAV.find((x) => x[1] === tab);
-  $("#crumb").innerHTML = page ? `<span class="sep">/</span><b>${page[2]}</b>` : "";
-  $$(".dock a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
-  if (!$(".dock > .hover-pill")) $(".dock").insertAdjacentHTML("afterbegin", '<i class="hover-pill" aria-hidden="true"></i>');
+  $("#crumb").innerHTML = page && tab !== "home" ? `<span class="sep">/</span><b>${page[2]}</b>` : "";
+  $("#relay-actions").innerHTML = "";
+  $$(".dock a").forEach(a => {
+    const active = a.dataset.tab === tab;
+    a.classList.toggle("on", active);
+    if (active) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
   placeGlide($(".dock"));
   $("#main").classList.remove("leaving");
   $("#main").innerHTML = `<div class="page-skel"><div class="skeleton" style="height:14px;width:160px"></div><div class="skeleton" style="height:30px;width:min(420px,80%);margin-top:12px"></div>
@@ -311,7 +316,7 @@ function setBadge(n) {
   const a = $('.dock a[data-tab="review"]');
   if (!a) return;
   a.querySelector(".badge")?.remove();
-  if (n > 0) a.insertAdjacentHTML("beforeend", `<span class="badge">${n}</span>`);
+  if (n > 0) a.insertAdjacentHTML("beforeend", `<span class="badge" aria-label="${n} waiting">${n}</span>`);
 }
 
 const emptyState = (ic, title, text, action = "") => `<div class="card empty fade-up">${icon(ic)}<h3>${title}</h3><p>${text}</p>${action ? `<div style="margin-top:16px">${action}</div>` : ""}</div>`;
@@ -324,7 +329,7 @@ function setTheme(t, ev) {
   const apply = () => {
     document.documentElement.dataset.theme = t;
     localStorage.setItem("nuria_theme", t);
-    $('meta[name="theme-color"]')?.setAttribute("content", t === "day" ? "#efede8" : "#0b0a09");
+    $('meta[name="theme-color"]')?.setAttribute("content", t === "day" ? "#edf5f3" : "#090e10");
   };
   if (!document.startViewTransition || reduced) return apply();
   const x = ev?.clientX ?? innerWidth - 40, y = ev?.clientY ?? 28;
@@ -416,9 +421,6 @@ document.addEventListener("pointermove", (e) => {
 document.addEventListener("pointerover", (e) => {
   const t = e.target.closest?.(".tip");
   if (t && e.pointerType === "mouse") showTip(t);
-  const a = e.target.closest?.(".dock a");
-  const pill = a && a.parentElement.querySelector(":scope > .hover-pill");
-  if (pill) pill.style.top = a.offsetTop + "px";
 });
 document.addEventListener("pointerout", (e) => { if (e.target.closest?.(".tip") && e.pointerType === "mouse") hideTip(); });
 document.addEventListener("click", (e) => {
@@ -459,7 +461,7 @@ function motes(canvas, n = 42) {
   let last = performance.now();
   const draw = (dt) => {
     ctx.clearRect(0, 0, w, h);
-    const rgb = theme() === "day" ? "176,125,37" : "240,205,132";
+    const rgb = theme() === "day" ? "6,103,89" : "115,240,206";
     for (const p of ps) {
       p.t += 0.018 * dt;
       const dx = p.x - pointer.x, dy = p.y - pointer.y, d2 = dx * dx + dy * dy;
@@ -495,7 +497,7 @@ function typewriter(el, phrases) {
   });
   const showHint = () => hint?.classList.toggle("on", document.activeElement === el && !el.value && j > 6);
   el.addEventListener("focus", showHint); el.addEventListener("blur", showHint); el.addEventListener("input", showHint);
-  if (reduced) { el.placeholder = "e.g. " + phrases[0]; el._tw = phrases[0]; return; }
+  if (reduced) { el.placeholder = phrases[0]; el._tw = phrases[0]; j = phrases[0].length; return; }
   const step = () => {
     if (!el.isConnected || me !== state.view) return;
     const p = phrases[i];
@@ -590,6 +592,8 @@ document.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------- auth
 function renderAuth(setup) {
   stopPoll();
+  if ($("#asst")) toggleAssistant(false);
+  state.closeMonitor?.(); state.closeMonitor = null;
   app.innerHTML = `
     <div class="auth">
       <canvas class="motes" aria-hidden="true"></canvas>
@@ -631,6 +635,7 @@ async function loadChannels() {
 async function boot() {
   const a = await api("/api/auth");
   if (!a.logged_in) { state.authed = false; return renderAuth(a.setup_needed); }
+  state.account = a.account;
   state.authed = true;
   app.innerHTML = "";
   await loadChannels();
@@ -684,6 +689,165 @@ function projectCard(p) {
     </a>`;
 }
 
+// Relay's title card is drawn locally. Repaint only when its size changes.
+function drawRelay(canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  function paint() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    ctx.scale(scale, scale);
+    const cx = w * .755, cy = h * .5, radius = Math.min(w * .18, h * .50);
+    const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 1.6);
+    halo.addColorStop(0, "#0ee1b333");
+    halo.addColorStop(1, "#00000000");
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, h);
+    for (let j = 0; j < 64; j++) {
+      const v = j / 63 * Math.PI;
+      ctx.beginPath();
+      for (let i = 0; i <= 270; i++) {
+        const t = i / 270 * 2 * Math.PI;
+        const amp = radius * (.75 + .11 * Math.sin(t * 3 + v * 2));
+        const x = amp * (Math.cos(t) * Math.cos(v) - Math.sin(t) * Math.sin(v) * .53);
+        const y = amp * (Math.cos(t) * Math.sin(v) + Math.sin(t) * Math.cos(v) * .53);
+        ctx.lineTo(cx + x * 1.42 + Math.cos(t * 2 + v) * radius * .18, cy + y * .93);
+      }
+      ctx.lineWidth = .85;
+      ctx.strokeStyle = `rgba(100,255,212,${.15 + .48 * j / 64})`;
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#82fff588";
+    for (let i = 0; i < 75; i++) ctx.fillRect(cx + Math.sin(i * 6.2) * radius * 2.1, cy + Math.cos(i * 2.6) * radius, 1.4, 1.4);
+  }
+  paint();
+  if (window.ResizeObserver) {
+    const observer = new ResizeObserver(paint);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }
+}
+
+function relayTitle(text) {
+  const words = text.trim().split(/\s+/);
+  let visible = words.shift() || "Nuria";
+  while (words.length && visible.length + words[0].length < 36) visible += " " + words.shift();
+  if (words.length) visible = visible.replace(/[.,:;!?-]+$/, "") + "…";
+  const split = visible.split(" ");
+  let cut = Math.ceil(split.length / 2);
+  if (cut > 1 && /^(and|vs\.?|or|with|for|in|on|of|a|the)$/i.test(split[cut - 1])) cut--;
+  return `${esc(split.slice(0, cut).join(" "))}<em>${esc(split.slice(cut).join(" "))}</em>`;
+}
+
+function relayMonitor(channel) {
+  const root = $("#monitor"), poster = $("#relay-poster"), play = $("#relay-play");
+  const video = $("#relay-video"), clock = $("#relay-time"), slider = $("#relay-seek");
+  const dispose = drawRelay($("canvas", root));
+  const title = $("h1", root), style = $("#relay-style");
+  let featured = null, duration = 0;
+  function stop() {
+    if (!video.hasAttribute("src")) return;
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  }
+  state.closeMonitor = () => { dispose?.(); stop(); };
+  function sync() {
+    const t = video.currentTime || 0;
+    if (Number.isFinite(video.duration) && video.duration > 0) duration = video.duration;
+    clock.textContent = `${mmss(t) || "0:00"} / ${mmss(duration) || "–:––"}`;
+    const ratio = duration ? Math.min(1, t / duration) : 0;
+    slider.max = duration || 1;
+    slider.value = t;
+    slider.setAttribute("aria-valuetext", clock.textContent);
+    root.style.setProperty("--position", (ratio * 100) + "%");
+  }
+  function activate() {
+    if (!featured) return;
+    poster.hidden = true;
+    video.hidden = false;
+    if (!video.hasAttribute("src")) { video.preload = "metadata"; video.src = featured.preview_url; }
+  }
+  play.addEventListener("click", () => {
+    activate();
+    video.play().catch(() => { if (!video.error && video.isConnected) video.focus(); });
+  });
+  slider.addEventListener("input", () => {
+    const next = Number(slider.value);
+    activate();
+    video.currentTime = next;
+    sync();
+  });
+  video.addEventListener("timeupdate", sync);
+  video.addEventListener("loadedmetadata", () => { slider.disabled = !Number.isFinite(video.duration); sync(); });
+  video.addEventListener("error", () => {
+    if (!video.hasAttribute("src")) return;
+    video.hidden = true;
+    poster.hidden = false;
+    play.hidden = true;
+    slider.disabled = true;
+    clock.textContent = "Preview unavailable";
+  });
+  return (projects) => {
+    const next = projects.find(p => p.preview_url);
+    // Polling should never restart a video the owner is watching.
+    if (featured && ((!video.paused && projects.some(p => p.id === featured.id)) || next?.preview_url === featured.preview_url)) return;
+    featured = next;
+    stop();
+    video.hidden = true;
+    poster.hidden = false;
+    play.hidden = !next;
+    const subject = next || projects.find(p => BUSY.has(p.status));
+    const label = subject?.title || channel.name;
+    title.innerHTML = relayTitle(label);
+    title.title = label;
+    title.setAttribute("aria-label", label);
+    title.classList.toggle("long", label.length > 20);
+    duration = next?.duration || 0;
+    slider.disabled = !duration;
+    root.classList.toggle("has-video", !!next);
+    style.textContent = subject ? lookName(realLook(subject)) : lookName(channel.video_look || "auto");
+    sync();
+    if (!next) clock.textContent = subject ? (STATUS[subject.status] || [subject.status])[0] : "No preview yet";
+  };
+}
+
+function productionRow(p) {
+  const busy = BUSY.has(p.status);
+  const duration = mmss(p.duration);
+  return `<a class="queue-row fade-up" href="#/p/${esc(p.channel)}/${esc(p.id)}">
+    <span class="queue-thumb">${p.thumbnail ? `<img src="${esc(p.thumbnail)}" alt="" loading="lazy">` : icon(p.format === "short" ? "film" : KIND_ICON[p.kind] || "play")}</span>
+    <span class="queue-info"><b dir="auto">${esc(p.title)}</b>
+      <small>${busy && p.detail ? esc(p.detail) : esc([lookName(realLook(p)), p.voice_mode === "human" ? "My voice" : "", ago(p.created_at)].filter(Boolean).join(" · "))}</small>
+      ${busy && stepIndex(p.status) >= 0 ? `<span class="mini-prog"><span style="width:${stepPct(p.status)}%"></span></span>` : ""}
+    </span>
+    <span class="queue-status">${statusChip(p)}${duration ? `<time>${duration}</time>` : ""}</span>
+  </a>`;
+}
+
+function studioAutopilot(ch) {
+  const target = $("#relay-actions");
+  const label = () => AP_MODES.find(([k]) => k === apMode(ch))[1];
+  target.innerHTML = `<details class="relay-ap">
+    <summary>Autopilot · <span>${label()}</span></summary>${autopilotSwitch(ch)}
+  </details>`;
+  const panel = $("details", target);
+  bindAutopilotSwitch(ch, () => { $("summary span", panel).textContent = label(); panel.open = false; });
+  panel.addEventListener("keydown", e => {
+    if (e.key === "Escape") { panel.open = false; $("summary", panel).focus(); }
+  });
+  panel.addEventListener("toggle", () => { if (panel.open) glideAll(); });
+}
+
+document.addEventListener("click", e => {
+  const panel = $(".relay-ap[open]");
+  if (panel && !panel.contains(e.target)) panel.open = false;
+});
+
+
 async function viewStudio() {
   const ch = currentChannel();
   if (!ch) return ($("#main").innerHTML = emptyState("channels", "No channel yet", "Create your first channel to start.", `<a class="btn btn-primary" href="#/channels/new">${icon("plus")}New channel</a>`));
@@ -691,35 +855,51 @@ async function viewStudio() {
   const themes = state.quizThemes || {};
   const quizOptions = `<option value="auto">Surprise me: the quiz made least lately</option>` + (ch.quiz_topics || ["math", "geography"]).filter((t) => themes[t])
     .map((t) => `<optgroup label="${t === "math" ? "Math" : "Geography"}">${themes[t].map(([v, l]) => `<option value="${t}:${v}">${esc(l)}</option>`).join("")}</optgroup>`).join("");
-  const hour = new Date().getHours();
-  const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  studioAutopilot(ch);
+  const action = kind === "quiz" ? "Make quiz" : kind === "stories" ? "Make story" : "Make video";
+  const placeholder = kind === "stories" ? "Describe a story or leave blank for a surprise." : "What should we investigate? Include the names, angle and time period.";
   $("#main").innerHTML = `
-    <section class="hero">
-    <canvas class="motes" aria-hidden="true"></canvas>
-    <div class="page-head fade-up">
-      <div><span class="kicker">Studio · ${esc(ch.name)}</span><h1>${greet}. What are we making?</h1>
-      <p>${kind === "quiz" ? "Pick a quiz. Nuria works out the answers, draws them and voices them." : kind === "stories" ? "Give an idea, or leave it empty. Nuria writes the story, paints it and reads it." : "Name the subjects, angle and time period. Nuria searches for recent reports before writing."}</p></div>
-    </div>
-    <form class="card pad fade-up studio-form" id="newf">
-      <div class="studio-kind"><span class="kind-badge kind-${kind}">${icon(KIND_ICON[kind])}${esc(KINDS.find((k) => k[0] === kind)[1])}</span>${ch.for_kids ? `<span class="chip chip-ok">Made for kids</span>` : ""}${ch.language === "hi" ? `<span class="chip chip-muted">Hinglish</span>` : ch.language === "ur" ? `<span class="chip chip-muted">Urdu</span>` : ""}<span class="muted small">${ch.format === "shorts" ? "Shorts-only channel" : "Long videos + Shorts"}</span><span class="spacer"></span><span class="tab-hint" id="tabhint"><kbd>Tab</kbd>use this idea</span></div>
-      ${kind === "quiz"
-        ? `<select class="select topic-input" name="quiz" aria-label="Which quiz">${quizOptions}</select><input type="hidden" name="topic" value="">`
-        : `<textarea class="textarea topic-input" name="topic" rows="2" maxlength="${kind === "general" ? 2400 : 200}" placeholder="${kind === "stories" ? "Optional: e.g. a shy little turtle learns to make friends at the pond" : "e.g. Why your savings lose value every year"}" ${kind === "stories" ? "" : "required"}></textarea>`}
-      <div class="row composer-foot">
-        ${kind === "general" ? `<div class="segmented" role="group" aria-label="Voice">
-          <button type="button" data-v="ai" class="${ch.voice_mode !== "human" ? "on" : ""}">${icon("bot")}AI voice</button>
-          <button type="button" data-v="human" class="${ch.voice_mode === "human" ? "on" : ""}">${icon("mic")}My voice</button>
-        </div>` : ""}
-        <div class="segmented" role="group" aria-label="Length" id="fmtseg">
-          ${shortsOnly ? "" : `<button type="button" data-f="long" class="on">${icon("play")}${kind === "quiz" ? "Long quiz" : kind === "stories" ? "Long story" : "Long video"}</button>`}
-          <button type="button" data-f="short" class="${shortsOnly ? "on" : ""}">${icon("film")}${kind === "quiz" ? "Quick-fire Short" : kind === "stories" ? "Story Short" : "One Short"}</button>
+    <section class="relay-pair" aria-label="Studio">
+      <div class="card relay-monitor fade-up" id="monitor">
+        <div class="relay-screen">
+          <div id="relay-poster">
+            <canvas aria-hidden="true"></canvas>
+            <h1 dir="auto">${relayTitle(ch.name)}</h1>
+            <button type="button" id="relay-play" aria-label="Play latest video" hidden>${icon("play")}</button>
+          </div>
+          <video id="relay-video" aria-label="Latest video" playsinline controls preload="none" hidden></video>
         </div>
-        ${kind === "general" ? `<select class="select look-pick" name="look" aria-label="Video look" title="What the video is made of. Auto picks the look that suits each topic.">${CHANNEL_LOOKS.map(([v, l]) => `<option value="${v}" title="${l}" ${v === (ch.video_look || "auto") ? "selected" : ""}>${{ auto: "Auto look", footage: "Stock footage", motion: "Motion graphics", whiteboard: "Whiteboard" }[v] || l}</option>`).join("")}</select>` : `<input type="hidden" name="look" value="">`}
-        <label class="check" id="mkshorts" ${shortsOnly ? 'style="display:none"' : ""}><input type="checkbox" name="shorts" ${ch.shorts_per_video ? "checked" : ""}> ${kind === "quiz" ? `Make ${ch.shorts_per_video} quick-fire Shorts too` : `Make ${ch.shorts_per_video} Shorts from it`}</label>
-        <span class="spacer"></span>
-        <button class="btn btn-primary" type="submit">${icon("spark")}${kind === "quiz" ? "Make quiz" : kind === "stories" ? "Make story" : "Make video"}</button>
+        <div class="relay-tick"><span id="relay-time">Loading…</span><span id="relay-style"></span></div>
+        <div class="relay-rail">
+          <div class="relay-clips" aria-hidden="true">${"<i></i>".repeat(11)}</div>
+          <input type="range" id="relay-seek" step="0.1" min="0" max="1" value="0" aria-label="Seek in preview" disabled>
+        </div>
       </div>
-      <details class="thumb-ask" ${kind === "general" ? "" : 'style="display:none"'}><summary>${icon("film")}Thumbnail <span class="muted small hide-sm">optional: your idea, your words, your style</span></summary>
+      <form class="card studio-form fade-up" id="newf">
+        <div class="studio-kind">
+          <label class="kicker" for="relay-topic">${kind === "quiz" ? "Quiz theme" : kind === "stories" ? "Story brief" : "Production brief"}</label>
+          ${ch.for_kids ? '<span class="chip chip-ok">Made for kids</span>' : ""}
+          ${ch.language === "hi" || ch.language === "ur" ? `<span class="chip chip-muted">${ch.language === "hi" ? "Hinglish" : "Urdu"}</span>` : ""}
+          <span class="tab-hint" id="tabhint"><kbd>Tab</kbd>use this idea</span>
+        </div>
+        ${kind === "quiz"
+          ? `<select class="select topic-input" id="relay-topic" name="quiz">${quizOptions}</select><input type="hidden" name="topic" value="">`
+          : `<textarea class="textarea topic-input" id="relay-topic" name="topic" rows="3" maxlength="${kind === "general" ? 2400 : 200}" placeholder="${placeholder}" ${kind === "stories" ? "" : "required"}></textarea>`}
+        <div class="composer-foot">
+          <select class="select" name="format" aria-label="Length">
+            ${shortsOnly ? "" : `<option value="long">${kind === "quiz" ? "Long quiz" : kind === "stories" ? "Long story" : "Long video"}</option>`}
+            <option value="short">${kind === "quiz" ? "Quick-fire Short" : kind === "stories" ? "Story Short" : "One Short"}</option>
+          </select>
+          ${kind === "general" ? `
+          <select class="select" name="voice_mode" aria-label="Voice">
+            <option value="ai">AI voice</option><option value="human" ${ch.voice_mode === "human" ? "selected" : ""}>My voice</option>
+          </select>
+          <select class="select" name="look" aria-label="Video look">
+            ${CHANNEL_LOOKS.map(([v, l]) => `<option value="${v}" title="${l}" ${v === (ch.video_look || "auto") ? "selected" : ""}>${{auto:"Auto look", footage:"Stock footage", motion:"Motion graphics", whiteboard:"Whiteboard"}[v] || l}</option>`).join("")}
+          </select>` : `<input type="hidden" name="voice_mode" value="ai"><input type="hidden" name="look" value="">`}
+        </div>
+        <label class="check" id="mkshorts" ${shortsOnly ? 'style="display:none"' : ""}><input type="checkbox" name="shorts" ${ch.shorts_per_video ? "checked" : ""}> ${kind === "quiz" ? `Include ${ch.shorts_per_video} quick-fire Shorts` : `Include ${ch.shorts_per_video} Shorts`}</label>
+        <details class="thumb-ask" ${kind === "general" ? "" : 'style="display:none"'}><summary>${icon("film")}Thumbnail</summary>
         <div class="form-grid" style="margin-top:12px">
           <label class="field full">What should the picture show? <textarea class="textarea" name="thumb_idea" rows="2" maxlength="400" placeholder="e.g. a giant melting dollar bill over a city at night"></textarea></label>
           <label class="field">Words on it <span class="hint">*stars* highlight a word</span><textarea class="textarea" name="thumb_text" rows="2" maxlength="200" placeholder="e.g. Your money is *melting*"></textarea></label>
@@ -727,46 +907,42 @@ async function viewStudio() {
         </div>
         <p class="hint small muted" style="margin-top:6px">Leave any of these empty and Nuria decides, following your channel's thumbnail style.</p>
       </details>
-    </form>
+        <button class="btn btn-primary" type="submit">${action}${icon("arrow")}</button>
+      </form>
     </section>
-    <div style="margin-top:16px">${autopilotSwitch(ch)}</div>
-    <div class="grid grid-4 section" id="stats" style="margin-top:16px"></div>
-    <div id="workerline" class="muted small" style="margin-top:12px"></div>
-    <section class="section"><div class="section-title">Recent videos <a class="link small" href="#/review">See all</a></div><div class="grid grid-3" id="plist"></div></section>`;
+    <section class="production">
+      <div class="section-title"><h2>Production queue</h2><a class="link" href="#/review">All videos ↗</a></div>
+      <div id="workerline" class="muted small"></div>
+      <div id="plist"></div>
+    </section>
+    <div class="grid grid-4 section" id="stats"></div>`;
 
-  bindAutopilotSwitch(ch);
-  motes($(".hero .motes"));
-  const topicBox = $("#newf").topic;
-  if (topicBox && topicBox.tagName === "TEXTAREA") {
-    const fallback = kind === "stories"
-      ? ["a shy little turtle learns to make friends at the pond", "a brave little cloud who is afraid of thunder", "two squirrels learn to share their acorns"]
-      : ["Why your savings lose value every year", "How credit cards really make money", "Why some countries are rich and others are not", "What happens when a country prints too much money"];
+  const updateMonitor = relayMonitor(ch);
+  const form = $("#newf"), topicBox = form.topic;
+  if (topicBox.tagName === "TEXTAREA") {
     api(`/api/ideas/${ch.id}`).then((r) => {
-      const mine = (r.ideas || []).filter((i) => i.status !== "used").map((i) => i.topic).slice(0, 6);
-      typewriter(topicBox, mine.length >= 2 ? mine : fallback);
-    }).catch(() => typewriter(topicBox, fallback));
+      if (!topicBox.isConnected) return;
+      const suggestions = (r.ideas || []).filter(i => i.status !== "used" && i.topic && i.topic.length <= topicBox.maxLength).map(i => i.topic).slice(0, 6);
+      if (suggestions.length) typewriter(topicBox, suggestions);
+    }).catch(() => {}); // the brief still works without suggestions
   }
-  let voice = kind === "general" && ch.voice_mode === "human" ? "human" : "ai";
-  let fmt = shortsOnly ? "short" : "long";
-  $$("#newf [data-v]").forEach((b) => b.addEventListener("click", () => { voice = b.dataset.v; $$("#newf [data-v]").forEach((x) => x.classList.toggle("on", x === b)); }));
-  $$("#newf [data-f]").forEach((b) => b.addEventListener("click", () => {
-    fmt = b.dataset.f; $$("#newf [data-f]").forEach((x) => x.classList.toggle("on", x === b));
-    $("#mkshorts").style.display = fmt === "long" ? "" : "none";
-  }));
-  $("#newf").addEventListener("submit", async (e) => {
+  form.format.addEventListener("change", () => { $("#mkshorts").style.display = form.format.value === "long" ? "" : "none"; });
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const btn = e.target.querySelector('button[type="submit"]');
+    const voice = form.voice_mode.value, fmt = form.format.value;
+    const btn = form.querySelector('button[type="submit"]');
     busyBtn(btn, "Starting…");
     try {
-      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: e.target.topic.value, voice_mode: voice, look: e.target.look.value, format: fmt,
-        make_shorts: fmt === "long" && e.target.shorts.checked, quiz: e.target.quiz ? e.target.quiz.value : null,
-        thumb_idea: e.target.thumb_idea.value, thumb_text: e.target.thumb_text.value, thumb_look_words: e.target.thumb_look_words.value } });
+      await api("/api/projects", { method: "POST", body: { channel: ch.id, topic: form.topic.value, voice_mode: voice, look: form.look.value, format: fmt,
+        make_shorts: fmt === "long" && form.shorts.checked, quiz: form.quiz ? form.quiz.value : null,
+        thumb_idea: form.thumb_idea.value, thumb_text: form.thumb_text.value, thumb_look_words: form.thumb_look_words.value } });
+      if (me !== state.view) return;
       toast(voice === "human" ? "Writing the script. You'll record it next." : "Started. You can leave this page.");
-      const keepLook = e.target.look.value;
-      e.target.reset(); e.target.look.value = keepLook; e.target.querySelector("details").open = false;
-      if (e.target.quiz) e.target.quiz.value = "auto";
+      for (const input of form.querySelectorAll("textarea")) input.value = "";
+      form.querySelector("details").open = false;
+      if (form.quiz) form.quiz.value = "auto";
       enter($("#plist"));
-      load();
+      await load();
     } catch (x) { toast(x.message, true); } finally { idleBtn(btn); }
   });
 
@@ -781,15 +957,15 @@ async function viewStudio() {
     $$("#stats .num").forEach((el, i) => countUp(el, nums[i][1]));
     $$("#stats .stat").forEach((el, i) => el.classList.toggle("lit", (i === 0 || i === 2) && nums[i][1] > 0));
     state.recent = d.projects;
+    updateMonitor(d.projects);
     const w = d.worker;
     $("#workerline").textContent = w.rendering_mine ? `Rendering one of your videos now${w.queued ? ` · ${w.queued} more waiting` : ""}` : w.queued ? `${w.queued} waiting in queue` : "";
-    const html = d.projects.length ? d.projects.slice(0, 9).map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("film", "No videos yet", "Type a topic above, or pick one from Ideas.")}</div>`;
+    const html = d.projects.length ? d.projects.slice(0, 9).map(productionRow).join("") : `<div style="grid-column:1/-1">${emptyState("film", "No videos yet", "Type a topic above, or pick one from Ideas.")}</div>`;
     if ($("#plist")._html !== html) { $("#plist").innerHTML = html; $("#plist")._html = html; }
     if (!d.projects.some((p) => BUSY.has(p.status))) stopPoll();
     else if (!state.timer) poll(load);
   }
   await load();
-  poll(load);
 }
 
 // ---------------------------------------------------------------- Ideas
@@ -1957,7 +2133,6 @@ function chatTarget() {
 function mountAssistant() {
   if ($("#asst")) return;
   document.body.insertAdjacentHTML("beforeend", `
-    <button class="asst-fab" id="asst-fab" aria-label="Ask Nuria">${icon("bot")}<span>Ask Nuria</span></button>
     <aside class="asst" id="asst" aria-label="Ask Nuria" hidden>
       <header class="asst-head"><div><b>Ask Nuria</b><div class="small muted" id="asst-ctx"></div></div>
         <div class="row" style="gap:6px"><button class="btn btn-outline btn-sm" id="asst-wish" title="Things Nuria cannot do yet">Wish list</button>
@@ -1967,7 +2142,6 @@ function mountAssistant() {
       <form class="asst-form" id="asst-form"><textarea class="textarea" id="asst-in" rows="2" placeholder="e.g. Scene 4 sounds robotic. Or: make thumbnails bolder with fewer words"></textarea>
         <button class="btn btn-primary btn-sm" type="submit">${icon("send")}Send</button></form>
     </aside>`);
-  $("#asst-fab").addEventListener("click", () => toggleAssistant(true));
   $("#asst-close").addEventListener("click", () => toggleAssistant(false));
   $("#asst-clear").addEventListener("click", () => { chat.log = []; saveChat(); drawChat(); });
   $("#asst-wish").addEventListener("click", showWishlist);
@@ -1984,15 +2158,16 @@ function mountAssistant() {
 
 function toggleAssistant(on) {
   chat.open = on;
-  const panel = $("#asst"), fab = $("#asst-fab");
+  const panel = $("#asst");
+  $("#asst-fab")?.setAttribute("aria-expanded", String(on));
   clearTimeout(panel._t);
   document.body.classList.toggle("asst-on", on);
   if (on) {
-    panel.hidden = false; fab.classList.add("away");
+    panel.hidden = false;
     requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.add("open")));
     drawChat(); setTimeout(() => $("#asst-in").focus(), 250);
   } else {
-    panel.classList.remove("open"); fab.classList.remove("away");
+    panel.classList.remove("open");
     panel._t = setTimeout(() => { if (!chat.open) panel.hidden = true; }, reduced ? 0 : 280);
   }
 }
