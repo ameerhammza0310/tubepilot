@@ -133,7 +133,8 @@ def add_ideas(aid: str, channel_id: str, items: list[dict]) -> list[dict]:
         topic = str(it.get("topic", "")).strip()
         if topic and topic.lower() not in have:
             ideas.insert(0, {"id": uuid.uuid4().hex[:10], "topic": topic, "angle": str(it.get("angle", "")),
-                             "score": it.get("score"), "source": it.get("source", "manual"), "created_at": now, "status": "new"})
+                             "score": it.get("score"), "source": it.get("source", "manual"), "created_at": now, "status": "new",
+                             **{k: it[k] for k in ("news_date", "publisher", "url", "why", "test") if it.get(k)}})
             have.add(topic.lower())
     _write_json(_ideas_file(aid, channel_id), ideas)
     return ideas

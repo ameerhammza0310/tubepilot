@@ -18,11 +18,11 @@ from . import doodles, icons
 log = logging.getLogger(__name__)
 
 BASE_SHAPES = ("title", "number", "icons", "flow", "compare", "timeline", "bars", "trend", "myth", "quote", "cycle", "mindmap")
-STORY_SHAPES = ("kinetic", "transfer", "multiply", "donut", "checklist")  # motion graphics only
+STORY_SHAPES = ("kinetic", "transfer", "multiply", "donut", "checklist", "waffle", "split", "circuit", "focus")  # motion graphics only
 DOODLE_SHAPES = ("person", "map")  # whiteboard only
 SHAPES = BASE_SHAPES + STORY_SHAPES + DOODLE_SHAPES
 VERSION = 2  # bump when the director changes: storyboards made by an older one are planned again
-LOOK_VERSION = {"whiteboard": 3}  # a change for one look only (its storyboards alone are planned again)
+LOOK_VERSION = {"whiteboard": 3, "motion": 1}  # a change for one look only (its storyboards alone are planned again)
 
 GUIDE = """You are the director of an animated explainer video ({look}). For each scene below, plan the
 pictures that tell the story while the voice speaks. The voice is the clock: every part appears on the word
@@ -74,6 +74,10 @@ clause), so something new happens on screen every 2-5 seconds. Show what the sen
 things multiplying, numbers landing, lines rising, sides compared. Plain words on screen are the exception.
 
 Shapes:
+- waffle: same fields as donut. A 100-cell grid for an exact whole percentage share, never growth rates.
+- split: same fields as compare. Two panels showing different outcomes or competing arguments, no forced winner.
+- circuit: same fields as flow. A pulse travels between 2-4 steps of a mechanism as they are named.
+- focus: same fields as kinetic. A short key phrase enlarged in a viewfinder, for a pivotal question or caveat.
 - kinetic: {{"shape":"kinetic","text":"4-9 words copied EXACTLY from the sentence","key":"one word of text to mark","icon":"..."}}
   (the sentence's key words appear as they are spoken; for claims, questions and turning points; at most every other shot)
 - transfer: {{"shape":"transfer","a":{{"icon":"...","label":"max 3 words","at":"words"}},"b":{{"icon":"...","label":"max 3 words","at":"words"}},"token":"what moves: coin, cash, package...","label":"max 4 words","at":"words"}}
@@ -165,7 +169,7 @@ def clean_shot(sh: dict) -> dict | None:
         out.update(title=_s(sh.get("title"), 40), label=_s(sh.get("label"), 24), at=_s(sh.get("at"), 40),
                    direction="down" if str(sh.get("direction", "")).lower().startswith("d") else "up")
         return out if out["title"] or out["label"] else None
-    if shape == "compare":
+    if shape in ("compare", "split"):
         left, right = _item(sh.get("left")), _item(sh.get("right"))
         if not left or not right:
             return None
@@ -193,7 +197,7 @@ def clean_shot(sh: dict) -> dict | None:
             return None
         out["items"] = items
         return out
-    if shape == "kinetic":
+    if shape in ("kinetic", "focus"):
         words = _s(sh.get("text"), 80).split()[:10]
         out.update(text=" ".join(words), key=_s(sh.get("key"), 24), at=_s(sh.get("at"), 40),
                    icon=_icon(sh.get("icon")) if sh.get("icon") else "")
@@ -209,8 +213,10 @@ def clean_shot(sh: dict) -> dict | None:
         out.update(icon=_icon(sh.get("icon") or sh.get("label")) or "users", label=_s(sh.get("label"), 32), at=_s(sh.get("at"), 40),
                    value=value if any(c.isdigit() for c in value) else "")
         return out
-    if shape == "donut":
+    if shape in ("donut", "waffle"):
         value = _s(sh.get("value"), 12)
+        if shape == "waffle" and not re.fullmatch(r"(?:100|[1-9]?[0-9])\s*%?", value):
+            return None
         digits = re.sub(r"[^\d.]", "", value)
         try:
             ok = 0 < float(digits) <= 100
@@ -218,7 +224,7 @@ def clean_shot(sh: dict) -> dict | None:
             ok = False
         out.update(value=value if "%" in value else value + "%", label=_s(sh.get("label"), 40), at=_s(sh.get("at"), 40))
         return out if ok else None
-    limits = {"icons": (1, 3), "flow": (2, 4), "timeline": (2, 5), "bars": (2, 5), "cycle": (3, 4), "mindmap": (2, 4), "checklist": (2, 4)}
+    limits = {"icons": (1, 3), "flow": (2, 4), "circuit": (2, 4), "timeline": (2, 5), "bars": (2, 5), "cycle": (3, 4), "mindmap": (2, 4), "checklist": (2, 4)}
     lo, hi = limits[shape]
     need = ("year",) if shape == "timeline" else ("value",) if shape == "bars" else ("label",) if shape == "checklist" else ("label", "icon")
     items = [x for x in (_item(i, need) for i in (sh.get("items") or [])) if x][:hi]
@@ -522,6 +528,23 @@ def _ask(llm, look: str, batch: list[tuple[int, object]]) -> dict[int, list[dict
     return out
 
 
+def vary(boards):
+    """Rotate compatible layouts across scene and LLM batch boundaries, keeping words and values."""
+    recent = []
+    pairs = (("kinetic", "focus"), ("flow", "circuit"), ("compare", "split"), ("donut", "waffle"))
+    for shots in boards:
+        for shot in shots:
+            kind = shot["shape"]
+            for a, b in pairs:
+                if kind in (a, b) and kind in recent[-4:]:
+                    alt = b if kind == a else a
+                    if alt not in recent[-1:] and clean_shot({**shot, "shape": alt}):
+                        shot["shape"] = alt
+                    break
+            recent.append(shot["shape"])
+    return boards
+
+
 def plan(scenes, llm=None, look: str = "motion") -> list[list[dict]]:
     """A storyboard for every scene: a list of shots per scene."""
     boards: dict[int, list[dict]] = {}
@@ -541,10 +564,12 @@ def plan(scenes, llm=None, look: str = "motion") -> list[list[dict]]:
             shots = densify(sc, boards[i]) if boards.get(i) else auto_scene_dense(sc, i == 0)
         else:
             shots = boards.get(i) or auto_scene(sc, i == 0)
+        if not shots:
+            shots = [{"shape": "title", "from": "", "text": _short_text(sc.narration), "key": ""}]
         if sc.chapter and i > 0 and shots[0]["shape"] != "title":
             shots.insert(0, {"shape": "title", "from": "", "text": sc.chapter[:48], "key": ""})
         out.append(shots)
-    return out
+    return vary(out) if dense else out
 
 
 def save(path, boards):

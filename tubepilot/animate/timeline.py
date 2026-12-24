@@ -64,13 +64,13 @@ def find_words(phrase: str, words) -> int:
 def _parts(shot: dict) -> list[str]:
     """The anchor phrase of every part of a shot, in reading order."""
     s = shot["shape"]
-    if s in ("icons", "flow", "timeline", "bars", "cycle", "mindmap"):
+    if s in ("icons", "flow", "circuit", "timeline", "bars", "cycle", "mindmap"):
         return [i.get("at", "") for i in shot["items"]]
-    if s == "compare":
+    if s in ("compare", "split"):
         return [shot["left"].get("at", ""), shot["right"].get("at", "")]
     if s == "myth":
         return [shot.get("at_wrong", ""), shot.get("at_right", "")]
-    if s in ("number", "trend", "multiply", "donut"):
+    if s in ("number", "trend", "multiply", "donut", "waffle"):
         return [shot.get("at", "")]
     if s == "transfer":
         return [shot["a"].get("at", ""), shot["b"].get("at", ""), shot.get("at", "")]
@@ -78,7 +78,7 @@ def _parts(shot: dict) -> list[str]:
         return [i.get("at", "") for i in shot["items"]]
     if s == "person":
         return [shot.get("at", ""), shot.get("say_at", "")] if shot.get("say") else [shot.get("at", "")]
-    if s == "kinetic":
+    if s in ("kinetic", "focus"):
         return [shot.get("at") or " ".join(shot.get("text", "").split()[:2])]
     return [""]  # title, quote: one beat when the shot starts
 

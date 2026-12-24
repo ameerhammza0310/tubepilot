@@ -205,7 +205,11 @@ def reset_all(d: Path):
     for f in d.glob("work/*"):
         shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
     if not keep_script:
-        for f in [d / "story.json", d / "script.json", *d.glob("short_*_script.json")]:
+        pr = Project(d)
+        pr.data.pop("research", None)
+        pr.data.pop("checks", None)
+        pr.save()
+        for f in [d / "story.json", d / "script.json", d / "short_script.json", *d.glob("short_*_script.json")]:
             f.unlink(missing_ok=True)
 
 
@@ -299,6 +303,9 @@ def _new_auto_project(aid: str, ch, settings: Settings, fmt: str):
         return None
     p = new_project(settings, ch, idea["topic"] + (f". Angle: {idea['angle']}" if idea.get("angle") else ""), fmt=fmt)
     p.data["autopilot"] = True
+    if idea.get("news_date"):
+        p.data["news_date"] = idea["news_date"]
+    p.data["editorial_test"] = idea.get("test", "")
     p.save()
     store.update_idea(aid, ch.id, idea["id"], status="used", project=p.data["id"])
     return p
@@ -342,17 +349,31 @@ IDEA_POOL = 3  # keep at least this many fresh ideas, so new ones keep using the
 
 
 def _best_idea(aid: str, ch, settings: Settings) -> dict | None:
-    fresh = [i for i in store.list_ideas(aid, ch.id) if i.get("status") == "new"]
-    if len(fresh) < IDEA_POOL:
-        from .ideas import generate_ideas, idea_context
+    from .ideas import generate_ideas, idea_context, priority
+
+    today = datetime.now(timezone.utc).date()
+    cutoff = (today - timedelta(days=7)).isoformat()
+
+    def candidates():
+        return [i for i in store.list_ideas(aid, ch.id) if i.get("status") == "new"
+                and (not i.get("news_date") or i["news_date"] >= cutoff)]
+
+    fresh = candidates()
+    manual = [i for i in fresh if i.get("source") == "manual"]
+    if manual:
+        return max(manual, key=lambda i: i.get("created_at", ""))
+    updated = any(i.get("source") == "ai" and i.get("created_at", "")[:10] == today.isoformat()
+                  for i in store.list_ideas(aid, ch.id))
+    if len(fresh) < IDEA_POOL or not updated:
         from .llm import Offline, get_llm
 
         llm = get_llm(settings)
         if not isinstance(llm, Offline):
             existing = [i["topic"] for i in store.list_ideas(aid, ch.id)] + [p.get("topic", "") for p in store.list_projects(aid, ch.id)]
             try:
-                store.add_ideas(aid, ch.id, generate_ideas(ch, llm, existing, context=idea_context(aid, ch, settings)))
+                suggestions = generate_ideas(ch, llm, existing, n=IDEA_POOL, context=idea_context(aid, ch, settings))
+                store.add_ideas(aid, ch.id, suggestions[:IDEA_POOL])
             except Exception as e:  # noqa: BLE001 - fall back to the ideas we have
                 log.warning("Could not make new ideas: %s", e)
-            fresh = [i for i in store.list_ideas(aid, ch.id) if i.get("status") == "new"]
-    return max(fresh, key=lambda i: (i.get("score") or 0, i.get("created_at", ""))) if fresh else None
+            fresh = candidates()
+    return max(fresh, key=lambda i: priority(i, today)) if fresh else None

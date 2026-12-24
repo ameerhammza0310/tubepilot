@@ -162,6 +162,8 @@ def rows(aid: str, channel: str) -> list[dict]:
         age = _age_days(j.get("done_at", ""))
         views = int(st.get("views", 0))
         out.append({
+            "experiment": proj.get("editorial_test", ""), "look": proj.get("look", ""),
+            "timely": bool(proj.get("research", {}).get("current")),
             "project": proj.get("id"), "topic": proj.get("topic", ""), "hook": hooks[d],
             "title": item.get("title") or proj.get("title", ""), "short": bool(item.get("short", j["item"] != "video")),
             "url": j.get("url", ""), "published": j.get("done_at", ""), "age_days": round(age, 1),

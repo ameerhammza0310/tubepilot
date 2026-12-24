@@ -19,14 +19,15 @@ log = logging.getLogger(__name__)
 
 RESEARCH_EVERY = 3 * 86400
 SEARCHES = 3
-LOOKBACK_DAYS = 120
+LOOKBACK_DAYS = 21
 
 
 def _queries(ch: Channel) -> list[str]:
     q = [k.strip() for k in ch.seed_keywords if k.strip()]
     if not q:
         q = [ch.niche]
-    return q[:SEARCHES]
+    offset = datetime.now(timezone.utc).date().toordinal() % len(q)
+    return (q[offset:] + q[:offset])[:SEARCHES]
 
 
 def _auth(settings: Settings, aid: str, channel: str) -> tuple[dict, dict]:
@@ -52,8 +53,9 @@ def run(aid: str, ch: Channel, settings: Settings) -> dict:
 
     own = publish.connections(aid, ch.id).get("youtube", {}).get("channel_id", "")
     found: dict[str, dict] = {}
-    for q in _queries(ch):
-        body = _get("search", {"part": "snippet", "q": q, "type": "video", "order": "viewCount", "maxResults": 25,
+    queries = _queries(ch)
+    for index, q in enumerate(queries):
+        body = _get("search", {"part": "snippet", "q": q, "type": "video", "order": "date" if index == 0 else "viewCount", "maxResults": 25,
                                "publishedAfter": since, "relevanceLanguage": ch.language or "en",
                                "videoDuration": "medium"}, key, headers)
         for it in body.get("items", []):
@@ -78,7 +80,7 @@ def run(aid: str, ch: Channel, settings: Settings) -> dict:
         v["title"] = _unescape(v["title"])
         vids.append(v)
     vids.sort(key=lambda v: -v["per_day"])
-    res = {"at": now.isoformat(timespec="seconds"), "queries": _queries(ch), "videos": vids[:20]}
+    res = {"at": now.isoformat(timespec="seconds"), "queries": queries, "videos": vids[:20]}
     analytics.update(aid, ch.id, research=res, researched=time.time())
     return res
 
@@ -104,6 +106,8 @@ def cached(aid: str, ch: Channel, settings: Settings, refresh_if_old: bool = Tru
 def digest(research: dict | None, n: int = 12) -> str:
     if not research or not research.get("videos"):
         return ""
-    lines = [f'- "{v["title"]}" ({v["channel"]}): {v.get("views", 0):,} views, ~{v["per_day"]:,}/day'
-             for v in research["videos"][:n]]
+    # Older caches had a four-month window. Do not let those titles back into the writer.
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)).date().isoformat()
+    lines = [f'- {v.get("published", "")[:10]} "{v["title"]}" ({v["channel"]}): {v.get("views", 0):,} views, ~{v["per_day"]:,}/day'
+             for v in research["videos"][:n] if v.get("published", "")[:10] >= cutoff]
     return "\n".join(lines)

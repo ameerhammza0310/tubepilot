@@ -14,12 +14,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import CHANNEL_LOOKS as CHOICES, Channel, Settings, slugify
-from .llm import get_llm
+from .llm import Offline, get_llm
 from .media_tools import make_preview, require_ffmpeg
 from .qa import run_checks
 from .render import LANDSCAPE, PORTRAIT, SCENE_PAUSE, TimelineScene, render_video
 from .styles import Style, for_shorts, get_style
-from . import human_voice
+from . import editorial, human_voice
 from .script import VideoScript, write_script
 from .stock import Asset, StockLibrary
 from . import outro, shorts, thumbnail
@@ -117,7 +117,11 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             project.data["ai"] = llm.name
             from .learn import lessons
 
-            script = write_script(project.data["topic"], channel, llm, lessons(settings.account_id, channel.id))
+            if isinstance(llm, Offline) and settings.llm_provider != "offline" and (settings.gemini_api_key or settings.groq_api_key):
+                raise RuntimeError("The AI providers are unavailable. Try again later to keep your original brief.")
+            brief = editorial.prepare(project, channel, settings, llm)
+            script = write_script(project.data["topic"], channel, llm, lessons(settings.account_id, channel.id), brief)
+            project.save()
             script_file.write_text(json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
         project.data["title"] = script.title
         project.data["description"] = _description(script, channel)
@@ -300,6 +304,8 @@ def run_project(project: Project, settings: Settings, channel: Channel, make_sho
             project.data["checks"] = run_checks(script, speeches, long_scenes, channel, info.duration, project.data.get("voice_mode", "ai"))
         except Exception as e:  # noqa: BLE001 - checks must never break a finished video
             log.warning("Quality checks failed: %s", e)
+        project.data["checks"] = [c for c in project.data.get("checks", []) if c.get("area") != "research"]
+        project.data["checks"].extend(editorial.checks(project.data))
         project.data["render_seconds"] = round(time.time() - t0)
         project.status("ready", "waiting for your review")
     except VoiceUnavailable:

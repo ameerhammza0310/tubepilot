@@ -32,6 +32,12 @@ def _fmt(r: dict) -> str:
         bits.append(f'{r["avg_view_pct"]}% watched')
     if r.get("subs_gained") is not None:
         bits.append(f'+{r["subs_gained"]} subs')
+    if r.get("experiment"):
+        bits.append("planned test: " + r["experiment"][:180])
+    if r.get("look"):
+        bits.append("visuals: " + r["look"])
+    if r.get("timely"):
+        bits.append("current affairs")
     hook = f' | hook: "{r["hook"][:120]}"' if r.get("hook") else ""
     return f'- "{r["title"]}" (topic: {r["topic"][:100]}){hook} -> {", ".join(bits)}'
 
@@ -85,6 +91,9 @@ THE OWNER DELETED THESE, DO NOT SUGGEST THEM AGAIN:
 Rules:
 - At most {MAX_LESSONS} lessons, each one sentence, concrete and actionable (topics, angles, hooks, titles,
   pacing, Shorts vs long videos). Name the pattern AND the evidence ("...: the 3 best videos all did this").
+- Compare retention and views within each format. Reassess previous experiments and look for
+  counterexamples. Treat planned tests as hypotheses, never proof of execution or causality.
+  Suggest one measurable change at a time. Don't let past popularity override a specific viewer brief.
 - Only claim what the numbers support. With little data, write fewer, more careful lessons.
 - Never suggest misleading clickbait, asking for subscribes in the voice, or breaking YouTube policies.
 

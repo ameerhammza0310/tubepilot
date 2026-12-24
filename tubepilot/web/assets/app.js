@@ -698,13 +698,13 @@ async function viewStudio() {
     <canvas class="motes" aria-hidden="true"></canvas>
     <div class="page-head fade-up">
       <div><span class="kicker">Studio · ${esc(ch.name)}</span><h1>${greet}. What are we making?</h1>
-      <p>${kind === "quiz" ? "Pick a quiz. Nuria works out the answers, draws them and voices them." : kind === "stories" ? "Give an idea, or leave it empty. Nuria writes the story, paints it and reads it." : "Type a topic. Nuria writes, voices, edits and posts it."}</p></div>
+      <p>${kind === "quiz" ? "Pick a quiz. Nuria works out the answers, draws them and voices them." : kind === "stories" ? "Give an idea, or leave it empty. Nuria writes the story, paints it and reads it." : "Name the subjects, angle and time period. Nuria searches for recent reports before writing."}</p></div>
     </div>
     <form class="card pad fade-up studio-form" id="newf">
       <div class="studio-kind"><span class="kind-badge kind-${kind}">${icon(KIND_ICON[kind])}${esc(KINDS.find((k) => k[0] === kind)[1])}</span>${ch.for_kids ? `<span class="chip chip-ok">Made for kids</span>` : ""}${ch.language === "hi" ? `<span class="chip chip-muted">Hinglish</span>` : ch.language === "ur" ? `<span class="chip chip-muted">Urdu</span>` : ""}<span class="muted small">${ch.format === "shorts" ? "Shorts-only channel" : "Long videos + Shorts"}</span><span class="spacer"></span><span class="tab-hint" id="tabhint"><kbd>Tab</kbd>use this idea</span></div>
       ${kind === "quiz"
         ? `<select class="select topic-input" name="quiz" aria-label="Which quiz">${quizOptions}</select><input type="hidden" name="topic" value="">`
-        : `<textarea class="textarea topic-input" name="topic" rows="2" maxlength="200" placeholder="${kind === "stories" ? "Optional: e.g. a shy little turtle learns to make friends at the pond" : "e.g. Why your savings lose value every year"}" ${kind === "stories" ? "" : "required"}></textarea>`}
+        : `<textarea class="textarea topic-input" name="topic" rows="2" maxlength="${kind === "general" ? 2400 : 200}" placeholder="${kind === "stories" ? "Optional: e.g. a shy little turtle learns to make friends at the pond" : "e.g. Why your savings lose value every year"}" ${kind === "stories" ? "" : "required"}></textarea>`}
       <div class="row composer-foot">
         ${kind === "general" ? `<div class="segmented" role="group" aria-label="Voice">
           <button type="button" data-v="ai" class="${ch.voice_mode !== "human" ? "on" : ""}">${icon("bot")}AI voice</button>
@@ -802,7 +802,7 @@ async function viewIdeas() {
       <button class="btn btn-primary" id="gen">${icon("spark")}Generate 10 ideas</button>
     </div>
     <form class="card pad fade-up row" id="addf" style="flex-wrap:nowrap">
-      <input class="input" name="topic" placeholder="Add your own idea…" maxlength="160" required>
+      <input class="input" name="topic" placeholder="Add your own idea…" maxlength="${ch.kind === "general" ? 2000 : 160}" required>
       <button class="btn btn-outline" type="submit">${icon("plus")}Add</button>
     </form>
     <div class="card section list" id="ilist"></div>`;
@@ -812,7 +812,9 @@ async function viewIdeas() {
       ? ideas.map((i) => `
         <div class="list-item fade-up ${i.status === "used" ? "used" : ""}">
           <div class="score ${i.score >= 8 ? "hi" : ""}" title="AI score">${i.score ?? "–"}</div>
-          <div class="grow"><div class="idea-topic">${esc(i.topic)}</div>${i.angle ? `<div class="idea-angle">${esc(i.angle)}</div>` : ""}</div>
+          <div class="grow"><div class="idea-topic">${esc(i.topic)}</div>${i.angle ? `<div class="idea-angle">${esc(i.angle)}</div>` : ""}
+            ${i.why ? `<div class="small">${esc(i.why)}</div>` : ""}
+            ${i.news_date ? `<div class="small muted">${reportLink(i, i.publisher)} · ${esc(i.news_date)}</div>` : ""}</div>
           ${i.status === "used" ? `<a class="btn btn-ghost btn-sm" href="#/p/${esc(ch.id)}/${esc(i.project)}">Open</a>` : `<button class="btn btn-outline btn-sm" data-make="${esc(i.id)}">${icon("play")}<span class="hide-sm">Make video</span></button>`}
           <button class="btn btn-ghost btn-sm" data-del="${esc(i.id)}" aria-label="Delete idea">${icon("trash")}</button>
         </div>`).join("")
@@ -919,6 +921,35 @@ function bindLookEditor(root) {
 }
 
 // ---------------------------------------------------------------- Project
+function reportLink(source, label) {
+  return /^https?:\/\//i.test(source.url || "")
+    ? `<a class="link" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`
+    : esc(label);
+}
+
+function researchTab(b) {
+  return `<div class="stack" style="overflow-wrap:anywhere">
+    <section class="card pad stack">
+      <span class="kicker">Original brief · ${esc(b.date)} UTC</span><h3>${esc(b.topic)}</h3>
+      ${b.names.length ? `<div class="row">${b.names.map(n => `<span class="chip chip-gold">${esc(n)}</span>`).join("")}</div>` : ""}
+      ${b.test ? `<p class="small">Planned experiment · ${esc(b.test)}</p>` : ""}
+      <details><summary>Searches and open questions</summary>
+        <div class="small muted">${[...b.queries, ...b.uncertainties].map(x => `<p>${esc(x)}</p>`).join("")}</div>
+      </details>
+      ${(b.warnings || []).map(w => `<p class="small">${esc(w)}</p>`).join("")}
+    </section>
+    ${b.evidence?.length ? `<section class="card pad stack"><h3>Claims to check</h3>
+      ${b.evidence.map(x => `<div><span class="small muted">Scene ${esc(x.scene)} · ${x.ids.map(esc).join(", ")}</span><p>${esc(x.claim)}</p></div>`).join("")}
+    </section>` : ""}
+    <section class="card pad stack"><h3>Sources · ${b.sources.length}</h3>
+      ${b.sources.length ? b.sources.map(s => `<div><div class="muted small">${esc(s.id)} · ${esc(s.publisher)} · ${esc(s.date)}</div>
+        ${reportLink(s, s.title)}
+        ${s.excerpt ? `<details class="small muted"><summary>Read excerpt</summary>${esc(s.excerpt)}</details>` : '<p class="small muted">Headline only</p>'}
+      </div>`).join("") : '<p class="small muted">No dated matches for this search.</p>'}
+    </section>
+  </div>`;
+}
+
 async function viewProject(cid, pid) {
   const me = state.view;
   const live = () => me === state.view;
@@ -933,6 +964,7 @@ async function viewProject(cid, pid) {
     const p = d.project, s = d.summary;
     const busy = BUSY.has(p.status);
     const tabs = [["video", "Video"], ["shorts", `Shorts${d.media.shorts.length ? ` <span class="count">${d.media.shorts.length}</span>` : ""}`], ["thumb", "Thumbnail"], ["script", "Script"], ["voice", "Voice"], ["publish", "Publish"]];
+    if (p.research) tabs.splice(2, 0, ["research", "Research"]);
     if (p.status === "needs_voice" && tab === "video") tab = "voice";
     $("#main").innerHTML = `
       <a class="btn btn-ghost btn-sm" href="#/review" style="margin-bottom:14px">${icon("back")}All videos</a>
@@ -1006,6 +1038,7 @@ async function viewProject(cid, pid) {
       <div class="row dl-row"><a class="btn btn-primary btn-sm" href="${esc(dl(m.video))}">${icon("download")}Download video</a>
       <span class="small muted">${m.preview ? "You are watching a lighter copy so it plays smoothly. The download is full HD, the same file that gets published." : "Full HD file."}</span></div>` + chaptersBlock() : emptyState("film", "Not ready yet", "The video appears here as soon as it is edited.");
     if (tab === "shorts") return m.shorts.length ? `<div class="shorts-row">${m.shorts.map((x) => `<div class="short fade-up"><video src="${esc(x.url)}" controls preload="metadata" playsinline></video><div class="t">${esc(x.title)}</div><a class="btn btn-outline btn-sm" href="${esc(dl(x.url))}">${icon("download")}Download</a></div>`).join("")}</div>` : emptyState("film", "No Shorts yet", "Each Short tells one part of the story on its own and ends with “Watch the full video”.");
+    if (tab === "research" && p.research) return researchTab(p.research);
     if (tab === "thumb") return thumbTab();
     if (tab === "script") {
       if (!sc) return emptyState("idea", "Script not written yet", "");
@@ -1610,7 +1643,7 @@ async function viewChannelEdit(cid) {
         </div>
         <label class="field">YouTube visibility <span class="hint">default when publishing</span><select class="select" name="yt_privacy">${opt([["public", "Public"], ["unlisted", "Unlisted"], ["private", "Private"]], c.yt_privacy || "public")}</select></label>
         <label class="field">Instagram hashtags <span class="hint">separated by commas, without #</span><input class="input" name="hashtags" value="${esc((c.hashtags || []).join(", "))}" placeholder="economics, money, finance"></label>
-        <label class="field full">Research keywords <span class="hint">one per line; Nuria searches YouTube for these to see what is getting views</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
+        <label class="field full">Research keywords <span class="hint">one per line for YouTube demand and current reporting on normal channels</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
       </div>
       <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button></div>
     </form>`;
@@ -1764,6 +1797,7 @@ async function viewSettings() {
     ["PIXABAY_API_KEY", "Pixabay (stock footage)", "https://pixabay.com/api/docs/", true],
     ["PEXELS_API_KEY", "Pexels (more footage)", "https://www.pexels.com/api/", false],
     ["GROQ_API_KEY", "Groq (backup AI writer)", "https://console.groq.com/keys", false],
+    ["TAVILY_API_KEY", "Tavily news excerpts (uses search credits)", "https://app.tavily.com/", false],
     ["YOUTUBE_API_KEY", "YouTube Data API (research)", "https://console.cloud.google.com/apis/library/youtube.googleapis.com", false],
   ];
   $("#main").innerHTML = `

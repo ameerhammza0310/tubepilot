@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import languages
+from . import editorial, languages
 from .script import Scene, ShortPick, VideoScript, strip_cta
 
 log = logging.getLogger(__name__)
@@ -39,7 +39,8 @@ The Short must work for a viewer who has NEVER seen the long video. Write a NEW 
 3. The core: the most interesting idea or story of this part, with one concrete fact, number or example from it.
 4. The last sentence opens a curiosity gap that makes them want the full story (for example "But that is only
    half of the story."). No "subscribe", "like", "comment", "link" or "follow".
-Rules: only facts that are in the long video, never invent numbers; short spoken sentences; "you" language;
+Rules: Preserve the specific named subjects of this part, uncertainty, dates and attribution.
+Use only facts in the long video, never invent numbers; short spoken sentences; "you" language;
 same language and the same way of speaking as the long video.
 
 Split it into 3-6 scenes of 1-2 sentences. For each scene give 1-2 "visuals": literal stock-footage search phrases
@@ -168,13 +169,13 @@ Short spoken sentences, "you" language.
 
 Split it into 3-6 scenes of 1-2 sentences. For each scene give 1-2 "visuals": literal stock-footage search phrases
 (2-4 words, things a camera can film) and up to 2 "emphasis" words copied from its narration.
-Also give "title" (under 60 characters, may end with one #hashtag), "hook" (2-5 words of on-screen text for the
+Also give "title" (up to 95 characters, preserve the named subjects and angle), "hook" (2-5 words of on-screen text for the
 first seconds), "description" (1-2 sentences) and "tags" (5-8 search phrases).
 
 Reply with JSON only: {{"title": "", "hook": "", "description": "", "tags": [""], "scenes": [{{"narration": ""{say}, "visuals": [""], "emphasis": [""]}}]}}"""
 
 
-def write_solo(llm, topic: str, ch, lessons: list[str] | None = None) -> tuple[ShortScript, dict] | None:
+def write_solo(llm, topic: str, ch, lessons: list[str] | None = None, brief: dict | None = None) -> tuple[ShortScript, dict] | None:
     """A Short on its own topic: (script, {"description", "tags"}), or None without AI."""
     if llm is None or getattr(llm, "name", "") == "offline":
         return None
@@ -183,17 +184,25 @@ def write_solo(llm, topic: str, ch, lessons: list[str] | None = None) -> tuple[S
     prompt = SOLO_PROMPT.format(niche=ch.niche, audience=ch.audience, tone=ch.tone, language=languages.rules(ch.language),
                                 topic=topic, rules=rules, lessons=learned, min_w=MIN_WORDS, max_w=MAX_WORDS,
                                 say=languages.say_field(ch.language))
+    prompt += editorial.guidance(brief)
     pick = ShortPick(topic[:60], 0, 0, "")
     base = VideoScript(topic, topic, "", "", [], [Scene(narration=topic, visuals=[topic[:40]])])
     for attempt in range(2):
         try:
-            data = llm.complete_json(prompt, temperature=0.85)
+            data = llm.complete_json(prompt, system=editorial.GUARD, temperature=0.45)
             out = _parse(data, base, pick, ch.language)
             if out:
+                errors, warnings = editorial.assess(llm, brief, out, short=True)
+                if errors and not attempt:
+                    prompt += "\nRewrite the Short to fix: " + json.dumps(errors)
+                    continue
+                editorial.finish(brief, errors, warnings, attempt)
                 languages.fill_say(llm, ch.language, out.scenes)
                 meta = {"description": re.sub(r"\s+", " ", str(data.get("description", ""))).strip()[:400],
                         "tags": [str(t)[:40] for t in (data.get("tags") or []) if str(t).strip()][:10]}
                 return out, meta
         except Exception as e:  # noqa: BLE001
+            if attempt and brief:
+                raise
             log.warning("Short script attempt %d failed: %s", attempt + 1, e)
     return None

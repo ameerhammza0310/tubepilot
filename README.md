@@ -4,8 +4,8 @@
 
 **topic → AI script → natural voiceover → footage, motion graphics or whiteboard → edited video with captions → thumbnail → vertical Shorts**
 
-Everything it uses is free: Gemini/Groq free AI tiers, edge-tts voices, Pexels/Pixabay footage, FFmpeg.
-It does not need Claude to run.
+Nuria can run on free tiers with Gemini or Groq, edge-tts, Pexels or Pixabay and FFmpeg.
+Check your provider quotas. Extra writing and review passes use more AI calls.
 
 > Status: **by Nuria**: the tool is renamed (it was TubePilot 3.0) and has a light, calm design and a new icon.
 > 3.0 brought channel types (normal, quiz, kids stories), Auto look, Shorts-only channels, daily Shorts,
@@ -22,6 +22,46 @@ It does not need Claude to run.
 Follow **[docs/SETUP-SERVER.md](docs/SETUP-SERVER.md)**: a free Oracle Cloud computer, a free
 DuckDNS address with HTTPS, and a one-command installer (`deploy/setup.sh`). It runs 24/7,
 restarts by itself and updates from GitHub every night.
+
+### Update an existing Oracle installation
+
+The standard installation already has a GitHub deploy key. In Windows PowerShell, run the command below.
+Enter the full local path to your Oracle SSH private key, then the hostname or public IP of the Ubuntu server.
+Keep the key file on your computer. This runs the existing fast-forward updater for `main`, which restarts
+Nuria when there are changes, then checks the service and local dashboard and prints the installed commit.
+
+```powershell
+ssh -t -i ((Read-Host 'Oracle SSH private key path').Trim('"')) "ubuntu@$(Read-Host 'Oracle IP or hostname')" 'sudo bash /opt/tubepilot/app/deploy/update.sh && sudo systemctl is-active tubepilot && curl -fsS --retry 8 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/api/auth -o /dev/null && sudo -u tubepilot git -C /opt/tubepilot/app rev-parse --short HEAD'
+```
+
+## Research and editing in 3.3
+
+Normal channels accept a brief of up to 2,400 characters in Studio. Include the exact names, period,
+and question you want answered. For example, “How could ChatGPT, Astra and Claude affect the cost of
+banking and who bears the cost of fraud?” Add context for names with multiple meanings.
+Quiz and kids' story generation still have their own workflows.
+
+- **Ideas** prioritizes your saved topics. Autopilot looks for reporting from the last seven days and
+  uses recent YouTube metadata to measure demand. It records a proposed experiment alongside each
+  generated idea. When performance data is available, the analyst compares results within each format
+  and suggests the next test. This is feedback for later prompts, with no model training.
+- **Research** on a new video shows its original brief, search phrases, dates, source links, available
+  excerpts, and the reviewer's claim references. News discovery uses Google News and Bing News RSS
+  and selected publisher feeds. Search providers receive phrases derived from the brief or channel
+  keywords. Leave private data out of briefs. An optional Tavily key in Settings enables extra news
+  excerpts and uses that account's credits. Follow-up searches for missing names use public feeds.
+- **Script checks** look for topic drift, missing names, weak counterarguments and unsupported claims.
+  Long videos and standalone Shorts get one rewrite if necessary. For current topics the writer looks
+  back up to 21 days, or seven days for breaking stories. No matching recent reports or repeated
+  review failures stop production. A weak source mix, missing evidence for a name or unavailable
+  reviewer holds a rendered video for a person before automatic posting. Check the articles yourself,
+  especially dates, disputed claims and figures. Excerpts can be incomplete and AI review can be wrong.
+- **Motion graphics** rotates compatible layouts across scenes, including linked steps, split comparisons,
+  a highlighted phrase and a 100-cell grid for integer percentage shares.
+
+Start a fresh project to use new research. Resuming a render reuses the saved script. The offline test
+writer skips online research. Run `python -m unittest discover -s tests -v` with dependencies and FFmpeg
+installed for local tests using simulated sources and model replies.
 
 ## The dashboard
 
@@ -123,18 +163,12 @@ and keys: `python -m tubepilot accounts --create their-name`, then they sign in 
 
 Files are saved in `data/projects/<channel>/<date-topic>/`.
 
-## Storytelling (every video, any niche)
+## Storytelling for normal channels
 
-Scripts are written in two steps. First the AI plans the story: it writes 5 hooks, scores them and keeps the
-strongest, then plans the stakes, an open loop, chapters with cliffhangers, a twist and a payoff. Then it
-writes the narration from that plan. The framework:
-
-1. **Hook**: a negative, shocking or contrarian opening line (no greetings)
-2. **Stakes**: why it matters to the viewer
-3. **Promise + open loop**: a tease that is only paid off at the end
-4. **Context**: told as a story, with a real moment, place or person
-5. **Rising tension**: "but / so" storytelling, and every chapter ends on a cliffhanger
-6. **Twist**, 7. **Payoff**, 8. **Takeaway**: one memorable line, then it ends
+The writer compares five openings for long videos, builds an outline and drafts the narration.
+It opens on a specific event, question or trade-off, then explains why the viewer should care.
+Each chapter answers part of the original question. The writer tests the explanation against
+a credible alternative, identifies limitations and ends with the conclusion the evidence supports.
 
 The voice never asks viewers to subscribe, like or comment. Instead a small animated subscribe button
 (with a click and a bell) appears on screen: about a third of the way into long videos and near the

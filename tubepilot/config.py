@@ -59,6 +59,7 @@ class Settings:
     cloudflare_api_token: str
     pollinations_api_key: str
     timezone: str
+    tavily_api_key: str = ""
 
     @classmethod
     def load(cls, account_id: str = OWNER) -> "Settings":
@@ -86,6 +87,7 @@ class Settings:
             ollama_model=get("OLLAMA_MODEL", "llama3.1"),
             pexels_api_key=get("PEXELS_API_KEY"),
             pixabay_api_key=get("PIXABAY_API_KEY"),
+            tavily_api_key=get("TAVILY_API_KEY"),
             youtube_api_key=get("YOUTUBE_API_KEY"),
             google_client_id=get("GOOGLE_CLIENT_ID"),
             google_client_secret=get("GOOGLE_CLIENT_SECRET"),
@@ -101,7 +103,7 @@ class Settings:
 
 # Keys that can be set from the dashboard (shown masked, never sent back in full).
 EDITABLE_KEYS = (
-    "GEMINI_API_KEY", "GROQ_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "YOUTUBE_API_KEY",
+    "GEMINI_API_KEY", "GROQ_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "YOUTUBE_API_KEY", "TAVILY_API_KEY",
     "LLM_PROVIDER", "GEMINI_MODEL", "GROQ_MODEL",
     "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET",
     "IMAGE_PROVIDER", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "POLLINATIONS_API_KEY",
@@ -385,6 +387,11 @@ class Channel:
         if "shorts_per_day" not in raw and isinstance(raw.get("short_times"), list):
             raw["shorts_per_day"] = len(raw["short_times"])
         ch = cls(**raw)
+        if ch.kind == "general" and (ch.id == "money-explained" or (ch.id == "default" and ch.name == "Money Explained")):
+            # Migrate only the exact old starter rule. Leave custom restrictions untouched.
+            old = "Only use well-established historical facts. Do not invent numbers, dates or quotes."
+            current = "Use dated, attributable reporting for current events and established facts for history. Never invent numbers, dates or quotes."
+            ch.rules = [current if rule == old else rule for rule in ch.rules]
         if ch.id == "default":
             ch.id = slugify(ch.name)
         return ch

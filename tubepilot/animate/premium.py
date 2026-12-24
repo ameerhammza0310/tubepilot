@@ -1019,6 +1019,77 @@ class Film:
         return (f'<div class="mult col"><div class="gridwrap out"><div class="mgrid" id="{sid}g" style="grid-template-columns:repeat({cols},{cell:.0f}px)">{minis}</div>'
                 f'<div class="disc hero" id="{sid}h">{ic}</div></div>{row}</div>')
 
+    def _waffle(self, sh, sid, world):
+        value = int(sh.data["value"].strip("% "))
+        label = sh.data.get("label", "")
+        t = sh.times[0] if sh.times else sh.start + 0.25
+        cells = "".join(f'<i class="{"lit" if k < value else "dim"}"></i>' for k in range(100))
+        self.arrive(f"#{sid} .waffle", sh.start, 0.42)
+        self.arrive(f"#{sid} .lit", t, 0.32, {"scale": 0, "opacity": 0}, {"scale": 1, "opacity": 1},
+                    stagger={"amount": 0.65})
+        self.op("count", f"#{sid} .percent", t, 0.9, a=0, b=value, suf="%", e="power1.inOut")
+        size = fit(label, self.u * 67, self.u * 6, 3)
+        return (f'<div class="waffle out {"col" if self.P else "row"}"><div class="cells">{cells}</div>'
+                f'<div><div class="percent">{value}%</div>'
+                f'<div class="metric-note" style="font-size:{size:.1f}px">{e(label)}</div></div></div>')
+
+    def _split(self, sh, sid, world):
+        panels = []
+        for k, key in enumerate(("left", "right")):
+            data = sh.data[key]
+            icon = icon_svg(data.get("icon"), fill=False)
+            label, value = data.get("label", ""), data.get("value", "")
+            size = fit(label, self.u * 54, self.u * 6.4, 2, k=0.62)
+            metric = fit(value, self.u * 55, self.u * 8.6, 1, k=0.64)
+            t = sh.times[k] if k < len(sh.times) else sh.start + k * 0.6
+            pid = f"{sid}panel{k}"
+            panels.append(f'<div id="{pid}" class="split-card out">{icon}'
+                          f'<div style="font-size:{size:.1f}px">{e(label)}</div>'
+                          f'<strong style="font-size:{metric:.1f}px">{e(value)}</strong></div>')
+            self.arrive(f"#{pid}", t, 0.65, {"opacity": 0, "x": self.u * (14 if k else -14), "rotation": 3 if k else -3},
+                        {"opacity": 1, "x": 0, "rotation": 0})
+            if icon:
+                self.op("draw", f"#{pid} .ln", t + 0.1, 0.56, st=0.04)
+        return f'<div class="contrast-pair {"col" if self.P else "row"}">{"".join(panels)}</div>'
+
+    def _circuit(self, sh, sid, world):
+        items = sh.data["items"]
+        u = self.u
+        nodes = []
+        for k, item in enumerate(items):
+            at = sh.times[k] if k < len(sh.times) else sh.start + 0.5 * k
+            nid = f"{sid}node{k}"
+            if k:
+                path = "M12 0 V100" if self.P else "M0 12 H100"
+                vb = "0 0 24 100" if self.P else "0 0 100 24"
+                nodes.append(f'<svg class="wire" viewBox="{vb}"><path id="{nid}p" d="{path}"/>'
+                             f'<circle id="{nid}c" r="9"/></svg>')
+                start = max(sh.start, at - 0.48)
+                self.op("draw", f"#{nid}p", start, 0.48)
+                self.op("ride", f"#{nid}c", start, 0.48, p=f"#{nid}p", e="power2.inOut")
+                self.arrive(f"#{nid}c", start, 0.12, {"opacity": 0}, {"opacity": 1})
+                self.leave(f"#{nid}c", start + 0.42, 0.15, {"opacity": 0})
+            icon = icon_svg(item.get("icon"), fill=False)
+            label = item.get("label", "")
+            size = fit(label, u * (53 if self.P else 27), u * 4.5, 2, k=0.64, floor=u * 1.6)
+            nodes.append(f'<div class="stage out" id="{nid}">{icon}'
+                         f'<div style="font-size:{size:.1f}px">{e(label)}</div></div>')
+            self.arrive(f"#{nid}", at, 0.5, {"opacity": 0, "scale": 0.8}, {"opacity": 1, "scale": 1})
+            if icon:
+                self.op("draw", f"#{nid} .ln", at + 0.05, 0.45)
+        return f'<div class="circuit out {"col" if self.P else "row"}">{"".join(nodes)}</div>'
+
+    def _focus(self, sh, sid, world):
+        text = sh.data["text"]
+        key = sh.data.get("key", "")
+        size = fit(text, self.W * 0.71, self.u * (9.2 if self.P else 10.5), 4 if self.P else 3, k=0.62)
+        t = sh.times[0] if sh.times else sh.start + 0.2
+        self.arrive(f"#{sid} .finder", sh.start, 0.46, {"scale": 1.22, "opacity": 0}, {"scale": 1, "opacity": 1})
+        self.arrive(f"#{sid} .wi", t, 0.48, {"yPercent": 120}, {"yPercent": 0}, stagger=0.065)
+        self.arrive(f"#{sid} .key", t + 0.32, 0.6, {"backgroundSize": "0% 100%"}, {"backgroundSize": "100% 100%"})
+        return (f'<div class="finder out" style="font-size:{size:.1f}px">'
+                f'<div>{masked_words(text, key)}</div></div>')
+
     def _donut(self, sh: Shot, sid: str, world: str) -> str:
         """A share of the whole: the ring fills to the number while it counts."""
         d = sh.data
@@ -1231,6 +1302,44 @@ html, body { margin: 0; background: #0d1016; }
 .pill { position: absolute; transform: translate(-50%%, -50%%); font-family: "PB"; font-size: calc(var(--u) * 3.8); background: var(--hi); color: var(--on-hi);
   padding: calc(var(--u) * 1) calc(var(--u) * 2.6); border-radius: 99px; white-space: nowrap; }
 .mult { gap: calc(var(--u) * 4); }
+.waffle.row .cells { margin-right:calc(var(--u)*10); }
+.waffle.col { text-align:center; } .waffle.col .cells { margin-bottom:calc(var(--u)*3); }
+.cells { display:grid; grid-template-columns:repeat(10,1fr); grid-template-rows:repeat(10,1fr); height:calc(var(--u)*50); width:calc(var(--u)*50); gap:calc(var(--u)*.58); }
+.cells i { background:var(--line); border-radius:24%%; }
+.cells i.lit { background:var(--hi); }
+.percent { font-family:"AN"; line-height:1.18; font-size:calc(var(--u)*21); color:var(--hi-text); }
+.metric-note { max-width:calc(var(--u)*68); line-height:1.2; text-wrap:balance; overflow-wrap:anywhere; }
+.split-card { margin:calc(var(--u)*1.5); }
+.split-card { background:var(--fg); color:var(--bg); display:flex; flex-direction:column; align-items:center;
+  justify-content:center; text-align:center; width:calc(var(--u)*64); height:calc(var(--u)*50);
+  border-radius:calc(var(--u)*3.4); font:700 1em/1.12 "PB"; box-shadow:0 calc(var(--u)*2) calc(var(--u)*5) rgba(0,0,0,.12); }
+.split-card:last-child { background:var(--hi); color:var(--on-hi); }
+.split-card > div { max-width:90%%; text-wrap:balance; overflow-wrap:anywhere; }
+.split-card .ico { margin-bottom:calc(var(--u)*2); width:calc(var(--u)*12); height:calc(var(--u)*12); }
+.split-card .ico .ln { stroke:currentColor; }
+.split-card strong:empty { display:none; }
+.contrast-pair.col .split-card { width:calc(var(--u)*77); height:calc(var(--u)*43); }
+.circuit { justify-content:center; }
+.wire { width:calc(var(--u)*8); height:calc(var(--u)*1.92); overflow:visible; }
+.wire path { stroke:var(--hi-text); stroke-width:4; fill:none; }
+.wire circle { fill:var(--hi-text); }
+.stage { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+  width:calc(var(--u)*31); height:calc(var(--u)*32); border-radius:calc(var(--u)*3);
+  background:linear-gradient(145deg,var(--line),transparent); box-shadow:inset 0 0 0 calc(var(--u)*.22) var(--line); }
+.stage > div { max-width:90%%; text-wrap:balance; overflow-wrap:anywhere; line-height:1.18; }
+.circuit.row .stage .ico { margin-bottom:calc(var(--u)*2); } .circuit.col .stage .ico { margin-right:calc(var(--u)*3); }
+.stage .ico { height:calc(var(--u)*10); width:calc(var(--u)*10); }
+.stage .ico .ln { stroke:var(--hi-text); }
+.circuit.col .wire { height:calc(var(--u)*6); width:calc(var(--u)*1.44); }
+.circuit.col .stage { flex-direction:row; width:calc(var(--u)*78); height:calc(var(--u)*18); }
+.circuit.col .stage > div { max-width:70%%; }
+.finder { position:relative; width:72%%; padding:calc(var(--u)*5); font-family:"PB"; text-align:center; line-height:1.16;
+  text-wrap:balance; letter-spacing:-.035em; overflow-wrap:anywhere; }
+.finder .wm { max-width:100%%; }
+.finder .key { background:linear-gradient(var(--hi),var(--hi)) left bottom / 100%% 100%% no-repeat; color:var(--on-hi); padding:0 .09em; }
+.finder:before,.finder:after { position:absolute; content:""; border:solid var(--hi-text); width:calc(var(--u)*6); height:calc(var(--u)*6); }
+.finder:before { top:0; left:0; border-width:calc(var(--u)*.6) 0 0 calc(var(--u)*.6); }
+.finder:after { bottom:0; right:0; border-width:0 calc(var(--u)*.6) calc(var(--u)*.6) 0; }
 .gridwrap { position: relative; }
 .mgrid { display: grid; }
 .mini { display: grid; place-items: center; }

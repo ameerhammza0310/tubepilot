@@ -306,7 +306,16 @@ def create_project(body: NewProject, aid: str = Depends(account)):
         raise HTTPException(400, "look must be auto, footage, motion or whiteboard")
     if body.format not in (None, "", "long", "short"):
         raise HTTPException(400, "format must be long or short")
-    p = new_project(Settings.load(aid), ch, topic[:200], body.voice_mode, body.look or None, body.format or None)
+    if ch.kind == "general" and len(topic) > 2400:
+        raise HTTPException(400, "Keep the brief under 2,400 characters, including the angle.")
+    p = new_project(Settings.load(aid), ch, topic if ch.kind == "general" else topic[:200],
+                    body.voice_mode, body.look or None, body.format or None)
+    if body.idea_id and ch.kind == "general":
+        idea = next((it for it in store.list_ideas(aid, ch.id) if it["id"] == body.idea_id), {})
+        if idea.get("news_date"):
+            p.data["news_date"] = idea["news_date"]
+        p.data["editorial_test"] = idea.get("test", "")
+        p.save()
     if quiz_pick or story_auto:
         if quiz_pick:
             p.data.update(quiz_topic=quiz_pick[0], quiz_theme=quiz_pick[1])
@@ -983,7 +992,7 @@ def get_settings(request: Request, aid: str = Depends(account)):
     s = Settings.load(aid)
     values = {
         "GEMINI_API_KEY": s.gemini_api_key, "GROQ_API_KEY": s.groq_api_key, "PEXELS_API_KEY": s.pexels_api_key,
-        "PIXABAY_API_KEY": s.pixabay_api_key, "YOUTUBE_API_KEY": s.youtube_api_key,
+        "TAVILY_API_KEY": s.tavily_api_key, "PIXABAY_API_KEY": s.pixabay_api_key, "YOUTUBE_API_KEY": s.youtube_api_key,
         "LLM_PROVIDER": s.llm_provider, "GEMINI_MODEL": s.gemini_model, "GROQ_MODEL": s.groq_model,
         "GOOGLE_CLIENT_ID": s.google_client_id, "GOOGLE_CLIENT_SECRET": s.google_client_secret,
         "INSTAGRAM_APP_ID": s.instagram_app_id, "INSTAGRAM_APP_SECRET": s.instagram_app_secret,

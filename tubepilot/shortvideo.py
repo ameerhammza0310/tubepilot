@@ -7,7 +7,7 @@ import logging
 import time
 import zlib
 
-from . import shorts
+from . import editorial, shorts
 from .animate import render as anim
 from .config import Channel, Settings
 from .llm import get_llm
@@ -40,7 +40,9 @@ def run(project, settings: Settings, channel: Channel):
             project.status("writing", "AI is writing the Short")
             from .learn import lessons
 
-            got = shorts.write_solo(get_llm(settings), project.data["topic"], channel, lessons(settings.account_id, channel.id))
+            llm = get_llm(settings)
+            brief = editorial.prepare(project, channel, settings, llm)
+            got = shorts.write_solo(llm, project.data["topic"], channel, lessons(settings.account_id, channel.id), brief)
             if not got:
                 raise RuntimeError("A Short on its own needs the AI writer: add a Gemini or Groq key in Settings")
             plan, meta = got
@@ -93,6 +95,10 @@ def run(project, settings: Settings, channel: Channel):
             project.data["description"] = (project.data["description"] + "\n\n" + channel.description_footer.strip()).strip()
         project.data["duration"] = round(info.duration, 1)
         project.data["outputs"]["shorts"] = [{"file": out.name, "title": plan.title, "own_script": True}]
+        project.data["checks"] = editorial.checks(project.data)
+        if project.data.get("research") and len(keep) != len(plan.scenes):
+            project.data["checks"].append({"level": "bad", "area": "research",
+                                           "text": "A scene was cut for length. Check the remaining context."})
         project.data["render_seconds"] = round(time.time() - t0)
         project.status("ready", "waiting for your review")
     except VoiceUnavailable:

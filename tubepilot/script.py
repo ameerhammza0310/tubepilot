@@ -6,7 +6,7 @@ import re
 import logging
 from dataclasses import asdict, dataclass, field
 
-from . import languages
+from . import editorial, languages
 from .config import Channel
 from .llm import LLM, Offline
 
@@ -71,21 +71,20 @@ SYSTEM = """You are the head writer of a successful, original, faceless YouTube 
 You write narration for videos made of stock footage and motion graphics. You write for the ear:
 short sentences, concrete examples, real places, people, dates and numbers, and "you" language.
 You never invent statistics, quotes, or events. If unsure about a number, describe it qualitatively.
-You add original insight and a clear point of view; you never produce generic filler."""
+You explain mechanisms and weigh contrary evidence. Never generalize away named subjects or their context."""
 
 # The storytelling framework every video follows, whatever the niche.
 STORY_FRAMEWORK = """STORY FRAMEWORK (follow it exactly, in this order):
-1. HOOK (first 5-10 seconds, scene 1): open with a NEGATIVE, shocking or contrarian statement that creates
-   instant tension - a loss, a danger, a mistake, a lie everyone believes. Examples of the pattern:
-   "Your savings are losing value right now, and it's happening on purpose." / "Everything you were taught about X is wrong."
+1. HOOK (first 5-10 seconds, scene 1): open on the specific event, trade-off or concrete question.
+   Name the subjects. Use a verifiable detail and an honest tension. Never manufacture outrage.
    No greeting, no "in this video", no channel name. The first sentence must work even with the sound off as on-screen text.
 2. STAKES (scene 2): why this matters to the viewer personally - what they lose, risk or miss by not knowing.
 3. PROMISE + OPEN LOOP: tell them what they will understand by the end, and tease a reveal you only pay off
    at the end ("and the real reason is not what you think").
 4. CONTEXT: the backstory, told as a story with a specific moment, place or person - not a textbook summary.
 5. RISING TENSION: each chapter escalates. Link beats with "but" and "so" (cause and effect), never "and then".
-   End EVERY chapter with a mini cliffhanger / re-hook that pulls into the next one ("But that's when it all went wrong.").
-6. TWIST: a turning point or surprising insight that reframes everything.
+   Each chapter should answer a different part of the question. Vary the transitions.
+6. TWIST: test the explanation against its strongest credible alternative. No forced twists.
 7. PAYOFF: close the open loop from step 3 clearly and satisfyingly.
 8. TAKEAWAY: end on one memorable line the viewer can repeat. Then stop.
 NEVER ask viewers to subscribe, like, comment, share or ring the bell anywhere in the narration, and never
@@ -114,7 +113,7 @@ VIDEO TOPIC: {topic}
 
 {STORY_FRAMEWORK}
 
-Write 5 different hooks following step 1 (negative / shocking / contrarian), score each 1-10 for how strongly it
+Write 5 different hooks following step 1 (event / question / trade-off), score each 1-10 for how strongly it
 stops a scroller AND how honestly the video can pay it off, and choose the best one.
 
 Reply with JSON only:
@@ -167,9 +166,9 @@ Requirements:
 - "on_screen": if there is no graphic, optional 1-3 word key term to flash on screen, else "".
 - "emphasis": 1-3 important words from this scene's narration to highlight in the captions (exact words used).
 - Pick {ch.shorts_per_video} Shorts: ranges of consecutive scenes whose narration works ALONE as a 25-55 second clip.
-  A Short's first scene must open with tension (a negative or surprising line) and the range must end on a payoff.
+  A Short's first scene must open with a specific tension and the range must end on a payoff.
   "hook": 2-5 word on-screen text for the first seconds of the Short. Title under 60 characters, may include one #hashtag.
-- title: under 70 characters, curiosity-driven but honest; it should echo the hook's tension.
+- title: preserve the named subjects, comparison and angle. Use up to 100 characters. Avoid generic categories.
 - thumbnail_text: 3-6 words, ALL CAPS. It MUST name the main subject of the video (e.g. MONEY, GOLD, INFLATION) so a
   viewer knows at a glance what the video is about, plus a hook from THIS script (its surprising fact, question or
   twist). Different from the title. Put *stars* around the one most important word. Good: "WHY *MONEY* EXISTS",
@@ -183,17 +182,31 @@ Reply with JSON only, exactly this shape:
   "shorts": [{{"title": "", "start": 0, "end": 2, "hook": ""}}]}}"""
 
 
-def write_script(topic: str, ch: Channel, llm: LLM, learned: list[str] | None = None) -> VideoScript:
+def write_script(topic: str, ch: Channel, llm: LLM, learned: list[str] | None = None,
+                 brief: dict | None = None) -> VideoScript:
     if isinstance(llm, Offline):
         return _offline_script(topic, ch)
+    context = editorial.guidance(brief)
+    system = SYSTEM + "\n" + editorial.GUARD
     outline = {}
     try:
-        outline = llm.complete_json(_outline_prompt(topic, ch, learned), system=SYSTEM, temperature=0.9)
+        outline = llm.complete_json(_outline_prompt(topic, ch, learned) + context, system=system, temperature=0.5)
+        if not isinstance(outline, dict):
+            outline = {}
         log.info("Hook chosen: %s", outline.get("best_hook", "")[:120])
     except Exception as e:  # noqa: BLE001 - the plan helps but is not required
         log.warning("Story plan failed (%s); writing without it", e)
-    data = llm.complete_json(_prompt(topic, ch, outline, learned), system=SYSTEM, temperature=0.85)
-    script = _parse(topic, data, ch.language)
+    prompt = _prompt(topic, ch, outline, learned) + context
+    for attempt in range(2):
+        data = llm.complete_json(prompt, system=system, temperature=0.48 if not attempt else 0.25)
+        script = _parse(topic, data, ch.language)
+        errors, warnings = editorial.assess(llm, brief, script)
+        if not errors or attempt:
+            editorial.finish(brief, errors, warnings, attempt)
+            break
+        prompt += "\nRewrite the full draft. Resolve these editorial problems: " + json.dumps(errors)
+    if outline:
+        outline["best_hook"] = script.scenes[0].narration[:400]
     if languages.is_mixed(ch.language):
         missing = sum(1 for sc in script.scenes if not sc.say)
         if missing:
