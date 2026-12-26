@@ -92,6 +92,12 @@ def channel_reports(ch, settings):
         seeds = (seeds[offset:] + seeds[:offset])[:2]
     broad = " OR ".join(words[:4])
     queries = [broad, *seeds]
+    # Also look at what is in the news now, beyond the niche itself.
+    trending = ["artificial intelligence", "economy", "technology", "sport"]
+    day = datetime.now(timezone.utc).date().toordinal()
+    hot = [trending[day % 4], trending[(day + 1) % 4]]
+    queries = [broad, *seeds[:1], *hot]
+    words = words + [w for h in hot for w in news.terms(h)]
     if "cricket" in words:
         queries.append("IPL OR PSL cricket")
     return news.search(queries, " ".join(words + seeds), settings, days=7,

@@ -139,6 +139,8 @@ def guidance(b):
 EDITORIAL BRIEF as of {b['date']} UTC. Original request takes precedence over the outline and performance lessons.
 {GUARD}
 Keep this exact scope: {b['topic']}
+The channel niche, rules and past lessons shape style only. Never turn this topic into a general or history
+explainer. History is at most one short piece of background. Stay neutral: no side-taking or propaganda.
 Named subjects: {names}. Use each verbatim in narration, and in the title when space allows (100 characters).
 Answer every part, including these angles: {json.dumps(b['angles'], ensure_ascii=False)}
 Optional editorial experiment if compatible with the request: {b.get("test", "")}
@@ -172,7 +174,7 @@ Return JSON only: {{"on_topic":true,"balanced":true,"supported":true,
     return llm.complete_json(prompt, system=GUARD, temperature=0.05)
 
 
-def assess(llm, brief, script, short=False):
+def assess(llm, brief, script, short=False, final=False):
     """Return hard failures and review flags. Only real returned source IDs can count as evidence."""
     if not brief:
         return [], []
@@ -180,13 +182,15 @@ def assess(llm, brief, script, short=False):
     spoken = " ".join(s.narration for s in script.scenes)
     names = brief["names"]
     errors, warnings = [], []
+    # Early drafts must fix everything. On the last one, style points only hold the video for review.
+    soft = warnings if final else errors
     missing = [a for a in names if not news.contains(spoken, a)]
     if missing:
-        errors.append("Missing from narration: " + ", ".join(missing))
+        (errors if len(missing) * 2 > len(names) else soft).append("Missing from narration: " + ", ".join(missing))
     title_names = names if len(", ".join(names)) <= 80 else names[:1]
     absent = [a for a in title_names if not news.contains(script.title, a)]
     if absent:
-        errors.append("Missing from the title: " + ", ".join(absent))
+        soft.append("Missing from the title: " + ", ".join(absent))
     if not script.title.strip():
         errors.append("Missing a title")
     if brief["current"]:
@@ -195,20 +199,20 @@ def assess(llm, brief, script, short=False):
         if years and not years.intersection(recent_years) and max(years) < brief["date"][:4]:
             errors.append("Only old years appear. Name the dated current development before historical context.")
     if errors:
-        return errors, []
+        return errors, warnings
     try:
         audit = _review(llm, brief, script, short)
         if not isinstance(audit, dict) or not all(isinstance(audit.get(k), bool)
                                                   for k in ("on_topic", "balanced", "supported")):
             raise ValueError("incomplete review")
     except Exception:
-        return [], ["Editorial review unavailable. Check the brief and sources before publishing."]
+        return [], warnings + ["Editorial review unavailable. Check the brief and sources before publishing."]
     for key, reason in (("on_topic", "Restore the exact question, names and angle"),
                         ("balanced", "Weigh the strongest counterargument and limitations"),
                         ("supported", "Remove unsupported claims or qualify them explicitly")):
         if not audit[key]:
-            errors.append(reason)
-    errors.extend(_simple(p) for p in _list(audit, "problems")[:5] if _simple(p))
+            (soft if key == "balanced" else errors).append(reason)
+    soft.extend(_simple(p) for p in _list(audit, "problems")[:5] if _simple(p))
     available = {s["id"]: s for s in brief["sources"]}
     used, evidence = set(), []
     for item in _list(audit, "evidence")[:50]:

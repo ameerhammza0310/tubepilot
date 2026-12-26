@@ -197,14 +197,15 @@ def write_script(topic: str, ch: Channel, llm: LLM, learned: list[str] | None = 
     except Exception as e:  # noqa: BLE001 - the plan helps but is not required
         log.warning("Story plan failed (%s); writing without it", e)
     prompt = _prompt(topic, ch, outline, learned) + context
-    for attempt in range(2):
+    base = prompt
+    for attempt in range(3):
         data = llm.complete_json(prompt, system=system, temperature=0.48 if not attempt else 0.25)
         script = _parse(topic, data, ch.language)
-        errors, warnings = editorial.assess(llm, brief, script)
-        if not errors or attempt:
+        errors, warnings = editorial.assess(llm, brief, script, final=attempt == 2)
+        if not errors or attempt == 2:
             editorial.finish(brief, errors, warnings, attempt)
             break
-        prompt += "\nRewrite the full draft. Resolve these editorial problems: " + json.dumps(errors)
+        prompt = base + "\nRewrite the full draft. Resolve these editorial problems: " + json.dumps(errors)
     if outline:
         outline["best_hook"] = script.scenes[0].narration[:400]
     if languages.is_mixed(ch.language):

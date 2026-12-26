@@ -105,8 +105,9 @@ class DeskTests(unittest.TestCase):
         draft = script._parse(TOPIC, {**DRAFT, "scenes": [{"narration": SPOKEN + " In " + old + "."}]})
         self.assertIn("old years", editorial.assess(Writer(), b, draft)[0][0])
         verdict = {**VERDICT, "balanced": False}
-        with self.assertRaisesRegex(ValueError, "counterargument"):
-            script.write_script(TOPIC, self.ch, Writer({}, DRAFT, verdict, DRAFT, verdict), brief=b)
+        # A style complaint no longer throws the script away: it is kept and held for review.
+        script.write_script(TOPIC, self.ch, Writer({}, DRAFT, verdict, DRAFT, verdict, DRAFT, verdict, {}), brief=b)
+        self.assertTrue(any("counterargument" in w for w in b["warnings"]))
 
     def test_missing_source_id_cannot_pass(self):
         b = self.brief()

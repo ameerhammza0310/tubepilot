@@ -82,6 +82,19 @@ def save_channel(aid: str, data: dict, channel_id: str | None = None) -> Channel
     return ch
 
 
+def delete_channel(aid: str, channel_id: str):
+    """Remove a channel and everything stored for it on this server (nothing on YouTube is touched)."""
+    get_channel(aid, channel_id)
+    cid = safe(channel_id)
+    shutil.rmtree(projects_root(aid) / cid, ignore_errors=True)
+    for sub in ("ideas", "analytics", "connections"):
+        (account_dir(aid) / sub / f"{cid}.json").unlink(missing_ok=True)
+    state = read_autopilot(aid)
+    if state.pop(cid, None) is not None:
+        write_autopilot(aid, state)
+    (channels_dir(aid) / f"{cid}.yaml").unlink()
+
+
 # ------------------------------------------------------------------ projects
 def projects_root(aid: str) -> Path:
     return account_dir(aid) / "projects"

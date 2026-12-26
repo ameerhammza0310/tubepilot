@@ -192,7 +192,7 @@ def write_solo(llm, topic: str, ch, lessons: list[str] | None = None, brief: dic
             data = llm.complete_json(prompt, system=editorial.GUARD, temperature=0.45)
             out = _parse(data, base, pick, ch.language)
             if out:
-                errors, warnings = editorial.assess(llm, brief, out, short=True)
+                errors, warnings = editorial.assess(llm, brief, out, short=True, final=bool(attempt))
                 if errors and not attempt:
                     prompt += "\nRewrite the Short to fix: " + json.dumps(errors)
                     continue

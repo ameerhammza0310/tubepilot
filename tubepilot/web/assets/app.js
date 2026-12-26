@@ -1028,7 +1028,8 @@ async function viewReview() {
   let filter = sessionStorage.getItem("tp_filter") || "todo";
   $("#main").innerHTML = `
     <div class="page-head fade-up"><div><span class="kicker">Review · ${esc(ch?.name || "")}</span><h1>Your videos</h1><p>Nothing goes public until you approve it.</p></div></div>
-    <div class="tabs" id="ftabs"></div><div class="grid grid-3" id="rlist"></div>`;
+    <div class="card section list" id="pq" style="display:none;margin-bottom:18px"></div><div class="tabs" id="ftabs"></div><div class="grid grid-3" id="rlist"></div>`;
+  if (ch) drawQueue(ch.id);
   const d = await api(`/api/overview?channel=${encodeURIComponent(ch?.id || "")}`);
   state.recent = d.projects;
   const groups = {
@@ -1046,6 +1047,26 @@ async function viewReview() {
     $("#rlist").innerHTML = items.length ? items.map(projectCard).join("") : `<div style="grid-column:1/-1">${emptyState("review", "Nothing here", "Videos show up here as they are made.")}</div>`;
   };
   draw();
+}
+
+// ---------------------------------------------------------------- publishing order
+async function drawQueue(cid, data) {
+  const { queue } = data || (await api(`/api/queue/${encodeURIComponent(cid)}`));
+  const box = $("#pq");
+  if (!box) return;
+  box.style.display = queue.length ? "" : "none";
+  const part = (label, rows) => (rows.length ? `<div class="list-item"><strong>${label}</strong></div>` + rows.map((r, n) => `
+    <div class="list-item"><div class="score">${n + 1}</div>
+      <div class="grow"><div class="idea-topic">${esc(r.title)}</div><div class="small muted">${esc(r.local)}</div></div>
+      <button class="btn btn-ghost btn-sm" data-mv="${esc(r.id)}" data-step="-1" ${n === 0 ? "disabled" : ""} aria-label="Publish earlier">▲</button>
+      <button class="btn btn-ghost btn-sm" data-mv="${esc(r.id)}" data-step="1" ${n === rows.length - 1 ? "disabled" : ""} aria-label="Publish later">▼</button>
+    </div>`).join("") : "");
+  box.innerHTML = part("Publishing order: videos", queue.filter((r) => !r.short)) + part("Publishing order: Shorts", queue.filter((r) => r.short));
+  $$("[data-mv]", box).forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await drawQueue(cid, await api(`/api/queue/${encodeURIComponent(cid)}/${b.dataset.mv}?step=${b.dataset.step}`, { method: "POST" })); }
+    catch (x) { toast(x.message, true); b.disabled = false; }
+  }));
 }
 
 // ---------------------------------------------------------------- thumbnail text look (shared editor)
@@ -1821,9 +1842,17 @@ async function viewChannelEdit(cid) {
         <label class="field">Instagram hashtags <span class="hint">separated by commas, without #</span><input class="input" name="hashtags" value="${esc((c.hashtags || []).join(", "))}" placeholder="economics, money, finance"></label>
         <label class="field full">Research keywords <span class="hint">one per line for YouTube demand and current reporting on normal channels</span><textarea class="textarea" name="seed_keywords" rows="3">${esc((c.seed_keywords || []).join("\n"))}</textarea></label>
       </div>
-      <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button></div>
+      <div class="row" style="margin-top:20px"><button class="btn btn-primary" type="submit">${icon("check")}${isNew ? "Create channel" : "Save changes"}</button>${isNew ? "" : `<button class="btn btn-ghost" type="button" id="delch">${icon("trash")}Delete channel</button>`}</div>
     </form>`;
   bindConnect(c);
+  $("#delch")?.addEventListener("click", async () => {
+    if (!confirm(`Delete "${c.name}"? Its videos, ideas, analytics and scheduled posts on this server are removed for good. Videos already on YouTube stay.`)) return;
+    try {
+      await api(`/api/channels/${encodeURIComponent(cid)}`, { method: "DELETE" });
+      localStorage.removeItem("tp_channel"); state.channel = "";
+      await loadChannels(); toast("Channel deleted."); location.hash = "#/channels";
+    } catch (x) { toast(x.message, true); }
+  });
   bindLookEditor($("#chf"));
   const spread = (n) => (n <= 0 ? [] : n === 1 ? ["13:00"] : [...new Set(Array.from({ length: n }, (_, i) => String(Math.round(9 + (12 * i) / (n - 1))).padStart(2, "0") + ":00"))]);
   const slots = () => {

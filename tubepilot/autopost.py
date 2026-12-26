@@ -213,3 +213,21 @@ def upcoming(aid: str, channel: str, tz_name: str, limit: int = 30) -> list[dict
                      "short": bool(it.get("short")), "title": it.get("title") or proj.get("title", ""),
                      "project": d.name, "status": j["status"]})
     return sorted(rows, key=lambda r: _parse(r["at"]))[:limit]
+
+
+def move(aid: str, channel: str, job_id: str, step: int) -> bool:
+    """Swap a scheduled post's time with its neighbour of the same kind (step -1 = earlier, 1 = later)."""
+    rows = [(d, p, j) for d, p, j in channel_jobs(aid, channel) if j.get("status") == "scheduled"]
+    mine = next((r for r in rows if r[2]["id"] == job_id), None)
+    if not mine:
+        return False
+    short = _is_short(mine[1], mine[2]["item"])
+    line = sorted((r for r in rows if _is_short(r[1], r[2]["item"]) == short), key=lambda r: _parse(r[2]["at"]))
+    i = next(n for n, r in enumerate(line) if r[2]["id"] == job_id)
+    k = i + (1 if step > 0 else -1)
+    if not 0 <= k < len(line):
+        return False
+    a, b = line[i], line[k]
+    publish.update_job(a[0], a[2]["id"], at=b[2]["at"])
+    publish.update_job(b[0], b[2]["id"], at=a[2]["at"])
+    return True

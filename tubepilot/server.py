@@ -802,6 +802,39 @@ def update_channel(cid: str, body: dict, aid: str = Depends(account)):
         raise HTTPException(400, str(e)) from None
 
 
+@app.delete("/api/channels/{cid}")
+def remove_channel(cid: str, aid: str = Depends(account)):
+    from .worker import BUSY
+
+    _channel_or_404(aid, cid)
+    if any(p.get("status") in BUSY for p in store.list_projects(aid, cid)):
+        raise HTTPException(409, "A video of this channel is still being made. Wait for it to finish, then delete.")
+    store.delete_channel(aid, cid)
+    return {"ok": True}
+
+
+@app.get("/api/queue/{cid}")
+def publish_queue(cid: str, aid: str = Depends(account)):
+    from . import autopost
+
+    _channel_or_404(aid, cid)
+    zone = autopost._tz(Settings.load(aid).timezone)
+    rows = [{"id": j["id"], "at": j["at"], "local": autopost._parse(j["at"]).astimezone(zone).strftime("%a %d %b, %H:%M"),
+             "short": autopost._is_short(p, j["item"]),
+             "title": publish.items(p).get(j["item"], {}).get("title") or p.get("title", "")}
+            for _d, p, j in autopost.channel_jobs(aid, cid) if j.get("status") == "scheduled"]
+    return {"queue": sorted(rows, key=lambda r: autopost._parse(r["at"]))}
+
+
+@app.post("/api/queue/{cid}/{jid}")
+def move_post(cid: str, jid: str, step: int, aid: str = Depends(account)):
+    from . import autopost
+
+    _channel_or_404(aid, cid)
+    autopost.move(aid, cid, jid, step)
+    return publish_queue(cid, aid)
+
+
 MODES = {"off": (False, False), "review": (True, False), "auto": (True, True)}
 
 
