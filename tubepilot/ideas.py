@@ -2,12 +2,15 @@
 what is getting views in the niche right now (research.py) and what worked on this channel (learn.py)."""
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timezone
 
 from . import news
 from .config import Channel
 from .editorial import GUARD
 from .llm import LLM, Offline
+
+log = logging.getLogger(__name__)
 
 
 def generate_ideas(ch: Channel, llm: LLM, existing: list[str], n: int = 10, context: dict | None = None) -> list[dict]:
@@ -20,7 +23,8 @@ def generate_ideas(ch: Channel, llm: LLM, existing: list[str], n: int = 10, cont
     direction = "Suggest compelling original topics suited to this channel."
     if ch.kind == "general":
         direction = f"""Today is {now} UTC. Think like this channel's editor. Every idea must stay inside its niche: {ch.niche}. Look for concrete, changing stories
-in the dated leads below. When relevant, make most ideas timely, named and specific. Explore genuine
+in the dated leads below. First weigh them all: which matter most to this audience today, which are critical
+or widely discussed? Pick those, spread across different areas of the niche, not one keyword or company. When relevant, make most ideas timely, named and specific. Explore genuine
 debates without taking sides. Frame uncertain premises as questions. Include a smaller set of durable
 explainers. Do not invent events, people or model versions. If there are no relevant reports, use evergreen
 questions only. For every timely idea include the one source_id (e.g. S2) that prompted it. Leave it empty
@@ -79,26 +83,41 @@ def priority(idea, today):
     return (1, score, idea.get("created_at", ""))
 
 
-def channel_reports(ch, settings):
+def research_plan(ch, llm) -> list[str]:
+    """An editor's thinking step: what does this niche cover, and what is worth searching for today?"""
+    if llm is None or isinstance(llm, Offline):
+        return []
+    today = datetime.now(timezone.utc).date()
+    try:
+        plan = llm.complete_json(f"""Today is {today}. You are the research editor of a YouTube channel.
+NICHE: {ch.niche}
+AUDIENCE: {ch.audience}
+KEYWORDS FROM THE OWNER (hints, not limits): {', '.join(ch.seed_keywords) or 'none'}
+First work out the whole niche: its different areas, key players, and what its audience cares about now.
+Then give 8 short English news search queries, each about a DIFFERENT area, covering: newest developments,
+critical risks or turning points, live debates, and what people are talking about. Stay strictly inside the
+niche. Do not fixate on one keyword. Do not assume events happened; the search will check.
+Reply JSON only: {{"queries": ["..."]}}""", system=GUARD, temperature=0.4)
+        found = plan.get("queries") if isinstance(plan, dict) else []
+        return [" ".join(q.split())[:110] for q in found if isinstance(q, str) and q.strip()][:8]
+    except Exception:  # noqa: BLE001 - plain niche search still works
+        log.warning("Research planning failed; searching the niche directly")
+        return []
+
+
+def channel_reports(ch, settings, llm=None):
     if ch.kind != "general":
         return []
-    words = [w for w in news.terms(ch.niche) if w not in {"history", "knowledge", "general", "channel"}]
-    if not words:
-        words = news.terms(ch.name)
     seeds = [k.strip() for k in ch.seed_keywords if k.strip()]
-    if seeds:
-        # Rotate through all seeds over time instead of always using the first three.
-        offset = datetime.now(timezone.utc).date().toordinal() % len(seeds)
-        seeds = (seeds[offset:] + seeds[:offset])[:2]
-    broad = " OR ".join(words[:4])
-    queries = [broad, *seeds]
-    queries = [broad, *seeds]
-    if words:
-        queries.insert(1, " ".join(words[:4]) + " latest")  # what is new in this niche right now
-    if "cricket" in words:
-        queries.append("IPL OR PSL cricket")
-    return news.search(queries, " ".join(words + seeds), settings, days=7,
-                       anchors=["IPL", "PSL"] if "cricket" in words else ())
+    queries = research_plan(ch, llm) or [ch.niche, *seeds[:3]]
+    found, seen = [], set()
+    for start in range(0, len(queries), 4):  # the news search takes four queries at a time
+        batch = queries[start:start + 4]
+        for row in news.search(batch, " ".join([ch.niche, *batch]), settings, days=7):
+            if row["url"] not in seen:
+                seen.add(row["url"])
+                found.append({**row, "id": f"S{len(found) + 1}"})
+    return found
 
 
 def _context_text(c: dict) -> str:
@@ -114,12 +133,12 @@ def _context_text(c: dict) -> str:
     return ("\n" + "\n\n".join(parts) + "\n") if parts else ""
 
 
-def idea_context(aid: str, ch: Channel, settings, research_now: bool = True) -> dict:
+def idea_context(aid: str, ch: Channel, settings, research_now: bool = True, llm: LLM | None = None) -> dict:
     """Everything the idea generator should know; every part is optional."""
     from . import analytics, learn, research
 
     data = analytics.read(aid, ch.id)
     own, _n = learn.evidence(aid, ch.id)
-    return {"reports": channel_reports(ch, settings) if research_now else [],
+    return {"reports": channel_reports(ch, settings, llm) if research_now else [],
             "lessons": [x["text"] for x in data.get("lessons", [])], "directions": data.get("directions", []),
             "own": own, "research": research.digest(research.cached(aid, ch, settings, refresh_if_old=research_now))}

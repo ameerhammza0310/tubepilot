@@ -371,7 +371,7 @@ def _best_idea(aid: str, ch, settings: Settings) -> dict | None:
         if not isinstance(llm, Offline):
             existing = [i["topic"] for i in store.list_ideas(aid, ch.id)] + [p.get("topic", "") for p in store.list_projects(aid, ch.id)]
             try:
-                suggestions = generate_ideas(ch, llm, existing, n=IDEA_POOL, context=idea_context(aid, ch, settings))
+                suggestions = generate_ideas(ch, llm, existing, n=IDEA_POOL, context=idea_context(aid, ch, settings, llm=llm))
                 store.add_ideas(aid, ch.id, suggestions[:IDEA_POOL])
             except Exception as e:  # noqa: BLE001 - fall back to the ideas we have
                 log.warning("Could not make new ideas: %s", e)

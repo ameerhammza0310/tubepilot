@@ -944,7 +944,7 @@ def gen_ideas(cid: str, aid: str = Depends(account)):
 
     settings = Settings.load(aid)
     try:
-        new = generate_ideas(ch, get_llm(settings), existing, context=idea_context(aid, ch, settings))
+        new = generate_ideas(ch, (llm := get_llm(settings)), existing, context=idea_context(aid, ch, settings, llm=llm))
     except LLMError as e:
         raise HTTPException(502, f"The AI could not answer: {e}") from None
     return {"ideas": store.add_ideas(aid, cid, new), "added": len(new)}
