@@ -19,7 +19,7 @@ def generate_ideas(ch: Channel, llm: LLM, existing: list[str], n: int = 10, cont
     now = datetime.now(timezone.utc).date()
     direction = "Suggest compelling original topics suited to this channel."
     if ch.kind == "general":
-        direction = f"""Today is {now} UTC. Think like this channel's editor. Look for concrete, changing stories
+        direction = f"""Today is {now} UTC. Think like this channel's editor. Every idea must stay inside its niche: {ch.niche}. Look for concrete, changing stories
 in the dated leads below. When relevant, make most ideas timely, named and specific. Explore genuine
 debates without taking sides. Frame uncertain premises as questions. Include a smaller set of durable
 explainers. Do not invent events, people or model versions. If there are no relevant reports, use evergreen
@@ -92,12 +92,9 @@ def channel_reports(ch, settings):
         seeds = (seeds[offset:] + seeds[:offset])[:2]
     broad = " OR ".join(words[:4])
     queries = [broad, *seeds]
-    # Also look at what is in the news now, beyond the niche itself.
-    trending = ["artificial intelligence", "economy", "technology", "sport"]
-    day = datetime.now(timezone.utc).date().toordinal()
-    hot = [trending[day % 4], trending[(day + 1) % 4]]
-    queries = [broad, *seeds[:1], *hot]
-    words = words + [w for h in hot for w in news.terms(h)]
+    queries = [broad, *seeds]
+    if words:
+        queries.insert(1, " ".join(words[:4]) + " latest")  # what is new in this niche right now
     if "cricket" in words:
         queries.append("IPL OR PSL cricket")
     return news.search(queries, " ".join(words + seeds), settings, days=7,
